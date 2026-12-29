@@ -3,6 +3,15 @@ package dev.datapagan.heatmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.lifecycle.ViewModelProvider
+import androidx.room.Room
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -31,6 +40,125 @@ class InterfaceTest {
             android.graphics.Color.BLACK,
             image.getPixel(image.width / 2, image.height - 4),
         )
+    }
+
+    private fun seedDraft(vm: Maps, db: MapsDb, floor: Floor) {
+        ui.runOnIdle { vm.checkpoint(floor) }
+        ui.waitUntil(5000) {
+            runBlocking {
+                val parts = db.plans().all().filter { it.floorId == floor.id }
+                parts.isNotEmpty() && decodeFloor(parts).walkDraft == floor.walkDraft
+            }
+        }
+        // Configuration recreation retains Maps. Do not inject a freshly loaded floor.
+        ui.activityRule.scenario.recreate()
+        assertSame(vm, ViewModelProvider(ui.activity)[Maps::class.java])
+        ui.waitUntil(5000) {
+            ui.onAllNodesWithText("Recover interrupted walk?").fetchSemanticsNodes().isNotEmpty()
+        }
+        ui.onNodeWithText("Recover interrupted walk?").assertIsDisplayed()
+    }
+
+    private fun assertNoRecoveryAfterRecreation(vm: Maps) {
+        ui.activityRule.scenario.recreate()
+        assertSame(vm, ViewModelProvider(ui.activity)[Maps::class.java])
+        ui.waitUntil(5000) {
+            ui.onAllNodesWithText("New survey").fetchSemanticsNodes().isNotEmpty()
+        }
+        ui.onNodeWithText("Recover interrupted walk?").assertDoesNotExist()
+    }
+
+    @Test
+    fun keepsInterruptedWalkAndPersistsRecoveredSurvey() {
+        ui.waitUntil(15000) {
+            ui.onAllNodesWithText("New survey").fetchSemanticsNodes().isNotEmpty()
+        }
+        val vm = ViewModelProvider(ui.activity)[Maps::class.java]
+        val previous = Survey(samples = listOf(Sample(Pt(1f, 1f), rssi = -70)))
+        val draft = Survey(samples = listOf(Sample(Pt(2f, 2f), rssi = -60)))
+        val floor =
+            Floor(
+                "Test home",
+                "Ground",
+                surveys = listOf(previous, Survey()),
+                walkDraft = WalkDraft(draft),
+            )
+        val db = Room.databaseBuilder(ui.activity, MapsDb::class.java, "homes.db").build()
+        try {
+            seedDraft(vm, db, floor)
+            ui.onNodeWithText("Keep survey").performClick()
+            ui.waitUntil(5000) { vm.floors.value?.singleOrNull()?.walkDraft == null }
+            val saved = runBlocking {
+                decodeFloor(db.plans().all().filter { it.floorId == floor.id })
+            }
+            assertEquals(listOf(previous, draft), saved.surveys)
+            assertNull(saved.walkDraft)
+            assertNoRecoveryAfterRecreation(vm)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun discardsInterruptedWalkAndPersistsExistingSurveysOnly() {
+        ui.waitUntil(15000) {
+            ui.onAllNodesWithText("New survey").fetchSemanticsNodes().isNotEmpty()
+        }
+        val vm = ViewModelProvider(ui.activity)[Maps::class.java]
+        val previous = Survey(samples = listOf(Sample(Pt(1f, 1f), rssi = -70)))
+        val floor =
+            Floor(
+                "Test home",
+                "Ground",
+                surveys = listOf(previous),
+                walkDraft = WalkDraft(Survey(samples = listOf(Sample(Pt(2f, 2f), rssi = -60)))),
+            )
+        val db = Room.databaseBuilder(ui.activity, MapsDb::class.java, "homes.db").build()
+        try {
+            seedDraft(vm, db, floor)
+            ui.onNodeWithText("Discard").performClick()
+            ui.waitUntil(5000) { vm.floors.value?.singleOrNull()?.walkDraft == null }
+            val saved = runBlocking {
+                decodeFloor(db.plans().all().filter { it.floorId == floor.id })
+            }
+            assertEquals(listOf(previous), saved.surveys)
+            assertNull(saved.walkDraft)
+            assertNoRecoveryAfterRecreation(vm)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun queuedResolutionSurvivesCancellationOfItsActivityCaller() {
+        ui.waitUntil(15000) {
+            ui.onAllNodesWithText("New survey").fetchSemanticsNodes().isNotEmpty()
+        }
+        val vm = ViewModelProvider(ui.activity)[Maps::class.java]
+        val previous = Survey(samples = listOf(Sample(Pt(1f, 1f), rssi = -70)))
+        val draft = Survey(samples = listOf(Sample(Pt(2f, 2f), rssi = -60)))
+        val floor =
+            Floor("Test home", "Ground", surveys = listOf(previous), walkDraft = WalkDraft(draft))
+        val db = Room.databaseBuilder(ui.activity, MapsDb::class.java, "homes.db").build()
+        try {
+            seedDraft(vm, db, floor)
+            val finished = floor.walkDraft!!.recover(floor)
+            runBlocking {
+                val caller = launch(start = CoroutineStart.UNDISPATCHED) { vm.saveWalk(finished) }
+                caller.cancelAndJoin()
+            }
+            ui.waitUntil(5000) {
+                !vm.walkSaving.value && vm.floors.value?.singleOrNull() == finished
+            }
+            assertNoRecoveryAfterRecreation(vm)
+            val saved = runBlocking {
+                decodeFloor(db.plans().all().filter { it.floorId == floor.id })
+            }
+            assertEquals(listOf(previous, draft), saved.surveys)
+            assertNull(saved.walkDraft)
+        } finally {
+            db.close()
+        }
     }
 
     @Test
