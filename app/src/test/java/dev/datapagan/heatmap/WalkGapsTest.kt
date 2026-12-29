@@ -32,7 +32,7 @@ class WalkGapsTest {
     fun tJunctionAndNearbyCornerCountAsConnected() {
         val middle = Pt(2f, .04f)
         val free = Pt(2f, 1f)
-        val nearlyB = Pt(4f, .2f)
+        val nearlyB = Pt(4f, .06f)
         val walls = listOf(Wall(a, b), Wall(middle, free), Wall(nearlyB, c))
         assertEquals(setOf(a, c, free), candidateWallEnds(walls).toSet())
     }
@@ -48,5 +48,16 @@ class WalkGapsTest {
         val invalid = Wall(Pt(Float.NaN, 0f), d)
         val walls = listOf(Wall(a, b), Wall(b, angled), invalid, Wall(a, a))
         assertEquals(setOf(a, angled), candidateWallEnds(walls).toSet())
+    }
+
+    // Saving leaves all of these ends open, although others are within its 25 cm join distance.
+    @Test
+    fun nearbyEndsThatSavingLeavesOpenAreFlagged() {
+        val parallel = listOf(Wall(a, b), Wall(Pt(0f, .2f), Pt(4f, .2f)))
+        val jamb = Pt(2f, 0f)
+        val beside = listOf(Wall(a, jamb), Wall(Pt(2.9f, 0f), b), Wall(Pt(2.2f, -2f), Pt(2.2f, 2f)))
+        for (walls in listOf(parallel, beside)) assertEquals(walls, tidyWalls(walls))
+        assertEquals(4, candidateWallEnds(parallel).size)
+        assertEquals(true, jamb in candidateWallEnds(beside))
     }
 }
