@@ -18,6 +18,6 @@ WiFi Heatmap is an Android app for surveying the Wi-Fi connection inside a build
 - [Tests, release and troubleshooting](developer/testing-release.md): CI, validation, unsigned rehearsals and safe release gates.
 - [Synthetic heatmap validation](heatmap-validation.md) and [physical AR accuracy protocol](walk-validation.md).
 
-The generated Kotlin code reference is tracked in [#84](https://github.com/datapagan1/wifi-heatmap/issues/84). Until it is built, the [source](https://github.com/datapagan1/wifi-heatmap/tree/main/app/src/main/java/dev/datapagan/heatmap) and developer handbook are the reference; these internal implementation types are not a supported external SDK.
+Generate the [Kotlin code reference](developer/index.md#generated-kotlin-reference) locally or download its CI artifact. It covers public and internal implementation declarations, not a supported external SDK.
 
 These files are Markdown reviewed with the app code. The [LLM index](https://github.com/datapagan1/wifi-heatmap/blob/main/llms.txt) links the raw text and contribution rules. The website framework/publishing decision is tracked in [#82](https://github.com/datapagan1/wifi-heatmap/issues/82).

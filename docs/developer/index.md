@@ -26,4 +26,14 @@ The package/application ID `dev.datapagan.heatmap` is used outside the Gradle ap
 3. Keep changes scoped, add regressions for behavior that matters, and update relevant Markdown in the same PR. Run focused tests plus the repository quality checks. Use Commitizen-style subjects and link the issue.
 4. Open a PR; an independent reviewer checks the latest exact revision. Resolve feedback and wait for every enabled check. Do not self-merge or push to main. Do not publish, sign or tag a release without the owner.
 
-[Libraries and architecture](architecture.md), [data and coordinate contracts](data-model.md), and [testing/release](testing-release.md) give the project-specific context. Generated Kotlin reference is planned in #84; until generated, follow links to source and read KDoc/implementation together.
+[Libraries and architecture](architecture.md), [data and coordinate contracts](data-model.md), and [testing/release](testing-release.md) give the project-specific context. The generated reference complements these pages and links back to the implementation.
+
+## Generated Kotlin reference
+
+Generate the navigable HTML reference (Dokka, pinned through the version catalog) from your checked-out commit:
+
+```sh
+./gradlew :app:dokkaGeneratePublicationHtml "-PdocsRevision=$(git rev-parse HEAD)"
+```
+
+Open `build/docs/kotlin-reference/index.html`. The [Kotlin reference workflow](https://github.com/datapagan1/wifi-heatmap/actions/workflows/docs-reference.yml) also attaches a ZIP artifact to each successful run; extract it before opening the index. The artifact expires after 14 days. The generated public and internal declarations describe app implementation, not a supported external SDK. Source links are tied to the generated revision, while uncommitted local changes are not represented by those links. This workflow does not publish to a public site or sign a release.
