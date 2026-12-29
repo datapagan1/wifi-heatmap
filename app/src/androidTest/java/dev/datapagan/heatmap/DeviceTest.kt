@@ -65,6 +65,7 @@ class DeviceTest {
             click(center)
         }
         ui.onNodeWithText("Measure").performScrollTo().assertIsDisplayed()
+        measureOnVirtualWifi()
         assertEquals(
             PackageManager.PERMISSION_DENIED,
             ui.activity.checkSelfPermission(Manifest.permission.CAMERA),
@@ -77,6 +78,56 @@ class DeviceTest {
         Log.i("DeviceTest", "Depth scale lock")
         depthSurveyPreventsRescalingEntireFloor()
         Log.i("DeviceTest", "All calibration assertions complete")
+    }
+
+    private fun measureOnVirtualWifi() {
+        val vm = ViewModelProvider(ui.activity)[Maps::class.java]
+        val floor = vm.floors.value!!.single { it.name == "Floor 1" }
+        // The emulator radio is synthetic. Do not start a speed test or a network probe.
+        val prefs = vm.prefs.value.copy(probe = false, identifiers = false)
+        ui.runOnIdle { vm.settings(prefs) }
+        ui.waitUntil(15000) { vm.prefs.value == prefs }
+        val unavailable = runCatching { Diagnostics(app).read(Pt(0f, 0f)) }.exceptionOrNull()
+        if (unavailable != null)
+            assertTrue(
+                "Unexpected emulator preflight error",
+                unavailable.message in
+                    listOf(
+                        "Connect to Wi-Fi before measuring.",
+                        "Waiting for a valid Wi-Fi reading",
+                    ),
+            )
+        ui.onNodeWithText("Measure").performScrollTo().performClick()
+        ui.waitUntil(15000) {
+            val stored = vm.floors.value!!.single { it.id == floor.id }
+            (stored.surveys.single().samples.size == 1 && vm.writes.value.isEmpty()) ||
+                (unavailable != null &&
+                    ui.onAllNodesWithText(requireNotNull(unavailable.message))
+                        .fetchSemanticsNodes()
+                        .isNotEmpty())
+        }
+        val saved = vm.floors.value!!.single { it.id == floor.id }
+        if (saved.surveys.single().samples.isEmpty()) {
+            ui.onNodeWithText(requireNotNull(unavailable?.message))
+                .performScrollTo()
+                .assertIsDisplayed()
+            assertEquals(floor, saved)
+            Log.i("DeviceTest", "Virtual Wi-Fi unavailable; verified manual retry remains possible")
+            return
+        }
+        val measured = saved.surveys.single().samples.single()
+        assertTrue(requireNotNull(measured.rssi) in -126..-1)
+        assertEquals(null, measured.bssid)
+        assertEquals(null, measured.pingOutcome)
+        assertEquals(floor.walls, saved.walls)
+        val reopened = Maps(app)
+        ui.waitUntil(10000) { reopened.floors.value != null }
+        assertEquals(saved, reopened.floors.value!!.single { it.id == floor.id })
+        ui.onNodeWithContentDescription("Back").performClick()
+        ui.onNodeWithText("Floor 1").performScrollTo().performClick()
+        ui.onNodeWithText("Layers").performClick()
+        ui.onNodeWithText("1 reading").performScrollTo().assertIsDisplayed()
+        Log.i("DeviceTest", "Virtual Wi-Fi reading saved and independently reloaded")
     }
 
     private val app
