@@ -130,8 +130,10 @@ fun App(vm: Maps, prefs: Prefs) {
     }
     LaunchedEffect(error) {
         error?.let {
-            message(it)
-            vm.error.value = null
+            snackbar.currentSnackbarData?.dismiss()
+            // Clear only once shown, so queued outcomes follow and recreation shows it again.
+            snackbar.showSnackbar(it)
+            vm.error.compareAndSet(it, null)
         }
     }
     fun home() {

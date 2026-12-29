@@ -292,7 +292,7 @@ fun Workspace(
                                     )
                             }
                             "Details" ->
-                                Details(vm, f, s, prefs, bitmap, layer, alpha, message) {
+                                Details(vm, f, s, prefs, bitmap, layer, alpha) {
                                     index = it
                                     change("Survey")
                                 }
@@ -412,38 +412,13 @@ private fun Details(
     bitmap: Bitmap?,
     layer: Layer,
     alpha: Float,
-    message: (String) -> Unit,
     select: (Int) -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
     var format by rememberSaveable { mutableStateOf("") }
     val pick =
         rememberLauncherForActivityResult(CreateDocument("*/*")) { uri ->
             if (uri != null)
-                scope.launch {
-                    try {
-                        withContext(Dispatchers.IO) {
-                            vm.app.contentResolver.openOutputStream(uri, "wt")!!.use { out ->
-                                when (format) {
-                                    "PNG" -> png(f, s, bitmap, layer, prefs.radius, alpha, out)
-                                    "CSV" ->
-                                        out.bufferedWriter().use { csv(s, prefs.identifiers, it) }
-                                    else ->
-                                        out.bufferedWriter().use {
-                                            ply(
-                                                s,
-                                                if (format == "Geometry") vm.cloud(s) else null,
-                                                it,
-                                            )
-                                        }
-                                }
-                            }
-                        }
-                        message("Export saved.")
-                    } catch (_: Exception) {
-                        message("Could not save export.")
-                    }
-                }
+                vm.export(uri, ExportRequest(format, f, s, bitmap, layer, prefs, alpha))
         }
     Text(
         "Android may cache RSSI. Readings unchanged for 5 seconds during frequent polling " +
@@ -473,6 +448,11 @@ private fun Details(
     val changes = s.samples.mapNotNull { it.bssid }.zipWithNext().count { it.first != it.second }
     if (changes > 0) Text("$changes access point changes")
     Text("Export", style = MaterialTheme.typography.titleMedium)
+    if (prefs.identifiers)
+        Text(
+            "CSV files will include access point IDs and test destinations. These can reveal " +
+                "your location. Turn this off in Settings."
+        )
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf("PNG", "CSV", "Wi-Fi", "Geometry").forEach { kind ->
             val cloud = kind == "Wi-Fi" || kind == "Geometry"
