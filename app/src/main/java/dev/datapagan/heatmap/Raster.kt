@@ -12,8 +12,11 @@ import kotlinx.coroutines.*
 
 internal const val MAX_PLAN_EDGE = 2400
 internal const val STRIPE_INK = 0xff1a1a1a.toInt()
+internal const val STRIPE_EDGE = 0xffffffff.toInt()
 private const val STRIPES = 40 // along the longer side
-private const val STRIPE_GAP = .6f // between pixel steps at the resolution used, for even stripes
+// Shares of a stripe period, between pixel steps at the resolution used, for even stripes.
+private const val STRIPE_GAP = .4f
+private const val STRIPE_INK_FROM = .6f
 private const val BAND_BASELINE = 55 // below the PNG legend
 private const val WORD_RISE = 40 // legend words, above the values
 
@@ -98,6 +101,7 @@ suspend fun heat(f: Floor, s: Survey, layer: Layer, radius: Float, res: Int): Ra
 
 // Change from before to after, only where both surveys give an estimate.
 // Worse areas are striped, because worse and better are equally light.
+// No single stripe color stands out from every change color, so the dark line has a white edge.
 suspend fun Floor.compare(
     after: Survey,
     before: Survey,
@@ -111,11 +115,13 @@ suspend fun Floor.compare(
         val (lo, hi) = bounds(after)
         val stripe = max(hi.x - lo.x, hi.y - lo.y) / STRIPES
         shade(this@compare, after, res) { p ->
+            val phase = ((p.x + p.y) / stripe).mod(1f)
             val a = new.at(p)
             val b = old.at(p)
             when {
                 a == null || b == null -> null
-                layer.worse(a - b) && ((p.x + p.y) / stripe).mod(1f) > STRIPE_GAP -> STRIPE_INK
+                layer.striped(a - b) && phase > STRIPE_GAP ->
+                    if (phase > STRIPE_INK_FROM) STRIPE_INK else STRIPE_EDGE
                 else -> Color.BLACK or layer.changeRgb(a - b)
             }
         }

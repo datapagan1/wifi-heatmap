@@ -31,7 +31,8 @@ private const val WORSE = 0xff9c4a06.toInt()
 private const val BLANK = 0
 private const val MARKER_HINT = "Tap a marker to inspect. Blank areas have no estimate."
 private const val COMPARE_HINT =
-    "Stripes mark worse areas. Blank areas are not covered by both surveys."
+    "Stripes mark larger drops in quality, not every drop. " +
+        "Blank areas are not covered by both surveys."
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -81,9 +82,9 @@ class CompareTest {
         assertEquals(0f, striped(-50, -51), 0f)
         assertEquals(0f, striped(-50, -50), 0f)
         assertEquals(0f, striped(-70, -50), 0f)
-        assertTrue(Layer.Ping.worse(5f))
-        assertFalse(Layer.Ping.worse(-40f))
-        assertFalse(Layer.Ping.worse(3f))
+        assertTrue(Layer.Ping.striped(5f))
+        assertFalse(Layer.Ping.striped(-40f))
+        assertFalse(Layer.Ping.striped(3f))
     }
 
     @Test

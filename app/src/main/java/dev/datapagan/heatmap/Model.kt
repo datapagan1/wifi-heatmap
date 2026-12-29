@@ -218,8 +218,8 @@ enum class Layer(
     // Colour-blind safe: orange-brown is worse, light neutral unchanged, blue better.
     fun changeRgb(delta: Float) = blend(diverging, (delta / fullChange + 1) / 2)
 
-    // A change too small to matter is not marked as worse.
-    fun worse(delta: Float) = delta / fullChange <= -MARKED_CHANGE
+    // Where stripes start is only a display convention. Smaller changes are estimates too.
+    fun striped(delta: Float) = delta / fullChange <= -STRIPED_CHANGE
 
     private fun blend(colors: IntArray, at: Float): Int {
         val t = at.coerceIn(0f, 1f) * 4
@@ -235,7 +235,7 @@ enum class Layer(
 
     companion object {
         private const val FULL_CHANGE = .4f
-        const val MARKED_CHANGE = .1f
+        const val STRIPED_CHANGE = .1f
         private val ramp = intArrayOf(0x392475, 0x2454ac, 0x11858b, 0x6bbd61, 0xffe252)
         private val diverging = intArrayOf(0x9c4a06, 0xf1a340, 0xf7f7f7, 0x67a9cf, 0x2166ac)
     }

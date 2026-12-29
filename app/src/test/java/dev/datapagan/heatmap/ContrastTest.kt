@@ -10,6 +10,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.ColorUtils
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -85,6 +86,54 @@ class ContrastTest {
                     val ratio = image.contrast(p.x, p.y)
                     if (ratio < 3) faint += "$name $what %.2f".format(ratio)
                 }
+        }
+        assertEquals(emptyList<String>(), faint)
+    }
+
+    @Test
+    fun stripesStandOutAtTheDefaultOpacity() {
+        val floor = Floor("Home", "Ground", width = 10f, height = 10f)
+        fun survey(rssi: Int) = Survey(samples = listOf(Sample(Pt(5f, 5f), rssi = rssi)))
+        val before = survey(-50)
+        val shown = mutableStateOf("Light" to -3)
+        // Just past the limit, halfway and the full color change.
+        val rasters = runBlocking {
+            listOf(-3, -10, -20).associateWith {
+                floor.compare(survey(-50 + it), before, Layer.Signal, 9f, 240)
+            }
+        }
+        ui.setContent {
+            HeatTheme(Prefs(theme = shown.value.first, dynamic = false)) {
+                PlanCanvas(
+                    Modifier.size(400.dp),
+                    floor,
+                    before,
+                    null,
+                    rasters.getValue(shown.value.second),
+                    .72f,
+                    null,
+                    false,
+                    false,
+                    Layer.Signal,
+                    0,
+                    comparison = true,
+                ) {}
+            }
+        }
+        val faint = mutableListOf<String>()
+        for (theme in listOf("Light", "OLED Black")) for (drop in rasters.keys) {
+            ui.runOnIdle { shown.value = theme to drop }
+            val image = ui.onRoot().captureToImage().asAndroidBitmap()
+            // Every stretch of three stripe periods must show the pattern, not only the best one.
+            val ratio =
+                (80..280 step 20).minOf { start ->
+                    val row = (start until start + 27).map { image.getPixel(it, 200) }
+                    ColorUtils.calculateContrast(
+                        row.maxBy(ColorUtils::calculateLuminance),
+                        row.minBy(ColorUtils::calculateLuminance),
+                    )
+                }
+            if (ratio < 3) faint += "$theme $drop dB %.2f".format(ratio)
         }
         assertEquals(emptyList<String>(), faint)
     }

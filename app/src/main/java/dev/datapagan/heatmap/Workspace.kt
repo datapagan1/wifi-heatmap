@@ -330,7 +330,7 @@ fun Workspace(
                                             activeBand?.let { "No $it readings on this layer yet." }
                                                 ?: "No readings on this layer yet."
                                         else if (before != null)
-                                            "Stripes mark worse areas. " +
+                                            "Stripes mark larger drops in quality, not every drop. " +
                                                 "Blank areas are not covered by both surveys."
                                         else
                                             "Tap a marker to inspect. Blank areas have no estimate."
