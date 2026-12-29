@@ -39,6 +39,18 @@ Prefer a black background? Choose **Settings → OLED Black**. The map legend ke
 - Plans and measurements stay in the app's private storage until you export them. Uninstalling clears that storage. Network IDs are off by default. Camera footage isn't saved.
 - Ping uses the local router unless you set another host. Speed tests require consent. The default provider, [M-Lab](https://www.measurementlab.net/privacy/), publishes and retains test results indefinitely, including your public IP address and test time. Data limits apply separately to each direction and exclude overhead and traffic already in flight.
 
+## Roadmap
+
+The [roadmap discussion](https://github.com/datapagan1/wifi-heatmap/issues/16) records priorities, open questions and decisions. Each milestone links to its current tickets.
+
+| Stage | Goal |
+| --- | --- |
+| [01 · Reliable surveys](https://github.com/datapagan1/wifi-heatmap/milestone/1) | Protect saved work, recover interruptions and test manual surveying. |
+| [02 · Wi-Fi measurements](https://github.com/datapagan1/wifi-heatmap/milestone/3) | Validate signal, actual speed and estimates between readings. |
+| [03 · AR walking](https://github.com/datapagan1/wifi-heatmap/milestone/2) | Measure drift, alignment and wall accuracy on real phones. |
+| [04 · Plans and sharing](https://github.com/datapagan1/wifi-heatmap/milestone/4) | Improve editing, accessibility, OLED layouts, comparisons and exports. |
+| [05 · Beta and stable release](https://github.com/datapagan1/wifi-heatmap/milestone/5) | Review privacy, performance, upgrades and beta feedback before release. |
+
 ## Build and test
 
 Use JDK 21, Android SDK Platform 37.0, Build Tools 36.0.0, platform-tools and NDK 29.0.14206865. Set `ANDROID_HOME` or open the project in Android Studio.
