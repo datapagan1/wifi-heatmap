@@ -35,3 +35,6 @@ internal fun Survey.networkLabel(): String = buildList {
     else if (ssid == null) add("not measured yet")
 }
     .joinToString(" · ")
+
+internal fun Sample.withIdentifiers(enabled: Boolean): Sample =
+    if (enabled) this else copy(bssid = null, target = null)

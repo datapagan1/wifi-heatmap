@@ -88,6 +88,13 @@ fun List<Wall>.insertDoor(p: Pt, width: Float = .9f): List<Wall> {
     return (this + Wall(a, a + u * width, door = true)).resolveOpenings()
 }
 
+@Serializable
+enum class PingOutcome {
+    Unavailable,
+    ConnectionChanged,
+    Measured,
+}
+
 // Timestamps equal to the clock at encoding time would otherwise be omitted and
 // replaced by the current time on the next load.
 @OptIn(ExperimentalSerializationApi::class)
@@ -108,6 +115,9 @@ data class Sample(
     val automatic: Boolean = false,
     // Null for surveys recorded before the freshness heuristic was introduced.
     val rssiUnchangedMs: Long? = null,
+    // These flags describe uncertainty, not the AP identity itself.
+    val apIdentityAvailable: Boolean? = null,
+    val pingOutcome: PingOutcome? = null,
 ) {
     val rssiPossiblyStale: Boolean
         get() = rssiUnchangedMs?.let { it >= RSSI_STALE_AFTER_MS } == true

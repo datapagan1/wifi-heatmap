@@ -21,6 +21,7 @@ class PingTest {
         assertEquals(3f, result.ping!!)
         assertEquals(33.3333f, result.loss!!)
         assertEquals("router", result.target)
+        assertEquals(PingOutcome.Measured, result.pingOutcome)
     }
 
     @Test
@@ -28,6 +29,9 @@ class PingTest {
         val lost = parsePing("3 packets transmitted, 0 received, 100% packet loss", sample, null)
         assertNull(lost.ping)
         assertEquals(100f, lost.loss!!)
-        assertNull(parsePing("Permission denied", sample, null).loss)
+        assertEquals(PingOutcome.Measured, lost.pingOutcome)
+        val unavailable = parsePing("Permission denied", sample, null)
+        assertNull(unavailable.loss)
+        assertEquals(PingOutcome.Unavailable, unavailable.pingOutcome)
     }
 }
