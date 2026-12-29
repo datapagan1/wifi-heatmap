@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Build the same unsigned production artifacts for rehearsal and trusted release tags.
 set -euo pipefail
-code="${1:?version code required}"
-version="${2:?version name required}"
-[[ $code =~ ^[1-9][0-9]*$ && $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-ci/check ./gradlew assembleRelease bundleRelease lintRelease "-PreleaseCode=$code" "-PreleaseName=$version"
+# Gradle validates appVersion. The code is recomputed here so the APK check is independent of it.
+ci/check ./gradlew assembleRelease bundleRelease lintRelease
+version=$(sed -n 's/^appVersion=//p' gradle.properties)
+IFS=. read -r major minor patch <<<"$version"
+code=$((major * 10000 + minor * 100 + patch))
 
 apk=app/build/outputs/apk/release/app-release-unsigned.apk
 aab=app/build/outputs/bundle/release/app-release.aab

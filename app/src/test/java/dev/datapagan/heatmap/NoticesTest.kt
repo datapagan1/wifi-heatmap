@@ -32,6 +32,10 @@ class NoticesTest {
             ui.onAllNodesWithText("New survey").fetchSemanticsNodes().isNotEmpty()
         }
         ui.onNodeWithContentDescription("Settings").performClick()
+        val app = ui.activity.packageManager.getPackageInfo(ui.activity.packageName, 0)
+        val version = app.versionName!!
+        assertTrue(version.matches(Regex("""\d+\.\d+\.\d+(-debug)?""")))
+        ui.onNodeWithText("Version $version").performScrollTo().assertIsDisplayed()
         ui.onNodeWithText("Open-source notices").performScrollTo().performClick()
         ui.onNodeWithText("Open-source notices").assertIsDisplayed()
         ui.onNodeWithText("WiFi Heatmap source").performScrollTo().assertIsDisplayed()

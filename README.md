@@ -33,6 +33,10 @@
 
 **Privacy:** plans and readings stay on your device unless exported. Uninstalling deletes saved surveys, so back up first; backups are unencrypted. Ping is on by default. Speed tests ask first; M-Lab publishes results, including your public IP address. [Read the privacy and recovery guide](docs/user-guide/privacy-and-recovery.md).
 
+## Releases
+
+No release is published yet. Releases will appear on the [releases page](https://github.com/datapagan1/wifi-heatmap/releases); until then, only test builds are available.
+
 ## Try it
 
 Download the `debug-apk` artifact from a successful [Android CI run](https://github.com/datapagan1/wifi-heatmap/actions/workflows/ci.yml), or [build from source](docs/developer/index.md#toolchain):
@@ -42,7 +46,7 @@ Download the `debug-apk` artifact from a successful [Android CI run](https://git
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Debug builds may have different signing keys. [Back up before updating](docs/user-guide/index.md#requirements-and-installation). Unsigned release rehearsal artifacts are not published releases.
+Debug builds may have different signing keys. [Back up before updating](docs/user-guide/index.md#requirements-and-installation).
 
 ## Learn and contribute
 

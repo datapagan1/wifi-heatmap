@@ -12,23 +12,16 @@ concurrency:
 jobs:
   tag:
     runs-on: ubuntu-24.04
-    outputs:
-      version: ${{ steps.version.outputs.name }}
-      code: ${{ steps.version.outputs.code }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - id: version
-        name: Require a semantic version on reviewed main history
+      - name: Require the tagged version on reviewed main history
         run: |
           git merge-base --is-ancestor HEAD origin/main
-          [[ $GITHUB_REF_NAME =~ ^v(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]?)\.(0|[1-9][0-9]?)$ ]]
-          code=$(( BASH_REMATCH[1]*10000 + BASH_REMATCH[2]*100 + BASH_REMATCH[3] ))
-          (( code > 1 ))
-          echo "name=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
-          echo "code=$code" >> "$GITHUB_OUTPUT"
+          version=$(sed -n 's/^appVersion=//p' gradle.properties)
+          [[ $GITHUB_REF_NAME == "v$version" ]]
   checks:
     needs: tag
     uses: ./.github/workflows/ci.yml
@@ -52,10 +45,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/android
       - name: Build and verify unsigned production artifacts
-        run: ci/release-build "$RELEASE_CODE" "$RELEASE_NAME"
-        env:
-          RELEASE_CODE: ${{ needs.tag.outputs.code }}
-          RELEASE_NAME: ${{ needs.tag.outputs.version }}
+        run: ci/release-build
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: unsigned
@@ -102,7 +92,7 @@ jobs:
           name: signed
       - run: |
           sha256sum --check SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes WiFi-Heatmap.apk WiFi-Heatmap.aab SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes WiFi-Heatmap.apk WiFi-Heatmap.aab SHA256SUMS
         env:
           GH_TOKEN: ${{ github.token }}
   internal:

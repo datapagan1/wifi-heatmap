@@ -160,7 +160,7 @@ class Diagnostics(private val app: Application) {
                         val req =
                             Request.Builder()
                                 .url("https://locate.measurementlab.net/v2/nearest/ndt/ndt7")
-                                .header("User-Agent", "WifiHeatmap/0.1")
+                                .header("User-Agent", "WifiHeatmap")
                                 .build()
                         val json =
                             client.newCall(req).execute().use {
@@ -178,7 +178,7 @@ class Diagnostics(private val app: Application) {
                     val req =
                         Request.Builder()
                             .url(url)
-                            .header("User-Agent", "WifiHeatmap/0.1")
+                            .header("User-Agent", "WifiHeatmap")
                             .header("Sec-WebSocket-Protocol", "net.measurementlab.ndt.v7")
                             .build()
                     return withTimeout(20000) {

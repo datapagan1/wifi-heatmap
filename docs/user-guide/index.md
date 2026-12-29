@@ -4,9 +4,18 @@
 
 Android 10 (API 29) or newer. Connect to the Wi-Fi network you want to measure. Manual Draw and Import modes work without camera permission or Google Play services. Camera Walk & Scan requires supported ARCore hardware and Google Play Services for AR; it may request installation or an update. ARCore Depth support is device-dependent and needed for depth geometry export. Do not assume every phone supports the experimental workflow. Check the [official Depth-compatible device snapshot and app test matrix](arcore-depth-devices.md).
 
-This project is an early prototype. Build a debug APK using the [contributor setup](../developer/index.md), or download the `debug-apk` artifact from a successful [Android CI run](https://github.com/datapagan1/wifi-heatmap/actions/workflows/ci.yml). The unsigned release rehearsal APK/AAB is not a distributable signed install. Use only a build from a trusted source; for debug installs follow the development instructions. There is no published stable release implied by a green build.
+This project is an early prototype. Build a debug APK using the [contributor setup](../developer/index.md), or download the `debug-apk` artifact from a successful [Android CI run](https://github.com/datapagan1/wifi-heatmap/actions/workflows/ci.yml). The unsigned release rehearsal APK/AAB is not a distributable signed install. Use only a build from a trusted source; for debug installs follow the development instructions.
 
-**Updating a debug installation:** Android requires a new APK to be signed with the same key as the installed app. CI debug builds can use different generated debug keys because the project does not share a debug signing key. Back up each floor you want to keep (**Details → Back up floor**) before attempting an update; see [backup and restore](privacy-and-recovery.md#back-up-and-restore-a-floor). If Android rejects an update due to a signing mismatch, do not uninstall or clear storage unless you accept losing any floor you have not backed up. Building successive debug versions with your own unchanged debug key can avoid this problem; a signed release and upgrade procedure is tracked in #38.
+**Updating a debug installation:** Android requires a new APK to be signed with the same key as the installed app. CI debug builds can use different generated debug keys because the project does not share a debug signing key. Back up each floor you want to keep (**Details → Back up floor**) before attempting an update; see [backup and restore](privacy-and-recovery.md#back-up-and-restore-a-floor). If Android rejects an update due to a signing mismatch, do not uninstall or clear storage unless you accept losing any floor you have not backed up. Building successive debug versions with your own unchanged debug key can avoid this problem.
+
+## Releases and updates
+
+No release is published yet. This is the planned behaviour once releases exist.
+
+- **Install:** download `WiFi-Heatmap.apk` and `SHA256SUMS` from the [releases page](https://github.com/datapagan1/wifi-heatmap/releases), then check the download in the same folder with `sha256sum --check --ignore-missing SHA256SUMS`.
+- **Update:** [back up each floor](privacy-and-recovery.md#back-up-and-restore-a-floor) first, then install the new APK over the old one. This normally keeps your surveys, but updating between signed releases is not tested yet ([#38](https://github.com/datapagan1/wifi-heatmap/issues/38)). If Android reports a signature mismatch, do not uninstall: that deletes all surveys. Check that the file came from the releases page.
+- **Move from a debug build:** its key differs, so it cannot be updated to a release. [Back up each floor](privacy-and-recovery.md#back-up-and-restore-a-floor), uninstall, install the release and restore. Uninstalling deletes all surveys.
+- **Version:** it is shown at the bottom of **Settings**.
 
 ## Choose a survey mode
 
