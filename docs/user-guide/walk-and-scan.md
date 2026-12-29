@@ -6,6 +6,10 @@ Use a supported ARCore phone and a safe, well-lit indoor space with visible text
 
 Stand-alone Walk & Scan estimates wall lines in the AR frame and samples the connection once per second while tracking is fresh. On the existing plan workflow (a floor that already has walls or readings, including a previous scan), the plan stays as saved: choose two recognizable landmarks at least 75 cm apart and mark the phone positions at A and B in order. The alignment checks the measured and plan separations; if it rejects them, check the plan scale and use more widely separated landmarks. The transformation rotates/translates rather than rescaling your measured distances.
 
+![Diagram showing how corresponding landmarks A and B on the plan and in the room establish a rigid alignment.](../images/landmark-alignment.svg)
+
+*Mark the same two locations on the saved plan and in the room. The alignment does not change plan scale.*
+
 ## During a walk
 
 - Move slowly, look toward textured surfaces, and revisit areas that appear incomplete. The live preview shows detected planes; rings flag unmatched wall ends on standalone walks only. These may be doorways, not missing walls that must be closed.
@@ -19,6 +23,10 @@ The optional [live AR signal view](../ar-overlay.md) overlays color-coded measur
 ## Finish, check, and correct
 
 Tap **Finish** to save. Inspect the orange estimated walls in Edit, compare actual room shape and doorway widths, and correct errors manually. Corner joining and straightening can resolve nearby wall ends but do not guarantee closed rooms or real dimensional accuracy. In Edit, a proposed straight gap is dashed on the plan: choose Add wall, Add opening or Leave gap. Where two walls would meet at a missing corner, both legs are dashed: choose Add walls or Leave gap. Use Undo if needed. The app does not automatically recognize actual openings, and other geometry may still need manual editing. Existing floor plans (drawn, imported or already scanned) are not changed by wall estimation on a subsequent aligned walk. A depth scan locks the floor's physical scale; avoid overriding a measured depth model using arbitrary plan scaling.
+
+![App map showing a dashed gap and choices to add a wall, add an opening or leave the gap.](../images/gap.png)
+
+*Simulated example: inspect the proposed gap before deciding; the app never silently closes it.*
 
 Recovery keeps readings and available plan estimates through the last successful checkpoint, not a live AR session or unsaved depth data. See [storage and recovery](privacy-and-recovery.md).
 

@@ -43,6 +43,10 @@ Uninstalling or clearing app storage removes the app's private files. Back up ea
 
 The first valid automatic reading, periodic checkpoints (about every 5 seconds), and pausing persist a walk draft. If interrupted, reopening the app offers **Keep survey** or **Discard**. Recovery preserves readings through the last successful checkpoint and plan estimates, not the interrupted AR tracking session or unsaved depth data.
 
-A persistent save warning means the current snapshot was not durably written. Tap Retry save and wait for confirmation. Pending edits might still be visible in memory. If the database cannot open, the app offers Retry and Start fresh while preserving the previous database file. Do not clear storage as troubleshooting unless you accept data loss. For a bug report, note the app commit, Android version, mode and steps to reproduce, without sharing SSIDs, private layouts or raw identifiers.
+![App recovery dialog offering to keep or discard a walk with 16 simulated readings.](../images/recovery.png)
+
+*Simulated example: Keep survey restores the saved readings, not live tracking or depth.*
+
+A persistent save warning means the current snapshot was not durably written. Tap Retry save and wait for confirmation. Pending edits appear immediately and may still exist only in memory until a successful write. Ordinary pending writes do not resize the map. If the database cannot open, the app offers Retry and Start fresh while preserving the previous database file. Do not clear storage as troubleshooting unless you accept data loss. For a bug report, note the app commit, Android version, mode and steps to reproduce, without sharing SSIDs, private layouts or raw identifiers.
 
 Delete a survey or floor only when intended; shared file references and unreadable database records can leave cleanup deferred for safety. A floor retains at least one survey slot.

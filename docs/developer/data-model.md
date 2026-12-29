@@ -23,6 +23,8 @@
 
 ARCore uses Y-up world coordinates. App horizontal points map AR X/Z to plan X/Y; vertical height is relative to detected ground when available. `Registration.between` aligns two landmarks using rotation and translation, with distance consistency checks, not scale fitting. Standalone app coordinates are ARCore X/Z; the separate offline validation route chooses a reference frame with X from A toward B and Y to the right while facing B. Imported plan coordinates stay in that plan's frame. The PLY export stores height on Z and projects unknown heights to zero. PLY Y has the opposite sign to plan and CSV Y: the plan has Y down, and negating it keeps the export right-handed so that 3D viewers do not mirror it. Preferences for feet change display/entry conversion only, not canonical stored metres.
 
+![Coordinate conversion diagram: standalone AR X/Z becomes plan X/Y; PLY negates plan Y and uses Z for height.](../images/coordinate-frames.svg)
+
 Scale changes rescale floor dimensions, origin, wall endpoints and the horizontal sample positions of all surveys on the floor. A depth-geometry survey locks the floor scale. Preserve IDs and metric values. Do not use manual rescaling to mask camera drift.
 
 ## Persistence
