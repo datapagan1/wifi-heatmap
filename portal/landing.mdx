@@ -1,0 +1,34 @@
+---
+title: See your Wi-Fi in space.
+description: Survey indoor Wi-Fi with an open-source Android app.
+template: splash
+hero:
+  title: See your Wi-Fi in space.
+  tagline: Turn indoor measurements into readable coverage maps. Walk with your camera, draw a plan, or import one. Understand what was measured, what was estimated, and what remains unknown.
+  image:
+    html: '<figure class="cover-figure"><img src="/img/heatmap.png" alt="Simulated survey showing measured dots and signal estimates" width="1800" height="1000"><figcaption>Simulated coverage map. Not a physical accuracy result.</figcaption></figure>' 
+  actions:
+    - text: Start a survey
+      link: /user-guide/
+      icon: right-arrow
+    - text: Build from source
+      link: /developer/
+      icon: github
+      variant: secondary
+---
+import { CardGrid, LinkCard, Aside } from '@astrojs/starlight/components';
+
+<Aside type="note" title="Experimental · Main branch">
+  Camera alignment and RF visualization are experimental. The hero shows a simulated survey, not a physical accuracy result.
+</Aside>
+
+## Explore the project
+
+<CardGrid>
+  <LinkCard title="User guide" description="Install, walk, draw, and interpret your first coverage map." href="/user-guide/" />
+  <LinkCard title="Developer handbook" description="Architecture, coordinate contracts, privacy, testing and contributor workflow." href="/developer/" />
+  <LinkCard title="Generated Kotlin reference" description="Source-linked implementation reference built by CI; no public SDK promise." href="/reference/" />
+  <LinkCard title="Validation" description="Synthetic tests and physical walking protocols, clearly separated." href="/walk-validation/" />
+</CardGrid>
+
+[Machine-readable documentation index](/llms.txt) · [Canonical documentation overview](/overview/)

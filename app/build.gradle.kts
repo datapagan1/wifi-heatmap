@@ -105,7 +105,10 @@ val docsRevision = providers.gradleProperty("docsRevision").orElse("main")
 dokka {
     dokkaPublications.html {
         moduleName.set("WiFi Heatmap")
-        moduleVersion.set(docsRevision)
+        // A full SHA is wider than a compact reference header. Source URLs retain the exact SHA.
+        moduleVersion.set(docsRevision.map { revision ->
+            if (revision.matches(Regex("[0-9a-f]{40}([0-9a-f]{24})?"))) revision.take(12) else revision
+        })
         outputDirectory.set(rootProject.layout.buildDirectory.dir("docs/kotlin-reference"))
         includes.from(rootProject.file("docs/developer/reference-module.md"))
         suppressInheritedMembers.set(true)

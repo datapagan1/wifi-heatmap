@@ -2,21 +2,7 @@
 
 All application code is under [app/src/main/java/dev/datapagan/heatmap](https://github.com/datapagan1/wifi-heatmap/tree/main/app/src/main/java/dev/datapagan/heatmap); native code under [app/src/main/jni](https://github.com/datapagan1/wifi-heatmap/tree/main/app/src/main/jni). This is an app architecture guide, not a published library API contract.
 
-```mermaid
-flowchart TD
-    UI[Compose MainActivity / Workspace / WalkScreen] --> VM[Maps ViewModel]
-    UI --> D[Diagnostics / Connection / RssiTracker]
-    D --> S[Sample with readings and uncertainty]
-    AR[Optional ARCore Walk GLSurfaceView] --> T[Tracking and Registration]
-    T --> S
-    T --> F[Plane merge / optional native depth wall fit]
-    F --> VM
-    S --> VM
-    VM --> DB[Room floor snapshots + private PNG / XYZ]
-    VM --> M[Field / Raster]
-    M --> UI
-    VM --> E[CSV / PNG / PLY export]
-```
+![Data flow from Compose survey actions and optional AR tracking through Maps to on-device storage, field rendering and exports.](architecture-flow.svg)
 
 In text: Compose screens collect state from Maps, the persistence-oriented ViewModel. Diagnostics supplies measurement samples with connection identity and uncertainty. Optional AR tracking supplies positions and estimated walls. Maps persists floor snapshots, then the active survey's readings and walls drive the heatmap renderer and export. No remote server is needed to store projects.
 
