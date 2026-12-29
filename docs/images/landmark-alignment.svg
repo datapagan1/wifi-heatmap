@@ -1,33 +1,31 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 340" role="img" aria-labelledby="title description">
-  <title id="title">Two-landmark alignment</title>
-  <desc id="description">Mark A and B on the saved plan then stand at the same two places in the room. Keep them at least 75 centimeters apart. The rigid transformation rotates and translates measured positions without changing scale.</desc>
-  <defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M1 1L7 4L1 7" fill="none" stroke="#226b4c" stroke-width="1.5"/></marker></defs>
-  <rect width="760" height="340" rx="18" fill="#f3f8f5"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="380" height="520" viewBox="0 0 380 520" role="img" aria-labelledby="title description">
+  <title id="title">Two matching landmarks</title>
+  <desc id="description">Mark A and B on the saved plan, then stand at the same two floor positions in the room. Keep them at least 75 centimeters apart. The second top-down view is rotated to illustrate alignment without scaling.</desc>
+  <rect width="380" height="520" rx="16" fill="#f3f8f5"/>
   <g font-family="system-ui, sans-serif" fill="#153d2b">
-    <text x="32" y="38" font-size="21" font-weight="700">Two matching landmarks</text>
-    <text x="32" y="63" font-size="14">Saved plan and physical room must use the same positions, in the same order.</text>
-    <rect x="30" y="83" width="300" height="208" rx="12" fill="#fff" stroke="#cadad0"/>
-    <rect x="430" y="83" width="300" height="208" rx="12" fill="#fff" stroke="#cadad0"/>
-    <text x="48" y="111" font-size="16" font-weight="700">1 · Mark on plan</text>
-    <text x="448" y="111" font-size="16" font-weight="700">2 · Stand in room</text>
-    <g fill="#e8f4ec" stroke="#416c55" stroke-width="3" stroke-linejoin="round">
-      <path d="M60 131H300V253H60Z M184 131V178 M184 207V253" fill-rule="evenodd"/>
-      <path d="M466 253V159L545 122L698 159V253Z M466 159L545 200L698 159 M545 200V253" stroke-width="2.5"/>
+    <text x="20" y="33" font-size="21" font-weight="700">Two matching landmarks</text>
+    <rect x="14" y="50" width="352" height="200" rx="12" fill="#fff" stroke="#cadad0"/>
+    <text x="32" y="79" font-size="17" font-weight="700">1 · Mark on plan</text>
+    <g fill="#e8f4ec" stroke="#416c55" stroke-width="2.5" stroke-linejoin="round">
+      <path d="M56 96H324V208H56Z"/>
+      <path d="M190 96V133M190 169V208" fill="none"/>
     </g>
-    <g stroke="#226b4c" stroke-width="2.5" stroke-dasharray="6 5" fill="none" marker-end="url(#arrow)">
-      <path d="M103 220L260 158"/><path d="M503 227L650 184"/>
+    <path d="M125 176L255 126" stroke="#226b4c" stroke-width="2.5" stroke-dasharray="6 5" fill="none"/>
+    <g fill="#226b4c" stroke="#fff" stroke-width="2.5"><circle cx="125" cy="176" r="15"/><circle cx="255" cy="126" r="15"/></g>
+    <g fill="#fff" font-size="15" font-weight="700" text-anchor="middle"><text x="125" y="181">A</text><text x="255" y="131">B</text></g>
+    <text x="190" y="232" font-size="15" text-anchor="middle">At least 75 cm apart</text>
+    <path d="M190 257V274M183 267L190 274L197 267" stroke="#226b4c" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="14" y="282" width="352" height="224" rx="12" fill="#fff" stroke="#cadad0"/>
+    <text x="32" y="311" font-size="17" font-weight="700">2 · Stand in room</text>
+    <g transform="translate(0 241) translate(190 152) scale(.80) rotate(-17) translate(-190 -152)">
+      <g fill="#e8f4ec" stroke="#416c55" stroke-width="2.5" stroke-linejoin="round">
+        <path d="M56 96H324V208H56Z"/>
+        <path d="M190 96V133M190 169V208" fill="none"/>
+      </g>
+      <path d="M125 176L255 126" stroke="#226b4c" stroke-width="2.5" stroke-dasharray="6 5" fill="none"/>
+      <g fill="#226b4c" stroke="#fff" stroke-width="2.5"><circle cx="125" cy="176" r="15"/><circle cx="255" cy="126" r="15"/></g>
+      <g fill="#fff" font-size="15" font-weight="700" text-anchor="middle"><text x="125" y="181" transform="rotate(17 125 176)">A</text><text x="255" y="131" transform="rotate(17 255 126)">B</text></g>
     </g>
-    <g fill="#226b4c" stroke="#fff" stroke-width="3">
-      <circle cx="103" cy="220" r="13"/><circle cx="260" cy="158" r="13"/>
-      <circle cx="503" cy="227" r="13"/><circle cx="650" cy="184" r="13"/>
-    </g>
-    <g fill="#fff" font-size="13" text-anchor="middle" font-weight="700">
-      <text x="103" y="225">A</text><text x="260" y="163">B</text><text x="503" y="232">A</text><text x="650" y="189">B</text>
-    </g>
-    <text x="180" y="274" text-anchor="middle" font-size="13">Known separation ≥ 75 cm</text>
-    <text x="580" y="274" text-anchor="middle" font-size="13">Fresh tracking at A, then B</text>
-    <path d="M344 186H415" fill="none" stroke="#226b4c" stroke-width="3" marker-end="url(#arrow)"/>
-    <text x="380" y="171" text-anchor="middle" font-size="12" font-weight="700">Match</text>
-    <text x="380" y="319" text-anchor="middle" font-size="14">Rotate + translate · no rescaling · if tracking is lost before B, mark A again.</text>
+    <text x="190" y="488" font-size="15" text-anchor="middle">Same floor positions, A then B</text>
   </g>
 </svg>
