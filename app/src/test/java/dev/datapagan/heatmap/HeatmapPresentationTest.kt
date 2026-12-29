@@ -95,6 +95,21 @@ class HeatmapPresentationTest {
     }
 
     @Test
+    fun filteredPngLimitsHeatAndMarkersAndKeepsFilterOnEmptyLayer() = runBlocking {
+        for (layer in listOf(Layer.Signal, Layer.Upload)) {
+            val out = ByteArrayOutputStream()
+            png(floor, survey, null, layer, .6f, 1f, out, band = "5 GHz")
+            val image = BitmapFactory.decodeByteArray(out.toByteArray(), 0, out.size())
+            assertEquals(Color.WHITE, image.getPixel(330, 430))
+            assertEquals(Color.WHITE, image.getPixel(350, 430))
+            val marker = if (layer == Layer.Signal) Color.BLACK else Color.WHITE
+            assertEquals(marker, image.getPixel(1830, 930))
+            assertBandRow(image, "Filter: 5 GHz")
+            image.recycle()
+        }
+    }
+
+    @Test
     fun emptyLayerPngHasNoBandLabel() = runBlocking {
         val out = ByteArrayOutputStream()
         png(floor, Survey(samples = listOf(signalOnly)), null, Layer.Upload, .6f, 1f, out)

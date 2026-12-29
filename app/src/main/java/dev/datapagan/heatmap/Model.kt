@@ -216,13 +216,22 @@ private val bandRanges =
         "6" to IntRange(start = 5925, endInclusive = 7125),
     )
 
+private fun Sample.band() = bandRanges.keys.find { frequency in bandRanges.getValue(it) }
+
+internal fun Sample.bandLabel() = band()?.let { "$it GHz" } ?: "Band unknown"
+
+internal fun Survey.availableBands(): List<String> {
+    val present = samples.map { it.band() }.toSet()
+    return bandRanges.keys.filter { it in present }.map { "$it GHz" } +
+        if (null in present) listOf("Band unknown") else emptyList()
+}
+
+internal fun Survey.filteredByBand(band: String?): Survey =
+    if (band == null) this else copy(samples = samples.filter { it.bandLabel() == band })
+
 // The one wording for screen and PNG, from the readings that have a value on this layer.
 fun bandLabel(layer: Layer, samples: List<Sample>): String? {
-    val found =
-        samples
-            .filter { layer.read(it) != null }
-            .map { s -> bandRanges.keys.find { s.frequency in bandRanges.getValue(it) } }
-            .toSet()
+    val found = samples.filter { layer.read(it) != null }.map { it.band() }.toSet()
     val known = bandRanges.keys.filter { it in found }
     val bands =
         if (known.size < 2) "${known.firstOrNull()} GHz"
