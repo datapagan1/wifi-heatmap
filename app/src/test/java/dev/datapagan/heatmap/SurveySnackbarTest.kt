@@ -43,6 +43,7 @@ class SurveySnackbarTest {
         ui.onNodeWithText("New survey").performClick()
         ui.onNodeWithText("Walk & Scan").performScrollTo().performClick()
         ui.onNodeWithText("Continue").performScrollTo().performClick()
+        ui.onNodeWithText("Continue to camera").performClick()
         ui.runOnIdle {
             val request = requireNotNull(shadowOf(ui.activity).lastRequestedPermission)
             assertTrue(request.requestedPermissions.contains(Manifest.permission.CAMERA))
