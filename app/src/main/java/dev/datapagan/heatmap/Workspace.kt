@@ -450,7 +450,10 @@ fun Workspace(
             if (wide)
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     map(Modifier.weight(1f).fillMaxHeight())
-                    controls(Modifier.widthIn(max = 360.dp).fillMaxHeight())
+                    controls(
+                        Modifier.widthIn(max = minOf(360.dp, this@BoxWithConstraints.maxWidth / 2))
+                            .fillMaxHeight()
+                    )
                 }
             else
                 Column {

@@ -57,13 +57,27 @@ class InterfaceTest {
     @Test
     @Config(qualifiers = "w800dp-h1280dp")
     fun uprightTabletKeepsThePlanWide() {
+        openEmptyFloor()
+        ui.onNodeWithContentDescription("Floor plan", substring = true).assertWidthIsAtLeast(700.dp)
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "w440dp-h400dp-mdpi")
+    fun smallWideWindowSharesTheWidth() {
+        openEmptyFloor()
+        ui.onNodeWithContentDescription("Floor plan", substring = true).assertWidthIsAtLeast(180.dp)
+        ui.onNodeWithText("Walk & Scan").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("Details").performScrollTo().performClick()
+        ui.onNodeWithText("Back up floor").performScrollTo().assertIsDisplayed()
+    }
+
+    private fun openEmptyFloor() {
         ui.waitUntil(15000) {
             ui.onAllNodesWithText("New survey").fetchSemanticsNodes().isNotEmpty()
         }
         ViewModelProvider(ui.activity)[Maps::class.java].save(Floor("Test home", "Ground"))
         ui.waitUntil(5000) { ui.onAllNodesWithText("Ground").fetchSemanticsNodes().isNotEmpty() }
-        ui.onNodeWithText("Ground").performClick()
-        ui.onNodeWithContentDescription("Floor plan", substring = true).assertWidthIsAtLeast(700.dp)
+        ui.onNodeWithText("Ground").performScrollTo().performClick()
     }
 
     private fun seedDraft(vm: Maps, db: MapsDb, floor: Floor) {
