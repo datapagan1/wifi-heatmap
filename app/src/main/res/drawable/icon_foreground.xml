@@ -1,0 +1,16 @@
+<!-- Source artwork: edit this file directly, nothing generates it. A floor plan colored by signal, with a Wi-Fi symbol made of measured points. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFE252" android:fillType="evenOdd"
+        android:pathData="M34.5,31h39a3.5,3.5 0,0 1,3.5,3.5v23a3.5,3.5 0,0 1,-3.5,3.5h-39a3.5,3.5 0,0 1,-3.5,-3.5v-23a3.5,3.5 0,0 1,3.5,-3.5z
+            M50.60,56.00a3.4,3.4 0,1 0,6.8 0a3.4,3.4 0,1 0,-6.8 0z
+            M43.75,49.83a2.9,2.9 0,1 0,5.8 0a2.9,2.9 0,1 0,-5.8 0z
+            M51.10,46.40a2.9,2.9 0,1 0,5.8 0a2.9,2.9 0,1 0,-5.8 0z
+            M58.45,49.83a2.9,2.9 0,1 0,5.8 0a2.9,2.9 0,1 0,-5.8 0z
+            M37.20,44.17a2.7,2.7 0,1 0,5.4 0a2.7,2.7 0,1 0,-5.4 0z
+            M43.52,39.32a2.7,2.7 0,1 0,5.4 0a2.7,2.7 0,1 0,-5.4 0z
+            M51.30,37.60a2.7,2.7 0,1 0,5.4 0a2.7,2.7 0,1 0,-5.4 0z
+            M59.08,39.32a2.7,2.7 0,1 0,5.4 0a2.7,2.7 0,1 0,-5.4 0z
+            M65.40,44.17a2.7,2.7 0,1 0,5.4 0a2.7,2.7 0,1 0,-5.4 0z"/>
+    <path android:fillColor="#6BBD61" android:pathData="M34.5,64h12a3.5,3.5 0,0 1,3.5,3.5v6a3.5,3.5 0,0 1,-3.5,3.5h-12a3.5,3.5 0,0 1,-3.5,-3.5v-6a3.5,3.5 0,0 1,3.5,-3.5z"/>
+    <path android:fillColor="#2F6FD6" android:pathData="M56.5,64h17a3.5,3.5 0,0 1,3.5,3.5v6a3.5,3.5 0,0 1,-3.5,3.5h-17a3.5,3.5 0,0 1,-3.5,-3.5v-6a3.5,3.5 0,0 1,3.5,-3.5z"/>
+</vector>
