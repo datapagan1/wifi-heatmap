@@ -202,20 +202,31 @@ enum class Layer(val title: String, val unit: String, val poor: Float, val good:
         }
 
     // Perceptually ordered blue to yellow, independent of UI theme.
-    fun rgb(v: Float): Int {
-        val t = ((v - poor) / (good - poor)).coerceIn(0f, 1f) * 4
+    fun rgb(v: Float) = blend(ramp, (v - poor) / (good - poor))
+
+    // The change between surveys that saturates the scale. Its sign points towards better.
+    val fullChange: Float
+        get() = FULL_CHANGE * (good - poor)
+
+    // Colour-blind safe: orange-brown is worse, light neutral unchanged, blue better.
+    fun changeRgb(delta: Float) = blend(diverging, (delta / fullChange + 1) / 2)
+
+    private fun blend(colors: IntArray, at: Float): Int {
+        val t = at.coerceIn(0f, 1f) * 4
         val i = min(3, t.toInt())
         var result = 0
         for (shift in 0..16 step 8) {
-            val a = ramp[i] shr shift and 255
-            val b = ramp[i + 1] shr shift and 255
+            val a = colors[i] shr shift and 255
+            val b = colors[i + 1] shr shift and 255
             result = result or ((a + (b - a) * (t - i)).roundToInt() shl shift)
         }
         return result
     }
 
     companion object {
+        private const val FULL_CHANGE = .4f
         private val ramp = intArrayOf(0x392475, 0x2454ac, 0x11858b, 0x6bbd61, 0xffe252)
+        private val diverging = intArrayOf(0x9c4a06, 0xf1a340, 0xf7f7f7, 0x67a9cf, 0x2166ac)
     }
 }
 

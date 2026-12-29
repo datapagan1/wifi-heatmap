@@ -205,3 +205,59 @@ fun Legend(layer: Layer, samples: List<Sample>) {
     }
     bandLabel(layer, samples)?.let { Text(it, style = MaterialTheme.typography.labelMedium) }
 }
+
+// Surveys are named by position, as in Details.
+private fun List<Survey>.number(s: Survey) = "#${indexOfFirst { it.id == s.id } + 1}"
+
+@Suppress("FunctionNaming") // Compose UI entry points use PascalCase.
+@Composable
+internal fun CompareWith(
+    surveys: List<Survey>,
+    open: Survey,
+    baseline: Survey?,
+    pick: (String?) -> Unit,
+) {
+    val others = surveys.filter { it.id != open.id }
+    if (others.isEmpty()) return
+    Text("Compare with", style = MaterialTheme.typography.labelMedium)
+    Choices(
+        listOf("None") + others.map { surveys.number(it) },
+        baseline?.let { surveys.number(it) } ?: "None",
+    ) { label ->
+        pick(others.find { surveys.number(it) == label }?.id)
+    }
+}
+
+@Suppress("FunctionNaming")
+@Composable
+internal fun ChangeLegend(layer: Layer, surveys: List<Survey>, after: Survey, before: Survey) {
+    val name = "survey ${surveys.number(before)}"
+    val full = layer.fullChange
+    val unit = if (layer == Layer.Signal) "dB" else layer.unit
+    val style = MaterialTheme.typography.labelMedium
+    Text("Estimated change from $name to ${surveys.number(after)}", style = style)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text("Worse %+.0f %s".format(-full, unit), style = style)
+        Text("No change", style = style)
+        Text("Better %+.0f %s".format(full, unit), style = style)
+    }
+    Canvas(Modifier.fillMaxWidth().height(10.dp)) {
+        drawRoundRect(
+            Brush.horizontalGradient(
+                listOf(-1f, -.5f, 0f, .5f, 1f).map {
+                    Color(0xff000000.toInt() or layer.changeRgb(full * it))
+                }
+            ),
+            cornerRadius = CornerRadius(30f),
+        )
+    }
+    val now = bandLabel(layer, after.samples)
+    val then = bandLabel(layer, before.samples)
+    if (now != null && then != null && now != then)
+        Text("Bands differ. This survey: $now. ${name.replaceFirstChar { it.uppercase() }}: $then.")
+    else now?.let { Text(it, style = style) }
+    if (after.ssid != null && before.ssid != null && after.ssid != before.ssid)
+        Text("These surveys are of different Wi-Fi networks.")
+    else if (after.networkNotVerified || before.networkNotVerified)
+        Text("Network not verified. These surveys may be of different Wi-Fi networks.")
+}

@@ -71,6 +71,12 @@ fun Workspace(
                 value = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(vm.image(f).path) }
         }
     var mode by rememberSaveable { mutableStateOf(if (draw) "Edit" else "Survey") }
+    var baselineId by rememberSaveable(s.id) { mutableStateOf<String?>(null) }
+    val baseline = f.surveys.find { it.id == baselineId && it.id != s.id }
+    val before =
+        remember(baseline, activeBand, mode) {
+            baseline?.takeIf { mode == "Layers" }?.filteredByBand(activeBand)
+        }
     var tool by rememberSaveable { mutableStateOf(if (f.image) "Scale" else "Room") }
     var selected by retain(f.id) { mutableStateOf<Pt?>(null) }
     var inspection by remember { mutableStateOf<Sample?>(null) }
@@ -99,12 +105,17 @@ fun Workspace(
         if (mode == "Edit") remember(f.walls) { wallGaps(f.walls) } - leftOpen.toSet()
         else emptyList()
     val scope = rememberCoroutineScope()
-    val raster by
-        produceState<Raster?>(null, f, visible, layer, prefs.radius, mode) {
-            value = null
-            if (mode != "Edit" && mode != "Align" && visible.samples.any { layer.read(it) != null })
-                value = heat(f, visible, layer, prefs.radius, 240)
-        }
+    // A new holder for new inputs, so an outdated raster is never shown.
+    val computed =
+        remember(f, visible, before, layer, prefs.radius, mode) { mutableStateOf<Raster?>(null) }
+    LaunchedEffect(computed) {
+        if (before != null) computed.value = f.compare(visible, before, layer, prefs.radius, 240)
+        else if (
+            mode != "Edit" && mode != "Align" && visible.samples.any { layer.read(it) != null }
+        )
+            computed.value = heat(f, visible, layer, prefs.radius, 240)
+    }
+    val raster by computed
     fun edit(walls: List<Wall>) {
         if (walls == f.walls) return
         undo.add(f.walls)
@@ -167,7 +178,8 @@ fun Workspace(
     }
 
     fun tap(p: Pt) {
-        if (job != null) return
+        // A comparison has no single reading to select.
+        if (job != null || before != null) return
         measurementError = null
         val a = selected
         when (mode) {
@@ -302,16 +314,24 @@ fun Workspace(
                                 Choices(Layer.entries.map { it.title }, layer.title) { label ->
                                     layer = Layer.entries.first { it.title == label }
                                 }
-                                Legend(layer, visible.samples)
+                                CompareWith(f.surveys, s, baseline) {
+                                    baselineId = it
+                                    selected = null
+                                    inspection = null
+                                }
+                                if (before == null) Legend(layer, visible.samples)
+                                else ChangeLegend(layer, f.surveys, visible, before)
                                 Text(
                                     inspection?.summary()
                                         ?: if (visible.samples.none { layer.read(it) != null })
                                             activeBand?.let { "No $it readings on this layer yet." }
                                                 ?: "No readings on this layer yet."
+                                        else if (before != null)
+                                            "Blank areas are not covered by both surveys."
                                         else
                                             "Tap a marker to inspect. Blank areas have no estimate."
                                 )
-                                Toggle("Show points", markers) { markers = it }
+                                if (before == null) Toggle("Show points", markers) { markers = it }
                                 Text("Overlay opacity · ${(alpha*100).toInt()}%")
                                 val opacity = rememberSliderState(alpha)
                                 Slider(
@@ -395,12 +415,24 @@ fun Workspace(
                         alpha,
                         selected,
                         mode == "Edit" || !f.image,
-                        markers,
+                        markers && before == null,
                         layer,
                         reset,
                         gaps.firstOrNull(),
-                        ::tap,
+                        { tap(it) },
                     )
+                    if (before != null && raster?.blank == true)
+                        Surface(
+                            Modifier.align(Alignment.Center).padding(24.dp),
+                            MaterialTheme.shapes.medium,
+                        ) {
+                            Text(
+                                "No area is covered by both surveys on this layer.",
+                                Modifier.padding(12.dp).semantics {
+                                    liveRegion = LiveRegionMode.Polite
+                                },
+                            )
+                        }
                     SnackbarHost(snackbar, Modifier.align(Alignment.TopCenter))
                 }
             }
