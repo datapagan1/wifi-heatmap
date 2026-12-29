@@ -120,7 +120,13 @@ data class Survey(
     @EncodeDefault val started: Long = System.currentTimeMillis(),
     val samples: List<Sample> = emptyList(),
     val geometry: Boolean = false,
-)
+    // Survey identity is local metadata, not an exported sample identifier.
+    val ssid: String? = null,
+    val hasUnverifiedReadings: Boolean = false,
+) {
+    val networkNotVerified: Boolean
+        get() = hasUnverifiedReadings || (ssid == null && samples.isNotEmpty())
+}
 
 @Serializable
 data class Floor(

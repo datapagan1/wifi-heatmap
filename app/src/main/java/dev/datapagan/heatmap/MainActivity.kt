@@ -634,11 +634,15 @@ private fun Settings(p: Prefs, save: (Prefs) -> Unit, back: () -> Unit) {
             save(p.copy(cap = it.substringBefore(" ").toInt()))
         }
         Text("Privacy", style = MaterialTheme.typography.titleLarge)
-        Toggle("Record and export network identifiers", p.identifiers) {
+        Toggle("Record and export access point IDs and test destinations", p.identifiers) {
             save(p.copy(identifiers = it))
         }
         Text(
-            "Enabling this requests precise location for access point IDs and includes saved IDs and test destinations in CSV files. Plans stay on this device."
+            "Location permission is optional. Android may hide the Wi-Fi name without it; readings " +
+                "still work and the survey is marked network not verified. If available, the name is " +
+                "stored privately to distinguish networks, not exported. The app does not collect " +
+                "Android location coordinates. Enabling this option also saves access point IDs " +
+                "and test destinations and includes them in CSV."
         )
     }
 }
