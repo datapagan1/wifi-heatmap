@@ -11,6 +11,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -111,6 +112,36 @@ class ArFloorWorkTest {
         assertEquals(2f, p.x, .0001f)
         assertEquals(0f, p.y, .0001f)
         assertTrue(floor.horizontal())
+    }
+
+    @Test
+    fun tileMarginAndOutsideFollowRotatedAnchorCoordinates() {
+        val half = sqrt(.5f)
+        val floor = Pose(floatArrayOf(10f, 0f, 3f), floatArrayOf(0f, half, 0f, half))
+        fun camera(x: Float, z: Float) = floor.compose(Pose.makeTranslation(x, 1.4f, z))
+        assertEquals(TilePosition.Center, floor.tilePosition(camera(4.4f, -4.4f)))
+        assertEquals(TilePosition.Margin, floor.tilePosition(camera(4.6f, 0f)))
+        assertEquals(TilePosition.Margin, floor.tilePosition(camera(0f, -5.9f)))
+        assertEquals(TilePosition.Outside, floor.tilePosition(camera(-6.1f, 0f)))
+        assertEquals(TilePosition.Outside, floor.tilePosition(camera(0f, 6.1f)))
+    }
+
+    @Test
+    fun projectedAnchorIsUnderPhoneAndKeepsFloorOrientation() {
+        val half = sqrt(.5f)
+        val floor = Pose(floatArrayOf(10f, 0f, 3f), floatArrayOf(0f, half, 0f, half))
+        val camera = floor.compose(Pose.makeTranslation(5f, 1.4f, -2f))
+        val relocated = floor.projectedFloorPose(camera)
+        val local = floor.inverse().compose(relocated)
+        assertEquals(5f, local.tx(), .0001f)
+        assertEquals(0f, local.ty(), .0001f)
+        assertEquals(-2f, local.tz(), .0001f)
+        assertEquals(TilePosition.Center, relocated.tilePosition(camera))
+        assertTrue(relocated.horizontal())
+        assertTrue(relocated.sameFloor(floor))
+        assertTrue(relocated.sameFloor(Pose.makeTranslation(12f, .19f, 4f)))
+        assertFalse(relocated.sameFloor(Pose.makeTranslation(12f, .21f, 4f)))
+        assertFalse(relocated.sameFloor(Pose.makeTranslation(12f, 3f, 4f)))
     }
 
     @Test

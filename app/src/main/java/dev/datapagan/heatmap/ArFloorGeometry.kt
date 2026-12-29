@@ -3,7 +3,6 @@ package dev.datapagan.heatmap
 import com.google.ar.core.Plane
 import com.google.ar.core.Pose
 import com.google.ar.core.TrackingState
-import kotlin.math.abs
 
 private const val MIN_CAMERA_HEIGHT = .55f
 private const val MAX_CAMERA_HEIGHT = 2.5f
@@ -68,7 +67,7 @@ internal fun floorInput(
     if (!anchor.horizontal() || planes.size > MAX_PLANES) return null
     val inverse = anchor.inverse()
     val ground = planes.filter {
-        it.groundBelow(camera) && abs(inverse.compose(it.centerPose).ty()) <= FLOOR_LEVEL_TOLERANCE
+        it.groundBelow(camera) && anchor.sameFloor(it.centerPose)
     }
     return if (
         ground.isEmpty() || ground.sumOf { it.polygon.remaining().toLong() / 2L } > MAX_VERTICES

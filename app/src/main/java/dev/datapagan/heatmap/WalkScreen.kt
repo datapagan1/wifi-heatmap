@@ -220,7 +220,10 @@ fun WalkScreen(
                     Text(
                         when {
                             walk.floorOverlay.failed -> "AR floor estimate unavailable"
-                            walk.floorOverlay.visible ->
+                            paused || saving || !active -> "Floor estimate paused"
+                            walk.floorOverlay.visibility == FloorVisibility.Outside ->
+                                "Outside floor tile · move over tracked floor to relocate"
+                            walk.floorOverlay.visibility == FloorVisibility.Visible ->
                                 if (showSignal && walk.signalOverlay.renderAvailable)
                                     "Floor: estimated signal · no depth occlusion"
                                 else "Floor estimate: -90 dBm purple, -40 yellow · no occlusion"
