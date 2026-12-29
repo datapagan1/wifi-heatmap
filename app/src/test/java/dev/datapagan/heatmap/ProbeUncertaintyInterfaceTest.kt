@@ -76,7 +76,14 @@ class ProbeUncertaintyInterfaceTest {
         ui.runOnIdle { vm.save(floor) }
         ui.onNodeWithText(floor.name).performScrollTo().performClick()
         ui.onNodeWithText("Details").performClick()
-        ui.onNodeWithText("AP continuity unverified (ID unavailable)", substring = true)
+        assertUncertaintyDetails()
+    }
+
+    private fun assertUncertaintyDetails() {
+        ui.onNodeWithText("Access point ID unavailable: 1. AP continuity is unverified.")
+            .performScrollTo()
+            .assertIsDisplayed()
+        ui.onNodeWithText("AP continuity unverified", substring = true)
             .performScrollTo()
             .assertIsDisplayed()
         ui.onNodeWithText("RSSI possibly stale", substring = true)
@@ -85,7 +92,7 @@ class ProbeUncertaintyInterfaceTest {
         ui.onNodeWithText("Ping unavailable", substring = true)
             .performScrollTo()
             .assertIsDisplayed()
-        ui.onNodeWithText("Ping discarded: Wi-Fi identity changed", substring = true)
+        ui.onNodeWithText("Ping discarded: Wi-Fi connection changed", substring = true)
             .performScrollTo()
             .assertIsDisplayed()
     }

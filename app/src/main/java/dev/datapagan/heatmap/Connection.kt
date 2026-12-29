@@ -1,5 +1,7 @@
 package dev.datapagan.heatmap
 
+import kotlinx.coroutines.CancellationException
+
 internal fun usableBssid(bssid: String?) = bssid?.takeUnless { it == "02:00:00:00:00:00" }
 
 // A network handle alone does not detect roaming between access points on the same network.
@@ -38,3 +40,23 @@ internal fun Survey.networkLabel(): String = buildList {
 
 internal fun Sample.withIdentifiers(enabled: Boolean): Sample =
     if (enabled) this else copy(bssid = null, target = null)
+
+// A failed ping must not turn a valid signal reading into a missing reading, nor
+// label a disabled probe as a failure. Cancellation still stops the walk.
+internal suspend fun Sample.walkPing(enabled: Boolean, probe: suspend () -> Sample): Sample =
+    if (!enabled) this
+    else
+        try {
+            probe()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            copy(pingOutcome = PingOutcome.Unavailable)
+        }
+
+internal fun List<Sample>.observedApChanges(): Int =
+    zipWithNext().count { (a, b) ->
+        val first = usableBssid(a.bssid)
+        val second = usableBssid(b.bssid)
+        !first.isNullOrBlank() && !second.isNullOrBlank() && first != second
+    }

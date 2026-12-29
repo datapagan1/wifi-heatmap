@@ -28,10 +28,10 @@ private fun Sample.summary() = buildList {
         layer.read(this@summary)?.let { add("${layer.title} %.1f ${layer.unit}".format(it)) }
     }
     if (rssiPossiblyStale) add("RSSI possibly stale")
-    if (apIdentityAvailable == false) add("AP continuity unverified (ID unavailable)")
+    if (apIdentityAvailable == false) add("AP continuity unverified")
     if (apIdentityAvailable == null) add("AP continuity unknown (older reading)")
     when (pingOutcome) {
-        PingOutcome.ConnectionChanged -> add("Ping discarded: Wi-Fi identity changed")
+        PingOutcome.ConnectionChanged -> add("Ping discarded: Wi-Fi connection changed")
         PingOutcome.Unavailable -> add("Ping unavailable")
         else -> Unit
     }
@@ -160,7 +160,7 @@ fun Workspace(
                     if (activeBand != null && r.bandLabel() != activeBand) band = null
                     inspection = r
                     if (!speed && r.pingOutcome == PingOutcome.ConnectionChanged)
-                        message("Signal saved. Ping discarded because Wi-Fi identity changed.")
+                        message("Signal saved. Ping discarded because Wi-Fi connection changed.")
                     else if (prefs.probe && !speed && r.loss == null)
                         message("Signal saved. Ping unavailable. Check router and local access.")
                     if (speed) layer = Layer.Download
@@ -649,9 +649,15 @@ private fun Details(
     }
     val possibleStale = visible.samples.count { it.rssiPossiblyStale }
     if (possibleStale > 0) Text("$possibleStale readings have possibly stale RSSI")
-    val changes =
-        visible.samples.mapNotNull { it.bssid }.zipWithNext().count { it.first != it.second }
-    if (changes > 0) Text("$changes access point changes")
+    val unverifiedAp = visible.samples.count { it.apIdentityAvailable == false }
+    if (unverifiedAp > 0)
+        Text(
+            "Access point ID unavailable: $unverifiedAp. AP continuity is unverified.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+    val changes = visible.samples.observedApChanges()
+    if (changes > 0)
+        Text("$changes observed access point changes between adjacent displayed readings")
     Text("Export", style = MaterialTheme.typography.titleMedium)
     if (band != null) Text("CSV and PLY exports include all bands. PNG uses the $band filter.")
     ExportDisclosure(prefs.identifiers)
