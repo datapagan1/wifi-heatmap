@@ -33,19 +33,21 @@ class HeatmapValidationTest {
             listOf(1f, 3f, 5f).map { y -> reference(Pt(x, y)) }
         }
     private val heldOut =
-        listOf(2f, 4f, 6f, 8f).flatMap { x ->
-            listOf(2f, 4f).map { y -> reference(Pt(x, y)) }
+        listOf(1.5f, 4.5f, 5.5f, 8.5f).flatMap { x ->
+            listOf(1.5f, 3.5f).map { y -> reference(Pt(x, y)) }
         }
 
     @Test
     fun reportHeldOutErrorAndCoveragePerLayer() {
-        val maeLimit =
+        // Independently calculated reference MAEs. Loose ceilings would miss equal weighting
+        // or interpolation through the solid wall, even when those mutations lower the error.
+        val expectedMae =
             mapOf(
-                Layer.Signal to 3f,
-                Layer.Ping to 2f,
-                Layer.Loss to .5f,
-                Layer.Download to 7f,
-                Layer.Upload to 3f,
+                Layer.Signal to 2.369,
+                Layer.Ping to 1.616,
+                Layer.Loss to .234,
+                Layer.Download to 5.691,
+                Layer.Upload to 2.460,
             )
         assertTrue(training.none { known -> heldOut.any { it.p == known.p } })
         for (layer in Layer.entries) {
@@ -59,7 +61,7 @@ class HeatmapValidationTest {
                 "${layer.name}: coverage=${errors.size}/${heldOut.size}, MAE=$mae, RMSE=$rmse ${layer.unit}"
             )
             assertEquals("${layer.title} coverage", heldOut.size, errors.size)
-            assertTrue("${layer.title} MAE $mae", mae <= maeLimit.getValue(layer))
+            assertEquals("${layer.title} MAE", expectedMae.getValue(layer), mae, .01)
         }
     }
 

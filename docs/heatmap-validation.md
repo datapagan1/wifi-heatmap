@@ -12,20 +12,20 @@ The JVM test prints mean absolute error (MAE), root mean squared error (RMSE), a
 
 ## Fixture and result
 
-A 10 × 6 metre space has a solid wall at x = 5 m. The reference functions have linear x/y gradients and metric-specific offsets on the east side; the precise functions live in `HeatmapValidationTest.reference`. The estimator sees only the 12 training points (x = 1, 3, 7, 9; y = 1, 3, 5). It predicts at eight different held-out locations (x = 2, 4, 6, 8; y = 2, 4) using a three-metre radius. Neither the reference function nor the held-out values are fitted to the estimator.
+A 10 × 6 metre space has a solid wall at x = 5 m. The reference functions have linear x/y gradients and metric-specific offsets on the east side; the precise functions live in `HeatmapValidationTest.reference`. The estimator sees only the 12 training points (x = 1, 3, 7, 9; y = 1, 3, 5). It predicts at eight different held-out locations (x = 1.5, 4.5, 5.5, 8.5; y = 1.5, 3.5) using a three-metre radius. These locations have unequal distances to the neighboring samples; the wall also excludes otherwise-near samples. Neither the reference function nor the held-out values are fitted to the estimator.
 
 Results from the current inverse-distance implementation (Kotlin 2.5.0, local JVM):
 
-| Layer | MAE | RMSE | Coverage | Synthetic MAE ceiling |
-| --- | ---: | ---: | ---: | ---: |
-| Signal (dBm error) | 1.50 | 2.12 | 8/8 | 3.00 |
-| Ping (ms) | 1.00 | 1.41 | 8/8 | 2.00 |
-| Packet loss (percentage points) | 0.125 | 0.177 | 8/8 | 0.50 |
-| Download (Mbps) | 3.50 | 4.95 | 8/8 | 7.00 |
-| Upload (Mbps) | 1.50 | 2.12 | 8/8 | 3.00 |
+| Layer | MAE | RMSE | Coverage | MAE with equal weights | MAE with walls ignored |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Signal (dBm error) | 2.369 | 3.224 | 8/8 | 3.000 | 0.730 |
+| Ping (ms) | 1.616 | 2.135 | 8/8 | 2.000 | 0.905 |
+| Packet loss (percentage points) | 0.234 | 0.286 | 8/8 | 0.313 | 0.432 |
+| Download (Mbps) | 5.691 | 7.482 | 8/8 | 7.000 | 1.200 |
+| Upload (Mbps) | 2.460 | 3.214 | 8/8 | 3.000 | 0.821 |
 
-The ceilings are deliberately loose deterministic regression limits relative to the fixture gradients, not acceptance thresholds for real wireless measurements. None of the held-out points are training points. Coverage counts predictions rather than treating missing predictions as zero-valued measurements.
+The test asserts the independently calculated baseline MAE for each layer within 0.01 in that layer's units, rather than a loose upper bound. These are deterministic regression values, not acceptance thresholds for real wireless measurements. The two alternate MAE columns come from an independent numerical cross-check. The held-out test itself was also run against temporary Kotlin variants with equal weights and with wall blocking removed: both failed on signal MAE (3.000 and 0.730 versus 2.369). Lower error in a deliberately invalid variant does not make interpolation through an opaque wall acceptable. Coverage counts predictions rather than treating missing predictions as zero-valued measurements.
 
-The remaining JVM checks cover through-door vs. blocked-wall interpolation, exact radius boundaries (including negative coordinates), coincident readings, scale invariance when the radius is scaled along with coordinates, and missing metrics. In particular, lack of measured ping or speed is not an estimate of zero. The presentation checks assert that the on-screen legend uses the documented units/ranges, that markers disappear on layers without a measurement, and that raster/PNG colors and unsupported areas agree.
+The remaining JVM checks cover through-door vs. blocked-wall interpolation, exact radius boundaries (including negative coordinates), coincident readings, scale invariance when the radius is scaled along with coordinates, and missing metrics. In particular, lack of measured ping or speed is not an estimate of zero. The presentation checks assert that the on-screen legend uses the documented units/ranges, that markers disappear on layers without a measurement, and that raster/PNG colors and unsupported areas agree. PNG legend colors are checked, but rasterized legend text and units are not automatically read back; that visual/device check remains open.
 
 For physical validation, collect separate readings at held-out locations on one measured floor, retain the measurement layer and band, and report both error and coverage using the same definitions. Repeat after changing the AP placement and compare with a controlled throughput/latency endpoint (#26). Do not use the synthetic numbers above as device accuracy claims.
