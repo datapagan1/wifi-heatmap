@@ -1,6 +1,8 @@
 package dev.datapagan.heatmap
 
+import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Paint
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsActions
@@ -15,6 +17,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.ViewModelProvider
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureScreenRoboImage
+import java.io.File
 import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.min
@@ -147,10 +150,10 @@ class DocsImagesTest {
     private fun tap(p: Pt) = plan.performTouchInput { click(at(p, width, height)) }
 
     // The heatmap is computed in the background.
-    private fun awaitHeat() =
+    private fun awaitHeat(where: Pt = Pt(7.3f, 7.4f)) =
         ui.waitUntil(15000) {
             val image = plan.captureToImage().asAndroidBitmap()
-            val spot = at(Pt(7.3f, 7.4f), image.width, image.height)
+            val spot = at(where, image.width, image.height)
             val pixel = image.getPixel(spot.x.toInt(), spot.y.toInt())
             // The bare canvas and its grid are nearly gray; the heatmap is not.
             val channels = listOf(Color.red(pixel), Color.green(pixel), Color.blue(pixel))
@@ -204,6 +207,63 @@ class DocsImagesTest {
         await("Stripes mark")
         awaitHeat()
         capture("compare")
+    }
+
+    // A plan as it might be imported: black lines on white with one known length marked.
+    private fun drawPlan(file: File) {
+        val image = Bitmap.createBitmap(900, 900, Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(image)
+        canvas.drawColor(Color.WHITE)
+        val ink =
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                textSize = 36f
+                textAlign = Paint.Align.CENTER
+            }
+        fun line(a: Pt, b: Pt, width: Float) {
+            ink.strokeWidth = width
+            canvas.drawLine(a.x * 100, a.y * 100, b.x * 100, b.y * 100, ink)
+        }
+        walls.filterNot { it.door }.forEach { line(it.a, it.b, 10f) }
+        // The dimension line across the upper left room, between its two walls.
+        line(Pt(0f, 2.25f), Pt(5f, 2.25f), 3f)
+        canvas.drawText("5.00 m", 250f, 205f, ink)
+        file.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    // The app drops both markers once the length dialog opens, so this is the frame before.
+    @Test
+    fun scale() {
+        val floor = home(emptyList()).copy(image = true)
+        drawPlan(File(ui.activity.filesDir, "${floor.id}.png"))
+        open(floor)
+        press("Edit")
+        // The plan is loaded in the background; its wall at the left edge is black.
+        ui.waitUntil(15000) {
+            val image = plan.captureToImage().asAndroidBitmap()
+            val wall = at(Pt(0.02f, 1f), image.width, image.height)
+            Color.red(image.getPixel(wall.x.toInt(), wall.y.toInt())) < 60
+        }
+        tap(Pt(0f, 2.25f))
+        await("First point set.")
+        capture("scale")
+    }
+
+    @Test
+    fun metrics() {
+        // The study has no door and no readings here, so it stays blank.
+        val closed =
+            (outline + inner).withDoors(
+                Pt(9f, 5.1f),
+                Pt(2.5f, 4.5f),
+                Pt(7f, 4.5f),
+                Pt(2f, 5.75f),
+                Pt(4.75f, 5.75f),
+            )
+        val kept = after.samples.filterNot { it.p.x > 5.75f && it.p.y > 5.75f }
+        open(home(closed, after.copy(samples = kept)))
+        press("Layers")
+        awaitHeat(Pt(1f, 2f))
+        capture("metrics")
     }
 
     // Taller, so the last note under the question is not cut in half.

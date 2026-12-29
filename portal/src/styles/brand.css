@@ -30,7 +30,7 @@
 }
 
 /* Phone captures are tall; keep them phone-sized on wide handbook pages. */
-.sl-markdown-content img[src$="/gap.png"] {
+.sl-markdown-content img:is([src$="/gap.png"], [src$="/scale.png"], [src$="/metrics.png"]) {
   width: min(100%, 340px);
   height: auto;
   display: block;
