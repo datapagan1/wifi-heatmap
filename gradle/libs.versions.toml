@@ -2,7 +2,7 @@
 kotlin = "2.5.0"
 hilt = "2.61"
 room = "2.8.5"
-dokka = "2.3.0"
+dokka = "2.3.1"
 
 [plugins]
 android = { id = "com.android.application", version = "9.1.1" }
