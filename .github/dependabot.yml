@@ -12,7 +12,9 @@ updates:
       android:
         patterns: ["androidx.*"]
   - package-ecosystem: github-actions
-    directory: /
+    directories:
+      - /
+      - /.github/actions/android
     schedule:
       interval: weekly
     commit-message:
