@@ -48,6 +48,12 @@ for (const file of files) {
     if (target === '../portal/README.md') return `](https://github.com/datapagan1/wifi-heatmap/blob/${revision}/portal/README.md${anchor})`;
     if (!known.has(target) || target === 'developer/reference-module.md') throw Error(`Unknown handbook target: ${file}: ${link}`);
     return `](${base}/${route(target)}${anchor})`;
+  }).replace(/(\]\()([^\s)#]+\.(?:csv|json))\)/gi, (all, start, link) => {
+    if (/^[a-z]+:/i.test(link)) return all;
+    const target = path.posix.normalize(path.posix.join(path.posix.dirname(file), link));
+    if (!target.startsWith('user-guide/depth-data/')) throw Error(`Invalid handbook download: ${file}: ${link}`);
+    assets.add(target);
+    return `${start}${base}/docs-assets/${target})`;
   }).replace(/(!\[[^\]]*\]\()([^\s)#]+\.(?:svg|png|jpe?g))\)/gi, (all, start, link) => {
     if (/^[a-z]+:/i.test(link)) return all;
     const target = path.posix.normalize(path.posix.join(path.posix.dirname(file), link));
