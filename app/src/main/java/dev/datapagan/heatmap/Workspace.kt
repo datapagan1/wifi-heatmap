@@ -144,8 +144,8 @@ fun Workspace(
                         else if ((a - b).length() > .01f) {
                             selected = null
                             when (tool) {
-                                "Wall" -> edit(f.walls + Wall(a, b))
-                                "Room" -> edit(f.walls + room(a, b))
+                                "Wall" -> edit((f.walls + Wall(a, b)).resolveOpenings())
+                                "Room" -> edit((f.walls + room(a, b)).resolveOpenings())
                                 "Scale" -> distance = Wall(a, b)
                             }
                         }

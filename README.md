@@ -20,7 +20,7 @@ Find out where your home Wi-Fi gets weak. Map your current connection on a floor
 
    | Mode | How it works |
    | --- | --- |
-   | **Draw** | Tap opposite corners for a room or two endpoints for a wall. Tap a wall to add a door. The grid snaps every 25 cm. |
+   | **Draw** | Tap opposite corners for a room or two endpoints for a wall. Tap a wall to add a 90 cm door. A door on a shared wall opens into both rooms. The grid snaps every 25 cm. |
    | **Import** | Pick a PNG, JPEG or PDF page. Use **Edit → Scale** to mark a known distance. Trace walls so the heatmap can account for them. |
    | **Walk & Scan** | Aim the camera at a textured floor and walk slowly. Watch your surroundings. Tap **Finish** to save. Check the estimated orange walls and redraw any mistakes. |
 
@@ -35,7 +35,7 @@ Prefer a black background? Choose **Settings → OLED Black**. The map legend ke
 - Android can repeat cached signal readings. A router may ignore ping even when Wi-Fi works. A speed test measures the entire internet path, including your provider.
 - Connected RSSI has no measurement timestamp in Android. During frequent polling, a value that stays unchanged for at least 5 seconds is flagged as possibly stale. This is a warning, not proof: stable readings are retained in the heatmap. CSV exports include the observed unchanged duration in milliseconds (blank for older surveys).
 - Roaming between access points does not split a survey. If connection checks report a different network, access point or frequency, latency or throughput from that probe is not attached to the original signal reading. Access point changes on the same frequency may be undetectable when Android redacts BSSIDs.
-- AR estimates can drift or mistake furniture for walls. Closing the app before finishing can lose a walk. On hand-drawn plans, overlapping walls between adjacent rooms can still block a doorway. Scale changes apply to all surveys on the floor and are locked after a depth scan.
+- AR estimates can drift or mistake furniture for walls. Closing the app before finishing can lose a walk. Scale changes apply to all surveys on the floor and are locked after a depth scan.
 - Plans and measurements stay in the app's private storage until you export them. Uninstalling clears that storage. Network IDs are off by default. Camera footage isn't saved.
 - Ping uses the local router unless you set another host. Speed tests require consent. The default provider, [M-Lab](https://www.measurementlab.net/privacy/), publishes and retains test results indefinitely, including your public IP address and test time. Data limits apply separately to each direction and exclude overhead and traffic already in flight.
 

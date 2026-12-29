@@ -23,6 +23,11 @@ import kotlinx.serialization.json.Json
 @Entity(primaryKeys = ["floorId", "position"])
 data class Part(val floorId: String, val position: Int, val payload: String)
 
+internal fun decodeFloor(parts: List<Part>): Floor {
+    val floor = Json.decodeFromString<Floor>(parts.joinToString("") { it.payload })
+    return floor.copy(walls = floor.walls.resolveOpenings())
+}
+
 @Dao
 abstract class Plans {
     @Query("SELECT * FROM Part ORDER BY floorId,position") abstract suspend fun all(): List<Part>
@@ -83,14 +88,7 @@ class Maps @Inject constructor(val app: Application) : ViewModel() {
     init {
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                floors.value =
-                    db.plans()
-                        .all()
-                        .groupBy { it.floorId }
-                        .values
-                        .map { parts ->
-                            Json.decodeFromString<Floor>(parts.joinToString("") { it.payload })
-                        }
+                floors.value = db.plans().all().groupBy { it.floorId }.values.map(::decodeFloor)
             } catch (e: Exception) {
                 error.value = "Could not open saved surveys. Restart to retry."
             }

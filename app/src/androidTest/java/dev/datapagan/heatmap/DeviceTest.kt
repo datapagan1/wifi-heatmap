@@ -24,6 +24,9 @@ class DeviceTest {
         ui.onNodeWithText("New survey").performClick()
         ui.onNodeWithText("Draw").performScrollTo().performClick()
         ui.onNodeWithText("Continue").performScrollTo().performClick()
+        ui.waitUntil(30000) {
+            ui.onAllNodesWithText("Room").fetchSemanticsNodes().isNotEmpty()
+        }
         ui.onNodeWithText("Room").assertIsSelected()
         ui.onNodeWithText("Survey").performClick()
         ui.onNodeWithContentDescription("Floor plan", substring = true).performTouchInput {

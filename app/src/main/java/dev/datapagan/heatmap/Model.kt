@@ -2,6 +2,8 @@ package dev.datapagan.heatmap
 
 import java.util.UUID
 import kotlin.math.*
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -41,26 +43,58 @@ fun room(a: Pt, b: Pt): List<Wall> {
     return listOf(a, Pt(a.x, b.y), b, Pt(b.x, a.y), a).zipWithNext { p, q -> Wall(p, q) }
 }
 
-// A door cuts a real opening so interpolation can pass through it.
+// Allow for rounding after scaling a plan, without grouping nearby parallel walls.
+private const val WALL_EPSILON = .001f
+
+private fun Wall.cutOpening(opening: Wall): List<Wall> {
+    val length = (b - a).length()
+    if (door || length <= WALL_EPSILON) return listOf(this)
+    val unit = (b - a) * (1f / length)
+    val start = opening.a - a
+    val end = opening.b - a
+    val aligned = max(abs(unit.cross(start)), abs(unit.cross(end))) <= WALL_EPSILON
+    val from = unit.dot(start)
+    val to = unit.dot(end)
+    val low = min(from, to)
+    val high = max(from, to)
+    val overlaps = high > WALL_EPSILON && low < length - WALL_EPSILON
+    return if (aligned && overlaps) {
+        buildList {
+            if (low > WALL_EPSILON) add(copy(b = if (from < to) opening.a else opening.b))
+            if (high < length - WALL_EPSILON) add(copy(a = if (from < to) opening.b else opening.a))
+        }
+    } else listOf(this)
+}
+
+// Adjacent rooms often describe the same edge in opposite directions. A door takes
+// precedence over every overlapping edge, regardless of which room was drawn first.
+fun List<Wall>.resolveOpenings(): List<Wall> {
+    val doors = filter(Wall::door)
+    val segments = doors.fold(this) { walls, opening -> walls.flatMap { it.cutOpening(opening) } }
+    return segments.distinctBy {
+        if (it.a.x < it.b.x || (it.a.x == it.b.x && it.a.y <= it.b.y)) it
+        else it.copy(a = it.b, b = it.a)
+    }
+}
+
 fun List<Wall>.insertDoor(p: Pt, width: Float = .9f): List<Wall> {
-    val wall = filter { !it.door }.minByOrNull { it.distance(p) } ?: return this
-    if (wall.distance(p) > .4f) return this
+    val wall = minByOrNull { it.distance(p) } ?: return this
+    if (wall.door || wall.distance(p) > .4f) return this
     val length = (wall.b - wall.a).length()
-    if (length < width) return this
+    if (length < width || width <= WALL_EPSILON) return this
     val u = (wall.b - wall.a) * (1f / length)
     val mid = (p - wall.a).dot(u).coerceIn(width / 2, length - width / 2)
     val a = wall.a + u * (mid - width / 2)
-    val b = a + u * width
-    return this - wall +
-        listOf(Wall(wall.a, a), Wall(a, b, true), Wall(b, wall.b)).filter {
-            (it.a - it.b).length() > .001f
-        }
+    return (this + Wall(a, a + u * width, door = true)).resolveOpenings()
 }
 
+// Timestamps equal to the clock at encoding time would otherwise be omitted and
+// replaced by the current time on the next load.
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class Sample(
     val p: Pt,
-    val time: Long = System.currentTimeMillis(),
+    @EncodeDefault val time: Long = System.currentTimeMillis(),
     val height: Float? = null,
     val rssi: Int? = null,
     val frequency: Int? = null,
@@ -79,10 +113,11 @@ data class Sample(
         get() = rssiUnchangedMs?.let { it >= RSSI_STALE_AFTER_MS } == true
 }
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class Survey(
     val id: String = UUID.randomUUID().toString(),
-    val started: Long = System.currentTimeMillis(),
+    @EncodeDefault val started: Long = System.currentTimeMillis(),
     val samples: List<Sample> = emptyList(),
     val geometry: Boolean = false,
 )
