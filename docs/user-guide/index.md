@@ -13,7 +13,7 @@ This project is an early prototype. Build a debug APK using the [contributor set
 No release is published yet. This is the planned behaviour once releases exist.
 
 - **Install:** download `WiFi-Heatmap.apk` and `SHA256SUMS` from the [releases page](https://github.com/datapagan1/wifi-heatmap/releases), then check the download in the same folder with `sha256sum --check --ignore-missing SHA256SUMS`.
-- **Update:** [back up each floor](privacy-and-recovery.md#back-up-and-restore-a-floor) first, then install the new APK over the old one. This normally keeps your surveys, but updating between signed releases is not tested yet ([#38](https://github.com/datapagan1/wifi-heatmap/issues/38)). If Android reports a signature mismatch, do not uninstall: that deletes all surveys. Check that the file came from the releases page.
+- **Update:** [back up each floor](privacy-and-recovery.md#back-up-and-restore-a-floor) first, then install the new APK over the old one. This normally keeps your surveys, but it has only been rehearsed on emulators with a throwaway key, never between two real releases. If Android reports a signature mismatch, do not uninstall: that deletes all surveys. Check that the file came from the releases page.
 - **Move from a debug build:** its key differs, so it cannot be updated to a release. [Back up each floor](privacy-and-recovery.md#back-up-and-restore-a-floor), uninstall, install the release and restore. Uninstalling deletes all surveys.
 - **Version:** it is shown at the bottom of **Settings**.
 

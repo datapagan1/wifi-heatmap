@@ -9,6 +9,10 @@ on:
       - 'gradlew*'
       - 'ci/emulator'
       - 'ci/check'
+      - 'ci/permissions*'
+      - 'ci/release-build'
+      - 'ci/rehearse'
+      - 'ci/sign'
       - '.github/actions/**'
       - '.github/workflows/devices.yml'
   schedule:
@@ -38,7 +42,17 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: device-apks
-          path: app/build/outputs/apk/**/*.apk
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            app/build/outputs/apk/androidTest/debug/*.apk
+          if-no-files-found: error
+          retention-days: 1
+      - name: Build release APKs signed with throwaway keys for the update test
+        run: ci/release-build && ci/rehearse update
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: NOT-A-RELEASE-update-rehearsal
+          path: rehearsal/
           if-no-files-found: error
           retention-days: 1
   emulator:
@@ -57,6 +71,10 @@ jobs:
         with:
           name: device-apks
           path: app/build/outputs/apk
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: NOT-A-RELEASE-update-rehearsal
+          path: rehearsal
       - name: Reclaim disk space for the system image on disposable runners
         if: runner.environment == 'github-hosted'
         run: |
