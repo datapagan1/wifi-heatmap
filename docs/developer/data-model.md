@@ -54,3 +54,5 @@ Restore validates every entry before writing, removes the same private fields ag
 Raise `version` when an older app could not read a new backup, including when a serialized field is added. Keep reading older versions.
 
 When changing serialized fields, maintain defaults and test historical records. If schema changes become necessary, plan an explicit migration with regression tests; never silently drop private data. Do not persist BSSID or probe destinations unless identifiers are enabled. See [user privacy](../user-guide/privacy-and-recovery.md).
+
+The separate experimental [multimodal capture format](capture-format.md) defines raw depth, observed poses, Wi-Fi events and recovery for acquisition runs; it is not the normal stored survey model.
