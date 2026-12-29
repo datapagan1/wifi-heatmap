@@ -27,6 +27,13 @@ private fun Sample.summary() = buildList {
         layer.read(this@summary)?.let { add("${layer.title} %.1f ${layer.unit}".format(it)) }
     }
     if (rssiPossiblyStale) add("RSSI possibly stale")
+    if (apIdentityAvailable == false) add("AP continuity unverified (ID unavailable)")
+    if (apIdentityAvailable == null) add("AP continuity unknown (older reading)")
+    when (pingOutcome) {
+        PingOutcome.ConnectionChanged -> add("Ping discarded: Wi-Fi identity changed")
+        PingOutcome.Unavailable -> add("Ping unavailable")
+        else -> Unit
+    }
     frequency?.let { add("$it MHz") }
     link?.let { add("$it Mbps link") }
     bssid?.let { add(it) }
@@ -101,8 +108,7 @@ fun Workspace(
                     s.bindSsid(reading.ssid)
                     val result =
                         if (speed) diag.speed(reading, prefs) else diag.ping(reading, prefs)
-                    val r =
-                        if (prefs.identifiers) result else result.copy(bssid = null, target = null)
+                    val r = result.withIdentifiers(prefs.identifiers)
                     ensureActive()
                     val floor = vm.floors.value!!.first { it.id == f.id }
                     vm.save(
@@ -118,7 +124,9 @@ fun Workspace(
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     selected = null
                     inspection = r
-                    if (prefs.probe && !speed && r.loss == null)
+                    if (!speed && r.pingOutcome == PingOutcome.ConnectionChanged)
+                        message("Signal saved. Ping discarded because Wi-Fi identity changed.")
+                    else if (prefs.probe && !speed && r.loss == null)
                         message("Signal saved. Ping unavailable. Check router and local access.")
                     if (speed) layer = Layer.Download
                 } catch (_: TimeoutCancellationException) {

@@ -110,8 +110,7 @@ fun WalkScreen(
                 try {
                     val reading = diag.read(at.p, at.z, true)
                     base = base.bindSsid(reading.ssid)
-                    val raw =
-                        if (prefs.identifiers) reading.sample else reading.sample.copy(bssid = null)
+                    val raw = reading.sample.withIdentifiers(prefs.identifiers)
                     val i = samples.size
                     samples.add(raw)
                     checkpoint()
@@ -120,9 +119,7 @@ fun WalkScreen(
                     launch {
                         val result = runCatching { diag.ping(reading, prefs) }.getOrNull()
                         if (isActive && result != null)
-                            samples[i] =
-                                if (prefs.identifiers) result
-                                else result.copy(bssid = null, target = null)
+                            samples[i] = result.withIdentifiers(prefs.identifiers)
                     }
                 } catch (e: CancellationException) {
                     throw e

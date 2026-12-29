@@ -47,9 +47,9 @@ class RssiTrackerTest {
         val output = StringWriter()
         csv(Survey(samples = listOf(flagged, old)), false, output)
         val rows = output.toString().lines()
-        assertTrue(rows[0].endsWith(",rssi_unchanged_ms"))
-        assertTrue(rows[1].endsWith(",5000"))
-        assertTrue(rows[2].endsWith(","))
+        val duration = rows[0].split(',').indexOf("rssi_unchanged_ms")
+        assertEquals("5000", rows[1].split(',')[duration])
+        assertEquals("", rows[2].split(',')[duration])
         assertFalse(rows[1].contains("ap"))
     }
 }
