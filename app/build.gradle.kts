@@ -15,13 +15,20 @@ android {
         applicationId = "dev.datapagan.heatmap"
         minSdk = 29
         targetSdk = 37
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64") }
         externalNativeBuild { ndkBuild { arguments += "APP_STL=c++_static" } }
         versionCode = providers.gradleProperty("releaseCode").orNull?.toInt() ?: 1
         versionName = providers.gradleProperty("releaseName").getOrElse("0.1")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
-    buildTypes { debug { enableUnitTestCoverage = true } }
+    val supportedAbis = listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+    buildTypes {
+        debug {
+            enableUnitTestCoverage = true
+            val emulatorOnly = providers.gradleProperty("emulatorOnly").orNull == "true"
+            ndk.abiFilters += if (emulatorOnly) listOf("x86_64") else supportedAbis
+        }
+        release { ndk.abiFilters += supportedAbis }
+    }
     buildFeatures { compose = true }
     testOptions { unitTests.isIncludeAndroidResources = true }
     compileOptions {

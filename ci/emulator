@@ -10,8 +10,14 @@ sdkmanager --install emulator "$image"
 echo no | avdmanager create avd --name heatmap --package "$image" --device pixel_6
 # The Pixel profile defaults to 6 GiB. Two tests need very little local storage.
 config="$ANDROID_AVD_HOME/heatmap.avd/config.ini"
-sed -i '/^disk\.dataPartition\.size[[:space:]]*=/d' "$config"
-echo 'disk.dataPartition.size=2147483648' >> "$config"
+# Keep the Pixel 6 layout in dp while rendering fewer pixels in software.
+sed -Ei '/^(disk\.dataPartition\.size|hw\.lcd\.(width|height|density))[[:space:]]*=/d' "$config"
+cat >> "$config" <<'EOF'
+disk.dataPartition.size=2147483648
+hw.lcd.width=720
+hw.lcd.height=1600
+hw.lcd.density=280
+EOF
 sudo setfacl -m "u:$(id -un):rw" /dev/kvm
 adb start-server
 "$ANDROID_HOME/emulator/emulator" -avd heatmap -no-metrics -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader \

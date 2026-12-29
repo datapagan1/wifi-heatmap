@@ -1,5 +1,9 @@
 name: Prepare Android builds
 description: Install the pinned platform, build tools and NDK on a hosted Linux runner
+inputs:
+  cache-pr-build:
+    description: Save Gradle state for subsequent commits on this pull request
+    default: 'false'
 runs:
   using: composite
   steps:
@@ -10,6 +14,11 @@ runs:
     - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5
       with:
         validate-wrappers: true
+        # GitHub scopes a PR's cache to its merge ref. Keep forks read-only.
+        cache-read-only: >-
+          ${{ github.ref_name != github.event.repository.default_branch &&
+              !(inputs.cache-pr-build == 'true' && github.event_name == 'pull_request' &&
+                github.event.pull_request.head.repo.full_name == github.repository) }}
     - shell: bash
       run: |
         set -euo pipefail
