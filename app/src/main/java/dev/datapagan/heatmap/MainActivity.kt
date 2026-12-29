@@ -1,0 +1,601 @@
+package dev.datapagan.heatmap
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.net.Uri
+import android.os.*
+import androidx.activity.*
+import androidx.activity.compose.*
+import androidx.activity.result.contract.ActivityResultContracts.*
+import androidx.compose.animation.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.*
+import androidx.compose.ui.geometry.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.*
+
+@AndroidEntryPoint
+class MainActivity : ComponentActivity() {
+    private val vm: Maps by viewModels()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            val prefs by vm.prefs.collectAsStateWithLifecycle()
+            HeatTheme(prefs) { App(vm, prefs) }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun HeatTheme(p: Prefs, content: @Composable () -> Unit) {
+    val context = LocalContext.current
+    val activity = LocalActivity.current as? ComponentActivity
+    val oled = p.theme == "OLED Black"
+    val dark = oled || p.theme == "Dark" || (p.theme == "System" && isSystemInDarkTheme())
+    val colors =
+        when {
+            p.dynamic && Build.VERSION.SDK_INT >= 31 ->
+                if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            dark ->
+                darkColorScheme(
+                    primary = Color(0xff83e7ca),
+                    onPrimary = Color(0xff00382c),
+                    primaryContainer = Color(0xff124c40),
+                    onPrimaryContainer = Color(0xffaff7dc),
+                    surface = Color(0xff0f1514),
+                    surfaceContainer = Color(0xff1a2220),
+                )
+            else ->
+                lightColorScheme(
+                    primary = Color(0xff006b56),
+                    onPrimary = Color.White,
+                    primaryContainer = Color(0xffacf4dc),
+                    onPrimaryContainer = Color(0xff00382c),
+                    surface = Color(0xfff6faf6),
+                    surfaceContainer = Color(0xffe6eee9),
+                )
+        }
+    val scheme =
+        if (oled)
+            colors.copy(
+                surface = Color.Black,
+                background = Color.Black,
+                surfaceContainerLowest = Color.Black,
+                surfaceContainerLow = Color(0xff090909),
+                surfaceContainer = Color(0xff111111),
+                surfaceContainerHigh = Color(0xff191919),
+                surfaceContainerHighest = Color(0xff222222),
+            )
+        else colors
+    SideEffect {
+        val style = if (dark) SystemBarStyle.dark(0) else SystemBarStyle.light(0, 0)
+        activity?.enableEdgeToEdge(style, style)
+    }
+    MaterialExpressiveTheme(colorScheme = scheme, content = content)
+}
+
+enum class Page {
+    Home,
+    Create,
+    Settings,
+    Map,
+    Walk,
+}
+
+@Composable
+fun App(vm: Maps, prefs: Prefs) {
+    val floors by vm.floors.collectAsStateWithLifecycle()
+    val error by vm.error.collectAsStateWithLifecycle()
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    var page by rememberSaveable { mutableStateOf(Page.Home) }
+    var id by rememberSaveable { mutableStateOf("") }
+    var settingsBack by rememberSaveable { mutableStateOf(Page.Home) }
+    var draw by rememberSaveable { mutableStateOf(false) }
+    var landmarks by remember { mutableStateOf<Wall?>(null) }
+    val f = floors?.find { it.id == id }
+    val diag = remember { Diagnostics(vm.app) }
+    fun message(text: String) {
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            snackbar.showSnackbar(text)
+        }
+    }
+    LaunchedEffect(error) {
+        error?.let {
+            message(it)
+            vm.error.value = null
+        }
+    }
+    fun home() {
+        page = Page.Home
+        landmarks = null
+    }
+    fun settings() {
+        settingsBack = page
+        page = Page.Settings
+    }
+    fun back() {
+        when (page) {
+            Page.Settings -> page = settingsBack
+            Page.Walk -> page = Page.Map
+            else -> home()
+        }
+    }
+    BackHandler(page != Page.Home) { back() }
+    var afterPermission by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val permissions =
+        rememberLauncherForActivityResult(RequestMultiplePermissions()) {
+            val callback = afterPermission
+            afterPermission = null
+            callback?.invoke()
+        }
+    fun request(ar: Boolean, action: () -> Unit) {
+        val needed = buildList {
+            if (ar) add(Manifest.permission.CAMERA)
+            if (
+                prefs.identifiers &&
+                    vm.app.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) !=
+                        PackageManager.PERMISSION_GRANTED
+            ) {
+                add(Manifest.permission.ACCESS_COARSE_LOCATION)
+                add(Manifest.permission.ACCESS_FINE_LOCATION)
+            }
+            if (prefs.probe && Build.VERSION.SDK_INT >= 37)
+                add(Manifest.permission.ACCESS_LOCAL_NETWORK)
+        }
+            .filter {
+                it == Manifest.permission.ACCESS_COARSE_LOCATION ||
+                    vm.app.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED
+            }
+        if (needed.isEmpty()) action()
+        else {
+            afterPermission = action
+            permissions.launch(needed.toTypedArray())
+        }
+    }
+    fun scan(pair: Wall?) =
+        request(true) {
+            if (
+                vm.app.checkSelfPermission(Manifest.permission.CAMERA) ==
+                    PackageManager.PERMISSION_GRANTED
+            ) {
+                landmarks = pair
+                page = Page.Walk
+            } else {
+                page = Page.Map
+                message("Camera access is needed for AR. Tap the map to survey manually.")
+            }
+        }
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.surface,
+        snackbarHost = { SnackbarHost(snackbar) },
+    ) { padding ->
+        Box(
+            Modifier.fillMaxSize().padding(padding).imePadding(),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (floors == null) CircularProgressIndicator()
+            else
+                when (page) {
+                    Page.Home ->
+                        Home(floors!!, { page = Page.Create }, ::settings) {
+                            id = it.id
+                            draw = false
+                            page = Page.Map
+                        }
+                    Page.Create ->
+                        Create(vm, floors!!, ::back) { floor, mode ->
+                            vm.save(floor)
+                            id = floor.id
+                            draw = mode == "Draw"
+                            page = Page.Map
+                            if (mode == "Walk & Scan") scan(null)
+                        }
+                    Page.Settings -> Settings(prefs, vm::settings, ::back)
+                    Page.Map ->
+                        if (f != null)
+                            Workspace(
+                                vm,
+                                f,
+                                prefs,
+                                diag,
+                                draw,
+                                ::home,
+                                ::settings,
+                                ::message,
+                                ::scan,
+                                { request(false, it) },
+                            )
+                    Page.Walk ->
+                        if (f != null) WalkScreen(vm, f, prefs, diag, landmarks, ::back, ::message)
+                }
+        }
+    }
+}
+
+@Composable
+fun Header(title: String, back: () -> Unit, extra: @Composable RowScope.() -> Unit = {}) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(onClick = back) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
+        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, maxLines = 1)
+        extra()
+    }
+}
+
+@Composable
+fun PageColumn(content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        Modifier.widthIn(max = 760.dp)
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        content = content,
+    )
+}
+
+@Composable
+private fun Home(
+    floors: List<Floor>,
+    create: () -> Unit,
+    settings: () -> Unit,
+    open: (Floor) -> Unit,
+) {
+    PageColumn {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "WiFi Heatmap",
+                Modifier.weight(1f),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+            )
+            FilledTonalIconButton(onClick = settings) { Icon(Icons.Rounded.Settings, "Settings") }
+        }
+        Surface(
+            color = MaterialTheme.colorScheme.primaryContainer,
+            shape = RoundedCornerShape(34.dp),
+        ) {
+            Column(Modifier.fillMaxWidth().padding(24.dp)) {
+                Illustration()
+                Text(
+                    "Map your Wi-Fi",
+                    style = MaterialTheme.typography.headlineLarge,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text("Find weak spots, room by room.", Modifier.padding(top = 4.dp, bottom = 20.dp))
+                Button(onClick = create, Modifier.height(56.dp).fillMaxWidth()) {
+                    Icon(Icons.Rounded.Add, null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("New survey", style = MaterialTheme.typography.titleMedium)
+                }
+            }
+        }
+        Text(
+            "Your places",
+            Modifier.padding(top = 10.dp),
+            style = MaterialTheme.typography.headlineSmall,
+        )
+        if (floors.isEmpty())
+            Text(
+                "Your saved floors and surveys will appear here. Everything is stored on this device.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        for ((place, plans) in
+            floors.sortedByDescending { it.surveys.last().started }.groupBy { it.property }) {
+            Text(
+                place,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            plans.forEach { f ->
+                Surface(
+                    onClick = { open(f) },
+                    shape = RoundedCornerShape(22.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(20.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Rounded.Home, null, tint = MaterialTheme.colorScheme.primary)
+                        Column(Modifier.padding(start = 16.dp).weight(1f)) {
+                            Text(f.name, style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "${f.surveys.size} surveys  ·  ${f.surveys.last().samples.size} points in latest",
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Illustration() {
+    val ink = MaterialTheme.colorScheme.onPrimaryContainer
+    Canvas(Modifier.fillMaxWidth().height(166.dp)) {
+        val k = minOf(size.width / 280, size.height / 166)
+        translate(center.x - 140 * k, center.y - 83 * k) {
+            scale(k, k, Offset.Zero) {
+                rotate(-8f, Offset(140f, 83f)) {
+                    drawRoundRect(
+                        ink.copy(.09f),
+                        Offset(42f, 28f),
+                        Size(204f, 116f),
+                        CornerRadius(15f),
+                    )
+                    val hub = Offset(114f, 72f)
+                    for (i in 0..22) for (j in 0..11) {
+                        val pt = Offset(53f + i * 8, 39f + j * 8)
+                        val v = -40 - (pt - hub).getDistance() * .45f
+                        drawCircle(Color(0xff000000.toInt() or Layer.Signal.rgb(v)), 3.3f, pt)
+                    }
+                    drawRoundRect(
+                        ink,
+                        Offset(42f, 24f),
+                        Size(204f, 116f),
+                        CornerRadius(12f),
+                        style = Stroke(4f),
+                    )
+                    fun line(x: Float, y: Float, u: Float, v: Float) =
+                        drawLine(ink, Offset(x, y), Offset(u, v), 4f, StrokeCap.Round)
+                    line(165f, 24f, 165f, 56f)
+                    line(165f, 82f, 165f, 140f)
+                    line(165f, 82f, 246f, 82f)
+                    line(42f, 100f, 88f, 100f)
+                    line(118f, 100f, 165f, 100f)
+                    drawCircle(Color(0xff133431), 23f, hub)
+                    for (r in listOf(10f, 16f)) drawArc(
+                        Color.White,
+                        -136f,
+                        92f,
+                        false,
+                        hub + Offset(-r, 6 - r),
+                        Size(2 * r, 2 * r),
+                        style = Stroke(3f, cap = StrokeCap.Round),
+                    )
+                    drawCircle(Color.White, 2.6f, hub + Offset(0f, 5f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Create(
+    vm: Maps,
+    floors: List<Floor>,
+    back: () -> Unit,
+    finish: (Floor, String) -> Unit,
+) {
+    var house by rememberSaveable { mutableStateOf(floors.lastOrNull()?.property ?: "Home") }
+    var name by rememberSaveable {
+        mutableStateOf("Floor ${floors.count { it.property==house }+1}")
+    }
+    var mode by rememberSaveable { mutableStateOf("Walk & Scan") }
+    var uri by remember { mutableStateOf<Uri?>(null) }
+    var pdf by remember { mutableStateOf(false) }
+    var page by rememberSaveable { mutableStateOf("1") }
+    val scope = rememberCoroutineScope()
+    val resolver = vm.app.contentResolver
+    var error by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    val pick =
+        rememberLauncherForActivityResult(OpenDocument()) {
+            uri = it
+            pdf = it != null && resolver.getType(it) == "application/pdf"
+        }
+    PageColumn {
+        Header("New survey", back)
+        OutlinedTextField(
+            house,
+            { house = it.take(60) },
+            Modifier.fillMaxWidth(),
+            label = { Text("Property") },
+            singleLine = true,
+        )
+        Choices(floors.map { it.property }.distinct(), house) { house = it }
+        OutlinedTextField(
+            name,
+            { name = it.take(60) },
+            Modifier.fillMaxWidth(),
+            label = { Text("Floor") },
+            singleLine = true,
+        )
+        Text("Start with", style = MaterialTheme.typography.titleLarge)
+        listOf(
+                "Walk & Scan" to "Use your camera to map walls and signal.",
+                "Import" to "Choose a PNG, JPEG or PDF floor plan.",
+                "Draw" to "Sketch rooms and doors on a grid.",
+            )
+            .forEach { (title, desc) ->
+                Surface(
+                    onClick = { mode = title },
+                    shape = RoundedCornerShape(22.dp),
+                    color =
+                        if (mode == title) MaterialTheme.colorScheme.primaryContainer
+                        else MaterialTheme.colorScheme.surfaceContainer,
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(mode == title, null)
+                        Column(Modifier.padding(start = 14.dp)) {
+                            Text(title, style = MaterialTheme.typography.titleMedium)
+                            Text(desc, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+            }
+        if (mode == "Import") {
+            OutlinedButton(
+                onClick = { pick.launch(arrayOf("application/pdf", "image/png", "image/jpeg")) }
+            ) {
+                Text(if (uri == null) "Choose plan" else "Plan selected · Change")
+            }
+            if (pdf)
+                OutlinedTextField(
+                    page,
+                    { page = it.filter(Char::isDigit) },
+                    label = { Text("PDF page") },
+                    singleLine = true,
+                )
+        }
+        if (mode == "Walk & Scan")
+            Text(
+                "Requires ARCore and camera access. Depth capture depends on your phone. No camera footage is saved."
+            )
+        if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
+        Button(
+            enabled =
+                !busy &&
+                    house.isNotBlank() &&
+                    name.isNotBlank() &&
+                    (mode != "Import" || uri != null),
+            modifier = Modifier.fillMaxWidth().height(56.dp),
+            onClick = {
+                val base = Floor(house.trim(), name.trim())
+                if (floors.any { it.name == base.name && it.property == base.property }) {
+                    error = "Open this floor from Your places to add another survey."
+                } else if (mode != "Import") finish(base, mode)
+                else
+                    scope.launch {
+                        busy = true
+                        try {
+                            val plan =
+                                withContext(Dispatchers.IO) {
+                                    val b = resolver.load(uri!!, page.toIntOrNull() ?: 0)
+                                    vm.image(base).outputStream().use {
+                                        check(b.compress(Bitmap.CompressFormat.PNG, 100, it))
+                                    }
+                                    base.copy(
+                                        image = true,
+                                        height = base.width * b.height / b.width,
+                                    )
+                                }
+                            finish(plan, "Draw")
+                        } catch (e: Exception) {
+                            error = e.message ?: "Could not read plan."
+                        } finally {
+                            busy = false
+                        }
+                    }
+            },
+        ) {
+            Text(if (busy) "Loading…" else "Continue")
+        }
+    }
+}
+
+@Composable
+fun Choices(items: List<String>, current: String, select: (String) -> Unit) {
+    if (items.isEmpty()) return
+    Row(
+        Modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items.forEach { FilterChip(it == current, { select(it) }, { Text(it) }) }
+    }
+}
+
+@Composable
+private fun Settings(p: Prefs, save: (Prefs) -> Unit, back: () -> Unit) {
+    var host by rememberSaveable { mutableStateOf(p.host) }
+    var server by rememberSaveable { mutableStateOf(p.server) }
+    PageColumn {
+        Header("Settings", back)
+        Text("Appearance", style = MaterialTheme.typography.titleLarge)
+        Choices(listOf("System", "Light", "Dark", "OLED Black"), p.theme) {
+            save(p.copy(theme = it))
+        }
+        if (Build.VERSION.SDK_INT >= 31)
+            Toggle("Wallpaper colors", p.dynamic) { save(p.copy(dynamic = it)) }
+        Text("Measurements", style = MaterialTheme.typography.titleLarge)
+        Choices(listOf("Meters", "Feet"), if (p.feet) "Feet" else "Meters") {
+            save(p.copy(feet = it == "Feet"))
+        }
+        Text("Heatmap radius · ${p.distance(p.radius)}")
+        val radius = rememberSliderState(p.radius, 17, 1f..10f)
+        Slider(
+            state = radius,
+            onValueChange = {
+                radius.value = it
+                save(p.copy(radius = it))
+            },
+        )
+        Toggle("Ping while sampling", p.probe) { save(p.copy(probe = it)) }
+        OutlinedTextField(
+            host,
+            { host = it.trim() },
+            Modifier.fillMaxWidth(),
+            singleLine = true,
+            label = { Text("Ping host · blank for router") },
+        )
+        OutlinedTextField(
+            server,
+            { server = it.trim() },
+            Modifier.fillMaxWidth(),
+            singleLine = true,
+            label = { Text("NDT7 host · blank for M-Lab") },
+        )
+        val valid =
+            listOf(host, server).all {
+                it.isBlank() || it.matches(Regex("[a-zA-Z0-9][a-zA-Z0-9.-]{0,252}"))
+            }
+        if (!valid)
+            Text(
+                "Use an IPv4 address or host name without a path.",
+                color = MaterialTheme.colorScheme.error,
+            )
+        FilledTonalButton(
+            { save(p.copy(host = host, server = server)) },
+            enabled = valid && (host != p.host || server != p.server),
+        ) {
+            Text("Save hosts")
+        }
+        Text("Speed test target per direction")
+        Choices(listOf("10 MB", "50 MB", "100 MB"), "${p.cap} MB") {
+            save(p.copy(cap = it.substringBefore(" ").toInt()))
+        }
+        Text("Privacy", style = MaterialTheme.typography.titleLarge)
+        Toggle("Record and export network identifiers", p.identifiers) {
+            save(p.copy(identifiers = it))
+        }
+        Text(
+            "Enabling this requests precise location for access point IDs and includes saved IDs and test destinations in CSV files. Plans stay on this device."
+        )
+    }
+}
+
+@Composable
+fun Toggle(label: String, value: Boolean, change: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f))
+        Switch(value, change)
+    }
+}

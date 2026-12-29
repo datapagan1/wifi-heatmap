@@ -1,0 +1,498 @@
+package dev.datapagan.heatmap
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.*
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.*
+import androidx.compose.ui.unit.dp
+import java.text.DateFormat
+import java.util.Date
+import kotlinx.coroutines.*
+
+private fun Sample.summary() = buildList {
+    Layer.entries.forEach { layer ->
+        layer.read(this@summary)?.let { add("${layer.title} %.1f ${layer.unit}".format(it)) }
+    }
+    frequency?.let { add("$it MHz") }
+    link?.let { add("$it Mbps link") }
+    bssid?.let { add(it) }
+}
+    .joinToString("  ·  ")
+
+@Composable
+fun Workspace(
+    vm: Maps,
+    f: Floor,
+    prefs: Prefs,
+    diag: Diagnostics,
+    draw: Boolean,
+    home: () -> Unit,
+    settings: () -> Unit,
+    message: (String) -> Unit,
+    scan: (Wall?) -> Unit,
+    request: (() -> Unit) -> Unit,
+) {
+    var index by rememberSaveable(f.id) { mutableIntStateOf(f.surveys.lastIndex) }
+    val s = f.surveys[index.coerceIn(f.surveys.indices)]
+    val bitmap by
+        produceState<Bitmap?>(null, f.id) {
+            if (f.image)
+                value = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(vm.image(f).path) }
+        }
+    var mode by rememberSaveable { mutableStateOf(if (draw) "Edit" else "Survey") }
+    var tool by rememberSaveable { mutableStateOf(if (f.image) "Scale" else "Room") }
+    var selected by remember { mutableStateOf<Pt?>(null) }
+    var inspection by remember { mutableStateOf<Sample?>(null) }
+    var layer by rememberSaveable { mutableStateOf(Layer.Signal) }
+    var alpha by rememberSaveable { mutableFloatStateOf(.72f) }
+    var markers by rememberSaveable { mutableStateOf(true) }
+    var reset by remember { mutableIntStateOf(0) }
+    var distance by remember { mutableStateOf<Wall?>(null) }
+    var consent by remember { mutableStateOf(false) }
+    var job by remember { mutableStateOf<Job?>(null) }
+    val haptic = LocalHapticFeedback.current
+    val undo = remember { mutableStateListOf<List<Wall>>() }
+    val redo = remember { mutableStateListOf<List<Wall>>() }
+    val scope = rememberCoroutineScope()
+    val raster by
+        produceState<Raster?>(null, f, s, layer, prefs.radius, mode) {
+            value = null
+            if (mode != "Edit" && mode != "Align" && s.samples.any { layer.read(it) != null })
+                value = heat(f, s, layer, prefs.radius, 240)
+        }
+    fun edit(walls: List<Wall>) {
+        if (walls == f.walls) return
+        undo.add(f.walls)
+        if (undo.size > 75) undo.removeAt(0)
+        redo.clear()
+        vm.save(f.copy(walls = walls))
+    }
+    fun change(next: String) {
+        selected = null
+        inspection = null
+        mode = next
+    }
+    fun record(speed: Boolean) {
+        val pt = selected ?: return
+        job = scope.launch {
+            try {
+                val result =
+                    if (speed) diag.speed(pt, prefs)
+                    else {
+                        val raw = diag.read(pt)
+                        diag.ping(raw, prefs)
+                    }
+                val r = if (prefs.identifiers) result else result.copy(bssid = null, target = null)
+                ensureActive()
+                val floor = vm.floors.value!!.first { it.id == f.id }
+                vm.save(
+                    floor.copy(
+                        surveys =
+                            floor.surveys.map {
+                                if (it.id == s.id) it.copy(samples = it.samples + r) else it
+                            }
+                    )
+                )
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                selected = null
+                inspection = r
+                if (prefs.probe && !speed && r.loss == null)
+                    message("Signal saved. Ping unavailable. Check router and local access.")
+                if (speed) layer = Layer.Download
+            } catch (_: TimeoutCancellationException) {
+                message("Test timed out.")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                message(e.message ?: "Could not measure Wi-Fi.")
+            } finally {
+                job = null
+            }
+        }
+    }
+
+    fun tap(p: Pt) {
+        if (job != null) return
+        val a = selected
+        when (mode) {
+            "Edit" -> {
+                val b = if (tool == "Scale") p else p.snap()
+                when (tool) {
+                    "Erase" ->
+                        f.walls
+                            .minByOrNull { it.distance(p) }
+                            ?.takeIf { it.distance(p) < .4f }
+                            ?.let { edit(f.walls - it) }
+                    "Door" -> {
+                        val walls = f.walls.insertDoor(p)
+                        if (walls == f.walls) message("Tap a wall at least 90 cm long.")
+                        else edit(walls)
+                    }
+                    else ->
+                        if (a == null) selected = b
+                        else if ((a - b).length() > .01f) {
+                            selected = null
+                            when (tool) {
+                                "Wall" -> edit(f.walls + Wall(a, b))
+                                "Room" -> edit(f.walls + room(a, b))
+                                "Scale" -> distance = Wall(a, b)
+                            }
+                        }
+                }
+            }
+            "Align" ->
+                if (a == null) selected = p
+                else if ((a - p).length() >= .75f) {
+                    change("Survey")
+                    scan(Wall(a, p))
+                } else message("Choose points at least 75 cm apart.")
+            else -> {
+                val r =
+                    s.samples
+                        .minByOrNull { (it.p - p).length() }
+                        ?.takeIf { (it.p - p).length() < .32f }
+                selected = r?.p ?: p
+                inspection = r
+            }
+        }
+    }
+
+    Column(Modifier.fillMaxSize().padding(horizontal = 14.dp)) {
+        Header(f.name, home) {
+            TextButton({ reset++ }) { Text("Fit") }
+            IconButton(onClick = settings, enabled = job == null) {
+                Icon(Icons.Rounded.Settings, "Settings")
+            }
+        }
+        BoxWithConstraints(Modifier.weight(1f)) {
+            val wide = maxWidth > 700.dp || maxWidth > maxHeight * 1.35f
+            @Composable
+            fun controls(modifier: Modifier) {
+                Column(
+                    modifier.verticalScroll(rememberScrollState()).padding(vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (job != null) {
+                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                        Text("Measuring · stay at the selected point")
+                        TextButton({ job?.cancel() }) { Text("Cancel test") }
+                    } else {
+                        Choices(listOf("Survey", "Edit", "Layers", "Details"), mode, ::change)
+                        when (mode) {
+                            "Align" ->
+                                Text(
+                                    if (selected == null) "Tap landmark A on the plan."
+                                    else "Tap landmark B. You’ll walk between these spots."
+                                )
+                            "Survey" -> {
+                                Text(
+                                    inspection?.summary()
+                                        ?: if (selected == null)
+                                            "Tap where you’re standing, or start a walk."
+                                        else "Point selected · stay still while measuring.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (selected == null)
+                                        Button({
+                                            if (
+                                                f.image ||
+                                                    f.walls.isNotEmpty() ||
+                                                    f.surveys.any { it.samples.isNotEmpty() }
+                                            )
+                                                change("Align")
+                                            else scan(null)
+                                        }) {
+                                            Text("Walk & Scan")
+                                        }
+                                    else {
+                                        Button({ request { record(false) } }) { Text("Measure") }
+                                        FilledTonalButton({ consent = true }) { Text("Speed test") }
+                                        TextButton({ change("Survey") }) { Text("Clear") }
+                                    }
+                                }
+                                Legend(layer)
+                            }
+                            "Layers" -> {
+                                Choices(Layer.entries.map { it.title }, layer.title) { label ->
+                                    layer = Layer.entries.first { it.title == label }
+                                }
+                                Legend(layer)
+                                Text(
+                                    inspection?.summary()
+                                        ?: if (s.samples.none { layer.read(it) != null })
+                                            "No readings on this layer yet."
+                                        else
+                                            "Tap a marker to inspect. Blank areas have no estimate."
+                                )
+                                Toggle("Show points", markers) { markers = it }
+                                Text("Overlay opacity · ${(alpha*100).toInt()}%")
+                                val opacity = rememberSliderState(alpha)
+                                Slider(
+                                    state = opacity,
+                                    onValueChange = {
+                                        opacity.value = it
+                                        alpha = it
+                                    },
+                                )
+                            }
+                            "Edit" -> {
+                                Choices(listOf("Room", "Wall", "Door", "Erase", "Scale"), tool) {
+                                    tool = it
+                                    selected = null
+                                }
+                                Text(
+                                    when (tool) {
+                                        "Scale" -> "Tap two points a known distance apart."
+                                        "Room" -> "Tap opposite corners of a room."
+                                        "Door" -> "Tap a wall to add a door."
+                                        "Erase" -> "Tap a wall or door to remove it."
+                                        else -> "Tap the start and end of a wall."
+                                    } + if (selected != null) " First point set." else ""
+                                )
+                                Row {
+                                    TextButton(
+                                        {
+                                            redo.add(f.walls)
+                                            vm.save(f.copy(walls = undo.removeAt(undo.lastIndex)))
+                                        },
+                                        enabled = undo.isNotEmpty(),
+                                    ) {
+                                        Text("Undo")
+                                    }
+                                    TextButton(
+                                        {
+                                            undo.add(f.walls)
+                                            vm.save(f.copy(walls = redo.removeAt(redo.lastIndex)))
+                                        },
+                                        enabled = redo.isNotEmpty(),
+                                    ) {
+                                        Text("Redo")
+                                    }
+                                    TextButton({ selected = null }) { Text("Clear point") }
+                                }
+                                Text(
+                                    "Plan width · ${prefs.distance(f.width)}   /   Snap · ${prefs.distance(.25f)}"
+                                )
+                                if (f.walls.any { it.estimated })
+                                    Text(
+                                        "Orange walls are approximate. Erase and redraw to correct them."
+                                    )
+                            }
+                            "Details" ->
+                                Details(vm, f, s, prefs, bitmap, layer, alpha, message) {
+                                    index = it
+                                    change("Survey")
+                                }
+                        }
+                    }
+                }
+            }
+            @Composable
+            fun map(modifier: Modifier) {
+                PlanCanvas(
+                    modifier,
+                    f,
+                    s,
+                    bitmap,
+                    raster,
+                    alpha,
+                    selected,
+                    mode == "Edit" || !f.image,
+                    markers,
+                    layer,
+                    reset,
+                    ::tap,
+                )
+            }
+            if (wide)
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    map(Modifier.weight(1f).fillMaxHeight())
+                    controls(Modifier.widthIn(max = 360.dp).fillMaxHeight())
+                }
+            else
+                Column {
+                    map(Modifier.weight(1f).fillMaxWidth())
+                    controls(
+                        Modifier.fillMaxWidth()
+                            .heightIn(max = this@BoxWithConstraints.maxHeight * .48f)
+                    )
+                }
+        }
+    }
+    if (consent) {
+        val browser = LocalUriHandler.current
+        AlertDialog(
+            onDismissRequest = { consent = false },
+            title = { Text("Run internet speed test?") },
+            text = {
+                Column {
+                    Text(
+                        "Stay still. This tests the entire internet path. Target ${prefs.cap} MB each way, plus overhead and data already in flight. Data charges may apply."
+                    )
+                    if (prefs.server.isEmpty()) {
+                        Text(
+                            "M-Lab publicly publishes and retains test results indefinitely, including your public IP address and test time. Your floor plan stays here."
+                        )
+                        TextButton({ browser.openUri("https://www.measurementlab.net/privacy/") }) {
+                            Text("M-Lab privacy policy")
+                        }
+                    } else Text("Your IP and test traffic will be visible to ${prefs.server}.")
+                }
+            },
+            confirmButton = {
+                Button({
+                    consent = false
+                    record(true)
+                }) {
+                    Text("Agree & test")
+                }
+            },
+            dismissButton = { TextButton({ consent = false }) { Text("Cancel") } },
+        )
+    }
+    distance?.let { line ->
+        var length by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { distance = null },
+            title = { Text("Set plan scale") },
+            text = {
+                Column {
+                    OutlinedTextField(
+                        length,
+                        { length = it },
+                        label = { Text("Actual length (${prefs.unit})") },
+                        singleLine = true,
+                    )
+                    Text("Rescales walls and all survey positions on this floor.")
+                }
+            },
+            confirmButton = {
+                Button({
+                    val meters = (length.replace(',', '.').toFloatOrNull() ?: 0f) / prefs.conversion
+                    runCatching { f.scaled(meters / (line.a - line.b).length()) }
+                        .onSuccess {
+                            vm.save(it)
+                            undo.clear()
+                            redo.clear()
+                            reset++
+                        }
+                        .onFailure {
+                            message(
+                                "Check the length. Floors with depth scans use fixed metric scale."
+                            )
+                        }
+                    distance = null
+                }) {
+                    Text("Apply")
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun Details(
+    vm: Maps,
+    f: Floor,
+    s: Survey,
+    prefs: Prefs,
+    bitmap: Bitmap?,
+    layer: Layer,
+    alpha: Float,
+    message: (String) -> Unit,
+    select: (Int) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var format by rememberSaveable { mutableStateOf("") }
+    val pick =
+        rememberLauncherForActivityResult(CreateDocument("*/*")) { uri ->
+            if (uri != null)
+                scope.launch {
+                    try {
+                        withContext(Dispatchers.IO) {
+                            vm.app.contentResolver.openOutputStream(uri, "wt")!!.use { out ->
+                                when (format) {
+                                    "PNG" -> png(f, s, bitmap, layer, prefs.radius, alpha, out)
+                                    "CSV" ->
+                                        out.bufferedWriter().use { csv(s, prefs.identifiers, it) }
+                                    else ->
+                                        out.bufferedWriter().use {
+                                            ply(
+                                                s,
+                                                if (format == "Geometry") vm.cloud(s) else null,
+                                                it,
+                                            )
+                                        }
+                                }
+                            }
+                        }
+                        message("Export saved.")
+                    } catch (_: Exception) {
+                        message("Could not save export.")
+                    }
+                }
+        }
+    Text(
+        "RSSI is the latest reading supplied by Android and may be cached.",
+        style = MaterialTheme.typography.bodySmall,
+    )
+    Text("Surveys · ${f.property}", style = MaterialTheme.typography.titleMedium)
+    Choices(f.surveys.indices.map { "#${it+1}" }, "#${f.surveys.indexOf(s)+1}") {
+        select(it.drop(1).toInt() - 1)
+    }
+    Text(
+        "${DateFormat.getDateTimeInstance().format(Date(s.started))}  ·  ${s.samples.size} readings"
+    )
+    OutlinedButton({
+        vm.save(f.copy(surveys = f.surveys + Survey()))
+        select(f.surveys.size)
+    }) {
+        Text("New survey on this floor")
+    }
+    Layer.entries.forEach { l ->
+        val values = s.samples.mapNotNull { l.read(it) }
+        if (values.isNotEmpty())
+            Text("${l.title} · %.1f ${l.unit} average".format(values.average()))
+    }
+    val changes = s.samples.mapNotNull { it.bssid }.zipWithNext().count { it.first != it.second }
+    if (changes > 0) Text("$changes access point changes")
+    Text("Export", style = MaterialTheme.typography.titleMedium)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("PNG", "CSV", "Wi-Fi", "Geometry").forEach { kind ->
+            val cloud = kind == "Wi-Fi" || kind == "Geometry"
+            FilledTonalButton(
+                {
+                    format = kind
+                    pick.launch("survey-$kind.${if (cloud) "ply" else kind.lowercase()}")
+                },
+                enabled =
+                    when (kind) {
+                        "Geometry" -> s.geometry
+                        "Wi-Fi",
+                        "CSV" -> s.samples.isNotEmpty()
+                        "PNG" -> !f.image || bitmap != null
+                        else -> true
+                    },
+            ) {
+                Text(kind + if (cloud) " PLY" else "")
+            }
+        }
+    }
+    s.samples.asReversed().take(50).forEach {
+        Text(
+            "${DateFormat.getTimeInstance().format(Date(it.time))} · ${it.summary()}",
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+}

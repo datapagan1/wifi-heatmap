@@ -1,0 +1,54 @@
+plugins {
+    alias(libs.plugins.android)
+    alias(libs.plugins.compose)
+    alias(libs.plugins.serialization)
+    alias(libs.plugins.ksp)
+    alias(libs.plugins.hilt)
+}
+
+android {
+    namespace = "dev.datapagan.heatmap"
+    compileSdk = 37
+    ndkVersion = "29.0.14206865"
+    externalNativeBuild { ndkBuild { path = file("src/main/jni/Android.mk") } }
+    defaultConfig {
+        applicationId = "dev.datapagan.heatmap"
+        minSdk = 29
+        targetSdk = 37
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64") }
+        externalNativeBuild { ndkBuild { arguments += "APP_STL=c++_static" } }
+        versionCode = 1
+        versionName = "0.1"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+    buildFeatures { compose = true }
+    testOptions { unitTests.isIncludeAndroidResources = true }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+dependencies {
+    implementation(platform(libs.compose.bom))
+    implementation(libs.material)
+    implementation(libs.icons)
+    implementation(libs.activity)
+    implementation(libs.lifecycle.compose)
+    implementation(libs.lifecycle.viewmodel)
+    implementation(libs.preferences)
+    implementation(libs.json)
+    implementation(libs.room.runtime)
+    ksp(libs.room.compiler)
+    implementation(libs.hilt.runtime)
+    ksp(libs.hilt.compiler)
+    implementation(libs.arcore)
+    implementation(libs.okhttp)
+    testImplementation(libs.junit)
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.tests)
+    testImplementation(libs.robolectric)
+    androidTestImplementation(platform(libs.compose.bom))
+    androidTestImplementation(libs.compose.tests)
+    androidTestImplementation(libs.runner)
+    debugImplementation(libs.compose.testManifest)
+}

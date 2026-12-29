@@ -1,0 +1,118 @@
+package dev.datapagan.heatmap
+
+import android.content.ContentResolver
+import android.graphics.*
+import android.graphics.pdf.PdfRenderer
+import android.net.Uri
+import java.io.OutputStream
+import kotlin.math.*
+import kotlinx.coroutines.*
+
+fun ContentResolver.load(uri: Uri, page: Int): Bitmap {
+    if (getType(uri) == "application/pdf") {
+        openFileDescriptor(uri, "r")!!.use { fd ->
+            PdfRenderer(fd).use { doc ->
+                require(page in 1..doc.pageCount) { "Select a page between 1 and ${doc.pageCount}" }
+                doc.openPage(page - 1).use {
+                    val scale = 2400f / max(it.width, it.height)
+                    val b =
+                        Bitmap.createBitmap(
+                            max(1, (scale * it.width).toInt()),
+                            max(1, (scale * it.height).toInt()),
+                            Bitmap.Config.ARGB_8888,
+                        )
+                    b.eraseColor(Color.WHITE)
+                    it.render(b, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    return b
+                }
+            }
+        }
+    }
+    return ImageDecoder.decodeBitmap(ImageDecoder.createSource(this, uri)) { decoder, info, _ ->
+        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        val size = info.size
+        val scale = min(1f, 2400f / max(size.width, size.height))
+        decoder.setTargetSize(
+            max(1, (scale * size.width).toInt()),
+            max(1, (scale * size.height).toInt()),
+        )
+    }
+}
+
+data class Raster(val image: Bitmap, val lo: Pt, val hi: Pt)
+
+suspend fun heat(f: Floor, s: Survey, layer: Layer, radius: Float, res: Int): Raster =
+    withContext(Dispatchers.Default) {
+        val (lo, hi) = f.bounds(s)
+        val d = hi - lo
+        val scale = res / max(d.x, d.y)
+        val w = max(1, (d.x * scale).roundToInt())
+        val h = max(1, (d.y * scale).roundToInt())
+        val pixels = IntArray(w * h)
+        val field = Field(layer, s.samples, f.walls, radius)
+        for (y in 0 until h) {
+            ensureActive()
+            for (x in 0 until w) {
+                val p = lo + Pt((x + .5f) * d.x / w, (y + .5f) * d.y / h)
+                field.at(p)?.let { pixels[y * w + x] = Color.BLACK or layer.rgb(it) }
+            }
+        }
+        Raster(Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888), lo, hi)
+    }
+
+suspend fun png(
+    f: Floor,
+    s: Survey,
+    plan: Bitmap?,
+    layer: Layer,
+    radius: Float,
+    alpha: Float,
+    out: OutputStream,
+) {
+    val raster = heat(f, s, layer, radius, 700)
+    val d = raster.hi - raster.lo
+    val scale = 2000f / max(d.x, d.y)
+    fun x(p: Pt) = 80 + (p.x - raster.lo.x) * scale
+    fun y(p: Pt) = 180 + (p.y - raster.lo.y) * scale
+    val b =
+        Bitmap.createBitmap(
+            max(1280, x(raster.hi).toInt() + 80),
+            y(raster.hi).toInt() + 210,
+            Bitmap.Config.ARGB_8888,
+        )
+    val canvas = Canvas(b)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    canvas.drawColor(Color.WHITE)
+    if (plan != null) {
+        val end = f.origin + Pt(f.width, f.height)
+        canvas.drawBitmap(plan, null, RectF(x(f.origin), y(f.origin), x(end), y(end)), paint)
+    }
+    paint.alpha = (alpha * 255).toInt()
+    canvas.drawBitmap(raster.image, null, RectF(80f, 180f, x(raster.hi), y(raster.hi)), paint)
+    paint.color = Color.BLACK
+    paint.strokeWidth = 6f
+    f.walls
+        .filterNot { it.door }
+        .forEach { canvas.drawLine(x(it.a), y(it.a), x(it.b), y(it.b), paint) }
+    s.samples
+        .filter { layer.read(it) != null }
+        .forEach {
+            canvas.drawCircle(x(it.p), y(it.p), 9f, paint)
+        }
+    paint.textSize = 48f
+    canvas.drawText(
+        "${layer.title}  /  ${f.property.take(16)} · ${f.name.take(14)}",
+        80f,
+        105f,
+        paint,
+    )
+    val bottom = b.height.toFloat() - 90
+    paint.textSize = 36f
+    canvas.drawText("${layer.poor.toInt()} ${layer.unit}", 80f, bottom, paint)
+    canvas.drawText("${layer.good.toInt()} ${layer.unit}", 990f, bottom, paint)
+    for (i in 0..649) {
+        paint.color = Color.BLACK or layer.rgb(layer.poor + (layer.good - layer.poor) * i / 649f)
+        canvas.drawRect(310f + i, bottom - 30, 311f + i, bottom, paint)
+    }
+    check(b.compress(Bitmap.CompressFormat.PNG, 100, out))
+}

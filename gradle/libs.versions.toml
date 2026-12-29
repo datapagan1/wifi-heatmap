@@ -1,0 +1,32 @@
+[versions]
+kotlin = "2.3.21"
+hilt = "2.59.2"
+room = "2.8.4"
+
+[plugins]
+android = { id = "com.android.application", version = "9.1.1" }
+compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
+ksp = { id = "com.google.devtools.ksp", version = "2.3.6" }
+hilt = { id = "com.google.dagger.hilt.android", version.ref = "hilt" }
+
+[libraries]
+compose-bom = "androidx.compose:compose-bom:2026.12.00"
+arcore = "com.google.ar:core:1.54.0"
+okhttp = "com.squareup.okhttp3:okhttp:4.12.0"
+hilt-runtime = { module = "com.google.dagger:hilt-android", version.ref = "hilt" }
+hilt-compiler = { module = "com.google.dagger:hilt-compiler", version.ref = "hilt" }
+room-runtime = { module = "androidx.room:room-runtime", version.ref = "room" }
+room-compiler = { module = "androidx.room:room-compiler", version.ref = "room" }
+material = { module = "androidx.compose.material3:material3" }
+icons = "androidx.compose.material:material-icons-core:1.7.8"
+activity = "androidx.activity:activity-compose:1.12.4"
+lifecycle-compose = "androidx.lifecycle:lifecycle-runtime-compose:2.10.0"
+lifecycle-viewmodel = "androidx.lifecycle:lifecycle-viewmodel-ktx:2.10.0"
+preferences = "androidx.datastore:datastore-preferences:1.2.1"
+json = "org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0"
+junit = "junit:junit:4.13.2"
+compose-tests = { module = "androidx.compose.ui:ui-test-junit4" }
+compose-testManifest = { module = "androidx.compose.ui:ui-test-manifest" }
+robolectric = "org.robolectric:robolectric:4.18.1"
+runner = "androidx.test:runner:1.7.0"

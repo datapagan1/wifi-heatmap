@@ -1,0 +1,263 @@
+package dev.datapagan.heatmap
+
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.*
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlin.math.*
+import kotlinx.coroutines.*
+
+@Composable
+fun WalkScreen(
+    vm: Maps,
+    f: Floor,
+    prefs: Prefs,
+    diag: Diagnostics,
+    landmarks: Wall?,
+    exit: () -> Unit,
+    message: (String) -> Unit,
+) {
+    val context = requireNotNull(LocalActivity.current)
+    val owner = LocalLifecycleOwner.current
+    var state by remember { mutableStateOf(Tracking("Starting camera…")) }
+    var active by remember { mutableStateOf(false) }
+    var paused by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    var confirm by remember { mutableStateOf(false) }
+    var first by remember { mutableStateOf<Pt?>(null) }
+    var transform by remember {
+        mutableStateOf(if (landmarks == null) Registration.identity else null)
+    }
+    val walk = remember { Walk(context) { state = it } }
+    val samples = remember { mutableStateListOf<Sample>() }
+    val path = remember { mutableStateListOf<Pt>() }
+    val scope = rememberCoroutineScope()
+    var lastGood by remember { mutableStateOf(state) }
+    var signal by remember { mutableStateOf("Waiting for Wi-Fi") }
+    val ready = active && !paused && !saving && transform != null
+    SideEffect { walk.collecting = !paused && !saving }
+    DisposableEffect(owner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    active = true
+                    walk.start()
+                }
+                Lifecycle.Event.ON_PAUSE -> {
+                    active = false
+                    walk.stop()
+                    state = Tracking("Paused")
+                }
+                else -> Unit
+            }
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose {
+            owner.lifecycle.removeObserver(observer)
+            walk.release()
+        }
+    }
+    LaunchedEffect(state, ready) {
+        val at = state.position ?: return@LaunchedEffect
+        if (ready) {
+            lastGood = state
+            if (path.isEmpty() || (at.p - path.last()).length() > .15f) path.add(at.p)
+        }
+    }
+    LaunchedEffect(ready) {
+        if (!ready) return@LaunchedEffect
+        while (isActive) {
+            val at = state.position
+            if (at != null) {
+                try {
+                    val raw =
+                        diag.read(at.p, at.z, true).let {
+                            if (prefs.identifiers) it else it.copy(bssid = null)
+                        }
+                    val i = samples.size
+                    samples.add(raw)
+                    signal = "${raw.rssi} dBm"
+                    launch {
+                        val result = runCatching { diag.ping(raw, prefs) }.getOrNull()
+                        if (isActive && result != null) samples[i] = result
+                    }
+                } catch (_: Exception) {
+                    signal = "Wi-Fi unavailable"
+                }
+            }
+            delay(1000)
+        }
+    }
+    fun finish() {
+        val alignment = transform ?: return
+        val latest = lastGood
+        val ground = latest.floor
+        saving = true
+        walk.stop()
+        scope.launch {
+            try {
+                val mapped = samples.map {
+                    it.copy(
+                        p = alignment.map(it.p),
+                        height = if (ground == null) null else it.height?.minus(ground),
+                    )
+                }
+                val prev = f.surveys.last()
+                val base = if (prev.samples.isEmpty() && !prev.geometry) prev else Survey()
+                val geometry = walk.cloud.size > 0 && ground != null
+                val walls =
+                    if (geometry)
+                        withContext(Dispatchers.IO) {
+                            val points = walk.cloud.project(alignment, ground)
+                            writeCloud(vm.cloud(base), points)
+                            val fitted =
+                                if (landmarks == null) DepthWalls.extract(points) else emptyList()
+                            // Prefer depth segments with visible openings over broad plane extents.
+                            mergeWalls(
+                                fitted +
+                                    latest.walls.filter { plane ->
+                                        fitted.none { segment ->
+                                            plane.distance(segment.a) < .18f &&
+                                                plane.distance(segment.b) < .18f
+                                        }
+                                    }
+                            )
+                        }
+                    else latest.walls
+                val survey = base.copy(samples = mapped, geometry = geometry)
+                val updated = f.copy(surveys = f.surveys.filterNot { it.id == base.id } + survey)
+                val result =
+                    if (landmarks != null) updated
+                    else {
+                        val points = walls.flatMap { listOf(it.a, it.b) } + path
+                        val origin = Pt(points.minOf { it.x } - .6f, points.minOf { it.y } - .6f)
+                        updated.copy(
+                            walls = walls,
+                            origin = origin,
+                            width = points.maxOf { it.x } - origin.x + .6f,
+                            height = points.maxOf { it.y } - origin.y + .6f,
+                        )
+                    }
+                vm.save(result)
+                exit()
+                message("Saved ${mapped.size} readings. Check orange wall estimates in Edit.")
+            } catch (_: Exception) {
+                saving = false
+                walk.start()
+                message("Could not save walk. Check free space and retry.")
+            }
+        }
+    }
+    fun leave() {
+        if (path.isEmpty()) exit() else confirm = true
+    }
+    BackHandler { if (!saving) leave() }
+    Box(Modifier.fillMaxSize()) {
+        AndroidView(factory = { walk }, modifier = Modifier.fillMaxSize())
+        Surface(
+            Modifier.align(Alignment.TopCenter).padding(12.dp),
+            shape = RoundedCornerShape(24.dp),
+            color = Color.Black.copy(.8f),
+            contentColor = Color.White,
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    if (paused) "Paused" else state.message,
+                    style = MaterialTheme.typography.titleLarge,
+                )
+                Text("$signal  ·  ${samples.size} readings")
+                Text(
+                    if (state.depth) "${state.count} depth points"
+                    else "Plane tracking · no depth cloud"
+                )
+            }
+        }
+        Surface(
+            Modifier.align(Alignment.BottomCenter).padding(12.dp),
+            shape = RoundedCornerShape(26.dp),
+        ) {
+            Column(Modifier.padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                if (transform == null) {
+                    Text(
+                        "Stand at landmark ${if (first==null) "A" else "B"} and hold your phone steady."
+                    )
+                    Button(
+                        enabled = state.position != null,
+                        onClick = {
+                            val p = state.position?.p ?: return@Button
+                            if (first == null) first = p
+                            else {
+                                runCatching { Registration.between(Wall(first!!, p), landmarks!!) }
+                                    .onSuccess { transform = it }
+                                    .onFailure {
+                                        message(it.message!!)
+                                        first = null
+                                    }
+                            }
+                        },
+                    ) {
+                        Text("Mark position")
+                    }
+                } else {
+                    val walls = lastGood.walls
+                    val ink = MaterialTheme.colorScheme.onSurface
+                    Canvas(Modifier.fillMaxWidth().height(100.dp)) {
+                        val pos = state.position?.p ?: path.lastOrNull() ?: return@Canvas
+                        val k = size.height / 7
+                        fun point(p: Pt) = center + Offset((p.x - pos.x) * k, (p.y - pos.y) * k)
+                        clipRect {
+                            walls.forEach { drawLine(ink, point(it.a), point(it.b), 4f) }
+                            path.zipWithNext { a, b ->
+                                drawLine(ink.copy(.5f), point(a), point(b), 2f)
+                            }
+                            samples.forEach { r ->
+                                drawCircle(
+                                    Color(
+                                        0xff000000.toInt() or Layer.Signal.rgb(r.rssi!!.toFloat())
+                                    ),
+                                    7f,
+                                    point(r.p),
+                                )
+                            }
+                            drawCircle(ink, 8f, center)
+                        }
+                    }
+                    Text(
+                        "Move slowly. Watch your surroundings.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TextButton({ leave() }, enabled = !saving) { Text("Manual") }
+                    if (transform != null) {
+                        FilledTonalButton({ paused = !paused }, enabled = !saving) {
+                            Text(if (paused) "Resume" else "Pause")
+                        }
+                        Button({ finish() }, enabled = path.isNotEmpty() && !saving) {
+                            Text("Finish")
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (confirm)
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text("Discard this walk?") },
+            text = { Text("Finish the walk first to save your readings.") },
+            confirmButton = { TextButton(exit) { Text("Discard") } },
+            dismissButton = { TextButton({ confirm = false }) { Text("Stay") } },
+        )
+}
