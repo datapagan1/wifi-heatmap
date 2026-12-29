@@ -153,6 +153,11 @@ fun App(vm: Maps, prefs: Prefs) {
         }
     }
     BackHandler(page != Page.Home) { back() }
+    // A deleted floor has no page to show. Ask the view model: `floors` can lag behind a new floor.
+    LaunchedEffect(floors, page) {
+        val gone = vm.floors.value?.none { it.id == id } == true
+        if (gone && page in listOf(Page.Map, Page.Walk)) home()
+    }
     var afterPermission by remember { mutableStateOf<(() -> Unit)?>(null) }
     val permissions =
         rememberLauncherForActivityResult(RequestMultiplePermissions()) {

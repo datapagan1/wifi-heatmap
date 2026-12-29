@@ -38,6 +38,7 @@ class DeviceTest {
         ui.onNodeWithText("Room").assertIsSelected()
         val canvas = ui.onNodeWithContentDescription("Floor plan", substring = true)
         canvas.performTouchInput { click(center * .5f) }
+        ui.onNodeWithText("First point set.", substring = true).assertExists()
         canvas.performTouchInput { click(center * 1.5f) }
         ui.onNodeWithText("Undo").performScrollTo().assertIsEnabled()
         ui.onNodeWithContentDescription("Back").performClick()
