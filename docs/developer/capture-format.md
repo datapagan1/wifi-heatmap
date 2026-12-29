@@ -1,0 +1,74 @@
+# Experimental multimodal capture format v1
+
+This is the recording foundation for [#151](https://github.com/datapagan1/wifi-heatmap/issues/151), not a live capture UI or physical-device validation. A normal survey still stores its existing readings and bounded derived geometry. A capture run is a separate, local acquisition dataset: Wi-Fi observations, recorded depth frames from which point clouds can be reconstructed, and observed localization poses. This first version implements Wi-Fi, depth and poses only; the manifest is extensible for additional separately defined streams. No upload or background collection. An exported recording contains sensitive geometry, times and device metadata and is **not encrypted** by this format.
+
+## Run layout
+
+A newly created directory contains the following files. The writer is called serially on a background worker; the live capture integration and queue policy are separate work.
+
+| File | Contents |
+| --- | --- |
+| `manifest.json` | Immutable run metadata and schema version; start clock pair, mode, requested depth source(s), optional pose/depth intervals, versions/model, list of streams. Unknown future stream names are reported, not parsed. |
+| `poses.csv` | Sequential localization records, including non-tracking states. |
+| `wifi.csv` | Sequential measurement records and optional pose association. |
+| `depth.bin` | Packed raw or smoothed depth payloads and optional raw confidence. |
+| `depth.csv` | Sequential index of depth payload offsets, lengths, calibration and corresponding pose. |
+| `complete.json` | Written only after successful finalization; end elapsed time, stop reason (STOPPED or STORAGE_FULL), exact stream counts and final dropped counts. Missing means incomplete. |
+
+CSV uses UTF-8, comma separators, fixed headers and LF-terminated complete records. All values are finite decimal numbers, booleans or named enum values; blank is unavailable, not zero. IDs are zero-based, contiguous **within each stream**, and are not globally ordered across streams. Time uses nanoseconds (`elapsedRealtimeNanos`) and milliseconds (Unix epoch); AR native frame/image nanoseconds remain separate. The start elapsed/wall pair is a mapping reference, not a claim that AR's native clock shares its origin. Preserve source observation timestamps even when events arrive in a different order.
+
+## Localization and Wi-Fi
+
+`poses.csv` records `id,elapsed_ns,frame_ns,segment,tracking`, observed camera translation `x,y,z` (metres), quaternion `qx,qy,qz,qw`, and the corresponding observed anchor transform (`anchor_*`). Use ARCore `Camera.getPose()`, not `getDisplayOrientedPose()`, for sensor-oriented depth pixels. The transforms are camera-to-current-world and anchor-to-current-world, right-handed ARCore axes (camera right/up/backward; positive Z points behind the camera). A segment distinguishes a session/anchor frame discontinuity. A non-tracking pose has blank camera and anchor values, not a zero pose. A tracked pose may have no valid anchor. `ground_y_m` and optional rigid plan registration `plan_tx_m,plan_ty_m,plan_cos,plan_sin` map horizontal AR X/Z to plan X/Y:
+
+```text
+plan_x = plan_tx + plan_cos*world_x - plan_sin*world_z
+plan_y = plan_ty + plan_sin*world_x + plan_cos*world_z
+```
+
+These observed transforms are frame-dependent; registration does not make AR position globally accurate. Inverse anchor pose times camera pose is the anchor-relative transform **for that frame**, usable across frames only with the same valid anchor/segment. Neither frozen nor missing poses should be substituted.
+
+`wifi.csv`: event ID, acquisition elapsed/wall timestamps, nullable prior `pose_id` and `pose_age_ns` (acquisition time minus pose observation time), matching-network state, RSSI dBm, frequency MHz, link Mbps, unchanged RSSI ms, AP identity availability (not its identifier), nullable ping ms, loss percent, download/upload Mbps, ping outcome, optional ping/speed start/end elapsed nanoseconds, plan X/Y metres and nullable height above floor. A manual event can have a plan position with no AR pose. The writer computes pose age from its own recorded pose time, and validates a tracked pose reference against a bounded cache of the last 4,096 committed pose records. Delayed radio events may refer to a still-cached earlier pose; if unavailable or expired, the feed records the observation without a pose rather than inventing one. Depth requires the matched native frame and valid tracking before any payload is written. An unverified SSID does not become verified retrospectively; network enum is per-event and does not expose a name. Ping and speed values are active measurements only when attempted, not estimates from RSSI.
+
+## Depth and point clouds
+
+Each `depth.csv` record has an acquisition elapsed time, native AR camera frame timestamp `frame_ns`, native depth image timestamp `depth_ns`, matching prior pose ID (must reference the same frame and a tracked camera), source kind `RAW` or `SMOOTHED`, dimensions, intrinsics `fx,fy,cx,cy` in the depth image's own pixel coordinates, byte offset and two payload lengths. Raw depth can be temporally reprojected and the image timestamp may differ from the current frame; retain both. No claim of per-pixel freshness or simultaneous radio measurement.
+
+Each payload is tightly packed row-major unsigned 16-bit **little-endian** axial depth in millimetres, then for raw depth a same-sized unsigned 8-bit confidence plane. Zero depth is invalid; zero raw confidence is excluded from reconstruction. Smooth depth has no fabricated confidence plane. The default planned recording mode is raw plus confidence where supported, with optional smoothed depth, and explicit absence on manual/no-Depth runs. This writer accepts both types and records the requested policy in metadata; actual availability is determined by complete index rows. The live feed must scale intrinsics to depth-image dimensions and copy native pixels respecting row/pixel strides before releasing ARCore resources.
+
+Offline camera-frame point reconstruction, metres:
+
+```text
+z = depth_mm / 1000
+x_camera = (pixel_x - cx) * z / fx
+y_camera = -(pixel_y - cy) * z / fy
+z_camera = -z
+```
+
+Apply the camera pose to obtain the observed world frame, or additionally inverse anchor pose for valid anchor-relative coordinates. Do not combine world frames across anchor drift or relocalization; metadata/segments and physical validation are essential. Existing survey PLY is a separate fused/downsampled product, not this source stream. See [ARCore Raw Depth guidance](https://developers.google.com/ar/develop/java/depth/raw-depth) and [Pose](https://developers.google.com/ar/reference/java/com/google/ar/core/Pose).
+
+## Storage and interruption
+
+- The writer exclusively creates a new directory. No fixed total bytes, pose-count or pixel-count limits are imposed by the format. The writer checks available storage before each record and reserves filesystem space for its completion marker. On low space it refuses the next whole record before writing; live integration should finish the prefix with STORAGE_FULL and show the user why. If available space changes during a write, an I/O failure leaves an incomplete but recoverable prefix. Queue prioritization and dropped-event accounting belong to the live feed; never silently skip data. The reader checks actual payload lengths and uses a compact pose index and bounded reconstruction buffers, rather than assuming a maximum scan size.
+- Append payload first, then its index; checkpoint syncs pose/Wi-Fi files and depth payload before depth index. A write failure poisons the writer rather than letting it append again after an uncertain partial write. Closing without successful atomic final marker leaves an incomplete run. Process interruption may lose uncheckpointed writes; no power-loss guarantee.
+- The reader validates actual file lengths, bounded metadata and contiguous IDs, frame references/pose ages and final counts. In an incomplete run a torn last CSV row, final incomplete depth payload/index suffix, or first reference to a missing pose after a cross-file interruption ends the valid prefix of that stream. It reports remaining unindexed depth bytes and incomplete status, never invents missing frames or drop counts. A completed recording rejects torn rows, unmatched payload or inconsistent counts. This is format validation, not authenticated integrity; future transport/export should checksum actual files.
+- There is no existing floor mutation in this foundation. Live capture is opt-in; save/cancel/recovery and export privacy must be independently tested on real phones.
+
+## Host reader
+
+From the repository root with Python 3 (standard library only):
+
+```sh
+python3 tools/capture_reader.py /path/to/recording
+python3 tools/capture_reader.py /path/to/recording --depth-frame 0 --ply-out frame.ply
+python3 tools/capture_reader.py /path/to/recording --depth-frame 0 --ply-out anchor.ply --space anchor
+```
+
+The first command reports counts only, without private positions or identifiers. The PLY command reconstructs one complete depth frame in metres (camera axes by default, optionally `world` for that observed frame or `anchor` when valid). It creates a new file, refuses overwrite and includes raw confidence when available. It does not merge multiple frames, model radio propagation, validate localization accuracy or encrypt private datasets.
+
+```sh
+python3 -m unittest discover -s tools
+./gradlew testDebugUnitTest --tests '*CaptureWriterTest'
+```
+
+A synthetic fixture under `tools/fixtures/capture-v1` is compared byte-for-byte by the Kotlin writer test and reconstructed by the Python reader test. Tests cover tracking-loss and depth-free pose records, raw/smoothed lengths and offsets, optional RF metrics, incomplete runs, hostile dimensions, and actual PLY point reconstruction.

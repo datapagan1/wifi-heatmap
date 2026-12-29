@@ -1,0 +1,160 @@
+import csv
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+from capture_reader import (
+    DEPTH_FIELDS, POSE_FIELDS, WIFI_FIELDS, camera_points, read_capture, write_frame_ply,
+)
+
+
+def write_rows(path, fields, records):
+    with path.open("w", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=fields, lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(records)
+
+
+class CaptureReaderTest(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.directory = Path(self.temp.name)
+        d = self.directory
+        (d / "manifest.json").write_text(json.dumps({
+            "schema_version": 1, "run_id": "fixture", "start_elapsed_ns": 100,
+            "start_wall_ms": 1000, "mode": "STANDALONE", "depth_requested": "RAW", "streams": ["poses", "wifi", "depth"],
+        }))
+        # Same simple fixture and payload as the Kotlin writer test.
+        write_rows(d / "poses.csv", POSE_FIELDS, [
+            dict(id=0, elapsed_ns=110, frame_ns=50, segment=0, tracking="TRACKING",
+                 x=1, y=2, z=3, qx=0, qy=0, qz=0, qw=1,
+                 anchor_x=1, anchor_y=2, anchor_z=3, anchor_qx=0, anchor_qy=0,
+                 anchor_qz=0, anchor_qw=1),
+            dict(id=1, elapsed_ns=130, frame_ns=51, segment=0, tracking="PAUSED"),
+        ])
+        write_rows(d / "wifi.csv", WIFI_FIELDS, [
+            dict(id=0, elapsed_ns=120, wall_ms=1001, pose_id=0, pose_age_ns=10,
+                 network="UNVERIFIED", rssi_dbm=-60, frequency_mhz=5180),
+            dict(id=1, elapsed_ns=140, wall_ms=1002, network="UNVERIFIED"),
+        ])
+        base = dict(elapsed_ns=110, frame_ns=50, depth_ns=49, pose_id=0,
+                    width=2, height=1, fx=2, fy=2, cx=1, cy=.5, depth_bytes=4)
+        write_rows(d / "depth.csv", DEPTH_FIELDS, [
+            dict(base, id=0, kind="RAW", offset=0, confidence_bytes=2),
+            dict(base, id=1, kind="SMOOTHED", offset=6, confidence_bytes=0),
+        ])
+        (d / "depth.bin").write_bytes(bytes((0xe8, 3, 0, 0, 255, 0, 0xe8, 3, 0, 0)))
+        self.complete()
+
+    def complete(self):
+        (self.directory / "complete.json").write_text(json.dumps({
+            "end_elapsed_ns": 150, "reason": "STOPPED", "pose_count": 2, "wifi_count": 2,
+            "depth_count": 2, "dropped_poses": 1, "dropped_wifi": 0, "dropped_depth": 2,
+        }))
+
+    def test_shared_fixture_written_by_kotlin(self):
+        fixture = Path(__file__).parent / "fixtures" / "capture-v1"
+        summary = read_capture(fixture)
+        self.assertEqual((summary["pose_count"], summary["wifi_count"], summary["depth_count"]), (2, 1, 1))
+        output = self.directory / "shared.ply"
+        write_frame_ply(fixture, 0, output, "anchor")
+        self.assertIn("-0.5 0.25 -1 255", output.read_text())
+
+    def test_complete_reconstruction_and_counts(self):
+        summary = read_capture(self.directory)
+        self.assertEqual(summary, {"complete": True, "pose_count": 2, "wifi_count": 2,
+                                  "depth_count": 2, "unindexed_depth_bytes": 0,
+                                  "dropped_poses": 1, "dropped_wifi": 0, "dropped_depth": 2, "reason": "STOPPED"})
+        output = self.directory / "frame.ply"
+        write_frame_ply(self.directory, 0, output)
+        text = output.read_text()
+        self.assertIn("element vertex 1", text)
+        self.assertIn("-0.5 0.25 -1 255", text)
+        anchor = self.directory / "anchor.ply"
+        write_frame_ply(self.directory, 0, anchor, "anchor")
+        self.assertIn("-0.5 0.25 -1 255", anchor.read_text())
+        world = self.directory / "world.ply"
+        write_frame_ply(self.directory, 0, world, "world")
+        self.assertIn("0.5 2.25 2 255", world.read_text())
+        self.assertEqual(list(camera_points(b"\xe8\x03", b"\x00", 1, 1, 1, 1, 0, 0)), [])
+
+    def test_unknown_stream_and_storage_full_marker(self):
+        manifest = self.directory / "manifest.json"
+        data = json.loads(manifest.read_text())
+        data["streams"].append("future_sensor")
+        manifest.write_text(json.dumps(data))
+        complete = self.directory / "complete.json"
+        final = json.loads(complete.read_text())
+        final["reason"] = "STORAGE_FULL"
+        complete.write_text(json.dumps(final))
+        result = read_capture(self.directory)
+        self.assertEqual(result["unrecognized_streams"], ["future_sensor"])
+        self.assertEqual(result["reason"], "STORAGE_FULL")
+        self.assertTrue(result["complete"])
+
+    def test_truncated_payload_recover_only_complete_prefix(self):
+        d = self.directory
+        raw = (d / "depth.bin").read_bytes()
+        (d / "depth.bin").write_bytes(raw[:-2])
+        with self.assertRaisesRegex(ValueError, "Truncated depth"):
+            read_capture(d)
+        (d / "complete.json").unlink()
+        info = read_capture(d)
+        self.assertFalse(info["complete"])
+        self.assertEqual(info["depth_count"], 1)
+        self.assertEqual(info["unindexed_depth_bytes"], 2)
+
+    def test_torn_csv_and_unindexed_bytes(self):
+        d = self.directory
+        (d / "complete.json").unlink()
+        with (d / "wifi.csv").open("ab") as out:
+            out.write(b"2,not complete")
+        with (d / "depth.bin").open("ab") as out:
+            out.write(b"\x11")
+        info = read_capture(d)
+        self.assertEqual(info["wifi_count"], 2)
+        self.assertEqual(info["unindexed_depth_bytes"], 1)
+        self.complete()
+        with self.assertRaisesRegex(ValueError, "truncated row"):
+            read_capture(d)
+
+    def test_interrupted_cross_file_missing_pose_recover_prefix(self):
+        d = self.directory
+        pose_file = d / "poses.csv"
+        header = pose_file.read_bytes().splitlines(keepends=True)[0]
+        pose_file.write_bytes(header)
+        with self.assertRaisesRegex(ValueError, "Invalid Wi-Fi pose reference"):
+            read_capture(d)
+        (d / "complete.json").unlink()
+        result = read_capture(d)
+        self.assertFalse(result["complete"])
+        self.assertEqual((result["pose_count"], result["wifi_count"], result["depth_count"]), (0, 0, 0))
+        self.assertEqual(result["unindexed_depth_bytes"], 10)
+
+    def test_reject_invalid_reference_and_bad_completion(self):
+        d = self.directory
+        p = d / "wifi.csv"
+        valid = p.read_text()
+        p.write_text(valid.replace("0,120,1001,0,10,", "0,120,1001,0,11,"))
+        with self.assertRaisesRegex(ValueError, "Wrong Wi-Fi pose age"):
+            read_capture(d)
+        p.write_text(valid)
+        finish = d / "complete.json"
+        final = json.loads(finish.read_text())
+        final["wifi_count"] = 1
+        finish.write_text(json.dumps(final))
+        with self.assertRaisesRegex(ValueError, "wifi_count mismatch"):
+            read_capture(d)
+
+    def test_reject_depth_bad_size_or_frame(self):
+        d = self.directory
+        p = d / "depth.csv"
+        valid = p.read_text()
+        p.write_text(valid.replace(",RAW,2,1,", ",RAW,100000000,1,"))
+        with self.assertRaisesRegex(ValueError, "Invalid depth length"):
+            read_capture(d)
+        p.write_text(valid.replace(",110,50,49,0,", ",110,51,49,0,"))
+        with self.assertRaisesRegex(ValueError, "associated pose frame differ"):
+            read_capture(d)

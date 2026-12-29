@@ -1,0 +1,3 @@
+id,elapsed_ns,frame_ns,segment,tracking,x,y,z,qx,qy,qz,qw,anchor_x,anchor_y,anchor_z,anchor_qx,anchor_qy,anchor_qz,anchor_qw,ground_y_m,plan_tx_m,plan_ty_m,plan_cos,plan_sin
+0,110,50,0,TRACKING,1.0,2.0,3.0,0.0,0.0,0.0,1.0,1.0,2.0,3.0,0.0,0.0,0.0,1.0,,,,,
+1,130,51,0,PAUSED,,,,,,,,,,,,,,,,,,,

@@ -1,0 +1,207 @@
+package dev.datapagan.heatmap.capture
+
+import java.io.File
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class CaptureWriterTest {
+    @get:Rule val folder = TemporaryFolder()
+
+    private val info =
+        CaptureInfo(
+            "fixture",
+            100,
+            1000,
+            "test",
+            "synthetic",
+            "35",
+            "1.58.0",
+            CaptureMode.STANDALONE,
+            CaptureDepthRequest.RAW,
+        )
+    private val transform = CaptureTransform(1f, 2f, 3f, 0f, 0f, 0f, 1f)
+
+    private fun directory() = File(folder.root, "run")
+
+    private fun frame(pose: Long, kind: CaptureDepthKind = CaptureDepthKind.RAW) =
+        CaptureDepth(
+            110,
+            50,
+            49,
+            pose,
+            kind,
+            2,
+            1,
+            CaptureIntrinsics(2f, 2f, 1f, .5f),
+            byteArrayOf(0xe8.toByte(), 3, 0, 0),
+            if (kind == CaptureDepthKind.RAW) byteArrayOf(255.toByte(), 0) else null,
+        )
+
+    @Test
+    fun recordsExactStreamsAndCompletion() {
+        val dir = directory()
+        CaptureWriter.create(dir, info).use { writer ->
+            val pose =
+                writer.pose(CapturePose(110, 50, 0, CaptureTracking.TRACKING, transform, transform))
+            assertEquals(0L, pose)
+            writer.wifi(CaptureWifi(120, 1001, pose, CaptureNetwork.UNVERIFIED, -60, 5180))
+            writer.depth(frame(pose))
+            writer.depth(frame(pose, CaptureDepthKind.SMOOTHED))
+            writer.pose(CapturePose(130, 51, 0, CaptureTracking.PAUSED, null, null))
+            writer.wifi(CaptureWifi(140, 1002, network = CaptureNetwork.UNVERIFIED))
+            writer.checkpoint()
+            writer.finish(150, CaptureDrops(1, 0, 2))
+        }
+        val binary = File(dir, "depth.bin").readBytes()
+        assertArrayEquals(
+            byteArrayOf(0xe8.toByte(), 3, 0, 0, 255.toByte(), 0, 0xe8.toByte(), 3, 0, 0),
+            binary,
+        )
+        val index = File(dir, "depth.csv").readLines()
+        assertEquals("0,110,50,49,0,RAW,2,1,2.0,2.0,1.0,0.5,0,4,2", index[1])
+        assertEquals("1,110,50,49,0,SMOOTHED,2,1,2.0,2.0,1.0,0.5,6,4,0", index[2])
+        val wifi = File(dir, "wifi.csv").readLines()
+        assertTrue(wifi[1].startsWith("0,120,1001,0,10,UNVERIFIED,-60,5180,"))
+        assertTrue(wifi[2].startsWith("1,140,1002,,,UNVERIFIED,"))
+        assertTrue(File(dir, "complete.json").readText().contains("\"depth_count\":2"))
+        assertTrue(File(dir, "complete.json").readText().contains("\"dropped_depth\":2"))
+        assertFalse(File(dir, "complete.tmp").exists())
+    }
+
+    @Test
+    fun matchesSharedPythonFixtureByteForByte() {
+        val dir = directory()
+        CaptureWriter.create(dir, info).use { writer ->
+            val pose =
+                writer.pose(CapturePose(110, 50, 0, CaptureTracking.TRACKING, transform, transform))
+            writer.wifi(CaptureWifi(120, 1001, pose, CaptureNetwork.UNVERIFIED, -60, 5180))
+            writer.depth(frame(pose))
+            writer.pose(CapturePose(130, 51, 0, CaptureTracking.PAUSED, null, null))
+            writer.finish(150, CaptureDrops(1, 0, 0))
+        }
+        val fixture =
+            listOf(File("../tools/fixtures/capture-v1"), File("tools/fixtures/capture-v1"))
+                .first(File::isDirectory)
+        for (name in
+            listOf(
+                "manifest.json",
+                "poses.csv",
+                "wifi.csv",
+                "depth.csv",
+                "depth.bin",
+                "complete.json",
+            )) {
+            assertArrayEquals(name, File(fixture, name).readBytes(), File(dir, name).readBytes())
+        }
+    }
+
+    @Test
+    fun closeWithoutFinishIsIncomplete() {
+        val dir = directory()
+        CaptureWriter.create(dir, info).use { writer ->
+            writer.pose(CapturePose(110, null, 0, CaptureTracking.PAUSED, null, null))
+        }
+        assertFalse(File(dir, "complete.json").exists())
+        assertEquals(2, File(dir, "poses.csv").readLines().size)
+        assertThrows(IllegalArgumentException::class.java) { CaptureWriter.create(dir, info) }
+    }
+
+    @Test
+    fun storageReservePreventsPartialRecordAndAllowsFinish() {
+        val dir = directory()
+        var available = 1000000L
+        CaptureWriter.create(dir, info, availableSpace = { available }).use { writer ->
+            val id = writer.pose(CapturePose(110, 50, 0, CaptureTracking.TRACKING, transform, null))
+            val large =
+                CaptureDepth(
+                    110,
+                    50,
+                    50,
+                    id,
+                    CaptureDepthKind.SMOOTHED,
+                    64,
+                    64,
+                    CaptureIntrinsics(1f, 1f, 0f, 0f),
+                    ByteArray(8192),
+                    null,
+                )
+            available = 1000
+            assertThrows(CaptureStorageFullException::class.java) { writer.depth(large) }
+            assertEquals(0L, File(dir, "depth.bin").length())
+            assertEquals(1, File(dir, "depth.csv").readLines().size)
+            writer.finish(120, CaptureDrops(0, 0, 1), CaptureEnd.STORAGE_FULL)
+        }
+        assertTrue(File(dir, "complete.json").readText().contains("STORAGE_FULL"))
+    }
+
+    @Test
+    fun rejectsBadAssociationsWithoutDamagingRecording() {
+        val dir = directory()
+        CaptureWriter.create(dir, info).use { writer ->
+            val old =
+                writer.pose(CapturePose(110, 50, 0, CaptureTracking.TRACKING, transform, null))
+            val paused = writer.pose(CapturePose(115, 51, 0, CaptureTracking.PAUSED, null, null))
+            val newer =
+                writer.pose(CapturePose(120, 52, 0, CaptureTracking.TRACKING, transform, null))
+            assertThrows(IllegalArgumentException::class.java) {
+                writer.wifi(CaptureWifi(130, 1001, paused, CaptureNetwork.UNVERIFIED))
+            }
+            assertThrows(IllegalArgumentException::class.java) {
+                writer.wifi(CaptureWifi(100, 1001, old, CaptureNetwork.UNVERIFIED))
+            }
+            assertThrows(IllegalArgumentException::class.java) { writer.depth(frame(newer)) }
+            writer.wifi(CaptureWifi(130, 1001, old, CaptureNetwork.UNVERIFIED))
+            writer.depth(frame(old))
+            writer.finish(140, CaptureDrops(0, 0, 0))
+        }
+        assertTrue(File(dir, "wifi.csv").readLines()[1].startsWith("0,130,1001,0,20,"))
+        assertEquals(2, File(dir, "depth.csv").readLines().size)
+    }
+
+    @Test
+    fun expiredPoseCanOnlyBeRecordedAsUnassociatedWifi() {
+        CaptureWriter.create(directory(), info).use { writer ->
+            val old =
+                writer.pose(CapturePose(110, 50, 0, CaptureTracking.TRACKING, transform, null))
+            repeat(RECENT_POSE_LINKS) {
+                writer.pose(CapturePose(120L + it, null, 0, CaptureTracking.PAUSED, null, null))
+            }
+            assertThrows(IllegalArgumentException::class.java) {
+                writer.wifi(CaptureWifi(10000, 1001, old, CaptureNetwork.UNVERIFIED))
+            }
+            writer.wifi(CaptureWifi(10000, 1001, network = CaptureNetwork.UNVERIFIED))
+            writer.finish(10001, CaptureDrops(0, 0, 0))
+        }
+        assertTrue(File(directory(), "wifi.csv").readLines()[1].startsWith("0,10000,1001,,,"))
+    }
+
+    @Test
+    fun rejectsInvalidInputAndFuturePose() {
+        CaptureWriter.create(directory(), info).use { writer ->
+            assertThrows(IllegalArgumentException::class.java) { writer.depth(frame(0)) }
+            assertThrows(IllegalArgumentException::class.java) {
+                writer.wifi(CaptureWifi(120, 1001, 0, CaptureNetwork.UNVERIFIED))
+            }
+            assertThrows(IllegalArgumentException::class.java) {
+                CaptureDepth(
+                    110,
+                    50,
+                    50,
+                    0,
+                    CaptureDepthKind.RAW,
+                    2,
+                    1,
+                    CaptureIntrinsics(1f, 1f, 0f, 0f),
+                    ByteArray(2),
+                    null,
+                )
+            }
+        }
+    }
+}
