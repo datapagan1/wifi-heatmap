@@ -431,7 +431,13 @@ fun Workspace(
                             floor.copy(
                                 surveys =
                                     floor.surveys.map {
-                                        if (it.id == s.id) it.copy(samples = it.samples - reading)
+                                        if (it.id == s.id)
+                                            it.copy(
+                                                samples = it.samples - reading,
+                                                // For older surveys, this is only implied by their
+                                                // readings.
+                                                hasUnverifiedReadings = it.networkNotVerified,
+                                            )
                                         else it
                                     }
                             )
