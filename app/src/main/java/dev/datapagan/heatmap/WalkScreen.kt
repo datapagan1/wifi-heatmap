@@ -290,7 +290,7 @@ fun WalkScreen(
                     if (landmarks == null)
                         Text(
                             if (ends.isNotEmpty())
-                                "${ends.size} open wall ends (rings). May be doorways."
+                                "Open wall ends (rings): ${ends.size}. May be doorways."
                             else "Live plane preview only. Check the saved wall estimates.",
                             style = MaterialTheme.typography.bodySmall,
                         )

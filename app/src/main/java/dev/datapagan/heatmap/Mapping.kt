@@ -77,7 +77,7 @@ private fun Wall.doorwayTo(next: Wall): Wall? {
 // Simulated wall ends are out by 3-9 cm and 1.5 degrees, and sparse scans by more. These limits
 // cover that, stay well under a doorway and leave angled walls alone.
 private const val SQUARE_RADIANS = .07f
-private const val JOIN_METERS = .25f
+internal const val JOIN_METERS = .25f
 private const val OPENING_JOIN_METERS = .1f // for an end that faces an opening
 
 private const val OPENING_METERS = .5f // a collinear wall this far ahead is across an opening

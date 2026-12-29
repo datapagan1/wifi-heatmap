@@ -32,7 +32,7 @@ class WalkGapsTest {
     fun tJunctionAndNearbyCornerCountAsConnected() {
         val middle = Pt(2f, .04f)
         val free = Pt(2f, 1f)
-        val nearlyB = Pt(4f, .06f)
+        val nearlyB = Pt(4f, .2f)
         val walls = listOf(Wall(a, b), Wall(middle, free), Wall(nearlyB, c))
         assertEquals(setOf(a, c, free), candidateWallEnds(walls).toSet())
     }
