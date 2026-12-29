@@ -19,7 +19,8 @@ class ImportDeviceTest {
     @Test
     fun pdfPageSelectionIsBoundedAndRejectsOutOfRange() {
         val file = File.createTempFile("pages", ".pdf", app.cacheDir)
-        PdfDocument().use { doc ->
+        val doc = PdfDocument()
+        try {
             val first = doc.startPage(PdfDocument.PageInfo.Builder(300, 100, 1).create())
             first.canvas.drawColor(Color.RED)
             doc.finishPage(first)
@@ -27,6 +28,8 @@ class ImportDeviceTest {
             second.canvas.drawColor(Color.BLUE)
             doc.finishPage(second)
             file.outputStream().use(doc::writeTo)
+        } finally {
+            doc.close()
         }
         fun page(number: Int) =
             loadPdf(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY), number)
