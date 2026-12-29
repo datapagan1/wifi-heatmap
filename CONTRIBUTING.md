@@ -33,6 +33,7 @@ ci/tool osv-scanner scan source -L app/build/security/runtime.cdx.json
 ```
 
 - **Visual changes** — Roborazzi compares eight API 35 images, including an OLED screen and a synthetic heatmap. Review diffs in the CI report. For an intentional change run `./gradlew testDebugUnitTest --tests '*VisualTest' -PrecordScreens=true`, inspect the PNGs in `app/src/test/screenshots` and commit the reviewed images. Rerun without the flag.
+- **Documentation pictures** — `DocsImagesTest` renders the images in `docs/images` from simulated data and is left out of normal runs. After a design change run `./gradlew testDebugUnitTest --tests '*DocsImagesTest' -PrecordScreens=true`, inspect them and commit.
 - **Static analysis** — The Detekt baseline records existing findings. Fix new findings and remove resolved entries. Run `ci/tool ktfmt --kotlinlang-style path/to/File.kt` to format a file.
 - **Dependencies** — Verify any new checksums against trusted publisher sources before committing them. Use `./gradlew --write-verification-metadata sha256 assembleDebug assembleDebugAndroidTest lintDebug createDebugUnitTestCoverageReport` and a separate `./gradlew --write-verification-metadata sha256 assembleRelease bundleRelease` to generate the proposed changes. Review the diff, then run both commands without the metadata flags. The CI tool downloads have separate pinned hashes in `ci/tool`.
 - **Permissions** — Check why a permission was added before changing `ci/permissions.txt`. The check reads the packaged APK, including permissions from dependencies.
