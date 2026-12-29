@@ -92,8 +92,8 @@ class Diagnostics(private val app: Application) {
 
     /**
      * Pings the target three times on `Dispatchers.IO` and returns the reading's sample with the
-     * result. Failures are reported in [Sample.pingOutcome], not thrown. The sample is unchanged if
-     * probing is off.
+     * result. A failed ping or a changed connection is reported in [Sample.pingOutcome].
+     * Cancellation is still thrown. The sample is unchanged if probing is off.
      */
     internal suspend fun ping(reading: WifiReading, prefs: Prefs): Sample =
         withContext(Dispatchers.IO) {

@@ -22,8 +22,8 @@ class Registration(val from: Pt, val to: Pt, val cosine: Float, val sine: Float)
          * Aligns two landmarks: [ar] and [plan] run from the first to the second landmark in each
          * frame.
          *
-         * @throws IllegalArgumentException if either distance is under 0.75 m or their ratio is
-         *   outside 0.75 to 1.25.
+         * @throws IllegalArgumentException if either distance is under 0.75 m, or the [ar] length
+         *   divided by the [plan] length is outside 0.75 to 1.25.
          */
         fun between(ar: Wall, plan: Wall): Registration {
             val a = ar.b - ar.a

@@ -135,9 +135,11 @@ enum class PingOutcome {
  * One reading at a position. A null value was not measured or was not available; zero is not used
  * for that. A sample has no ID of its own.
  *
- * @property p position in plan metres.
+ * @property p position in plan metres once stored. During a walk, a new reading first holds AR X/Z
+ *   metres, and `projectForWalk` converts it. Do not convert a stored sample again.
  * @property time capture time in Unix epoch milliseconds.
- * @property height metres above the detected floor.
+ * @property height metres above the detected floor once stored, or null if the floor is unknown.
+ *   Before `projectForWalk` it is the absolute AR Y.
  * @property rssi signal of the connected Wi-Fi in dBm.
  * @property frequency MHz. Missing or out of range means the band is unknown.
  * @property link link rate reported by the platform in Mbps, not application throughput.
@@ -417,8 +419,8 @@ class Field(layer: Layer, samples: List<Sample>, walls: List<Wall>, val radius: 
     private fun cell(p: Pt) = floor(p.x / radius).toInt() to floor(p.y / radius).toInt()
 
     /**
-     * Estimate at [p] in the unit of the layer, or null if no sample can contribute. Samples at [p]
-     * itself are averaged and override the rest.
+     * Estimate at [p] in the unit of the layer, or null if no sample can contribute. Samples within
+     * 0.1 mm of [p] are averaged and override the rest.
      */
     fun at(p: Pt): Float? {
         val (x, y) = cell(p)
