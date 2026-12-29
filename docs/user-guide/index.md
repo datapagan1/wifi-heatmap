@@ -18,8 +18,8 @@ Open **New survey**, enter a property and floor name, then choose a starting mod
 | [Draw](manual-and-import.md) | You want a simple floor plan or camera mapping is unavailable. |
 | [Import](manual-and-import.md) | You already have a PNG, JPEG or PDF plan to calibrate and trace. |
 
-Walk & Scan is selected by default only after support is confirmed. During the short compatibility check nothing is selected; you can choose immediately. Draw is the fallback if support cannot be confirmed. An explicit choice is never overridden by a late check. Compatibility checking may contact Google's ARCore service; manual modes do not require the separate AR runtime.
+Walk & Scan is selected by default only after support is confirmed. During the short compatibility check (up to three seconds) nothing is selected; you can choose immediately. Draw is the fallback if support cannot be confirmed. An explicit choice is never overridden by a late check. Compatibility checking may contact Google's ARCore service; manual modes do not require the separate AR runtime.
 
 One survey covers one known Wi-Fi network name (SSID). You may roam between access points with the same SSID. Connecting to a different known SSID requires a separate survey. Read [network and measurement limits](metrics.md) before comparing coverage.
 
-Use **Details** to start a new survey on the same saved floor plan; do not overwrite an existing survey to compare before/after changes. Open Layers to switch metrics, tap a measured dot to inspect it, and use Fit to recenter. Settings include units, appearance (including OLED Black), interpolation radius and probe options.
+Use **Details** to start a new survey on the same saved floor plan; do not overwrite an existing survey to compare before/after changes. Open Layers to switch metrics, tap a measured dot to inspect it, and pinch to zoom or use Fit to recenter. Settings include units, appearance (including OLED Black), interpolation radius and probe options.
