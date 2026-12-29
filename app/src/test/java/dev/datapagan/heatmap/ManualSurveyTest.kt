@@ -40,6 +40,7 @@ class ManualSurveyTest {
 
     private fun openManualAfterDeniedCamera() {
         val app = ui.activity.application
+        disableTestArCoreService(ui.activity.application)
         ui.onNodeWithText("New survey").performClick()
         ui.onNodeWithText("Walk & Scan").performScrollTo().performClick()
         ui.onNodeWithText("Continue").performScrollTo().performClick()

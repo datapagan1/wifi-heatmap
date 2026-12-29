@@ -53,6 +53,7 @@ class RecreateEditTest {
 
     private fun draw() {
         await("New survey")
+        disableTestArCoreService(ui.activity.application)
         press("New survey")
         press("Draw")
         press("Continue")
