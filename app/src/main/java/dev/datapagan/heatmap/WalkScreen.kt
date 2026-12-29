@@ -6,9 +6,6 @@ import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
@@ -321,17 +318,12 @@ fun WalkScreen(
                     TextButton({ leave() }, enabled = !saving) { Text("Manual") }
                     if (transform != null) {
                         if (walk.signalOverlay.renderAvailable)
-                            IconToggleButton(
-                                checked = showSignal,
-                                onCheckedChange = { showSignal = it },
-                            ) {
-                                Icon(
-                                    if (showSignal) Icons.Rounded.Visibility
-                                    else Icons.Rounded.VisibilityOff,
-                                    contentDescription =
-                                        if (showSignal) "Hide AR signal" else "Show AR signal",
-                                )
-                            }
+                            FilterChip(
+                                selected = showSignal,
+                                onClick = { showSignal = !showSignal },
+                                label = { Text(if (showSignal) "Dots on" else "Dots off") },
+                                enabled = !saving,
+                            )
                         FilledTonalButton(
                             {
                                 if (!paused) checkpoint(force = true)

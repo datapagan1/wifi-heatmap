@@ -14,7 +14,7 @@ Stand-alone Walk & Scan estimates wall lines in the AR frame and samples the con
 - If the connection changes to another known SSID, sampling pauses. Roaming between APs on the same SSID is supported, though AP identity may be unavailable.
 - Use Pause/Resume as needed. Check live status and reading count. To keep existing readings before switching to manual, finish the walk instead of discarding it.
 
-The optional [live AR signal view](../ar-overlay.md) overlays color-coded measured RSSI points at tracked positions while walking. Use the eye icon to toggle it. Dots are actual samples; hollow marks may be stale. This first overlay does not claim depth occlusion and it cannot show what a directional RF camera sees.
+The optional [live AR signal view](../ar-overlay.md) overlays color-coded measured RSSI points at tracked positions while walking. Use the Dots on/off chip to toggle it. Dots are actual samples; hollow marks may be stale. This first overlay does not claim depth occlusion and it cannot show what a directional RF camera sees.
 
 ## Finish, check, and correct
 
