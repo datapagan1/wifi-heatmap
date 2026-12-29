@@ -130,6 +130,7 @@ class Walk(private val activity: Activity, val notify: (Tracking) -> Unit) :
                 val ar = Session(activity)
                 session = ar
                 depth = ar.isDepthModeSupported(Config.DepthMode.AUTOMATIC)
+                knownDepthSupport = depth
                 ar.configure(
                     Config(ar).apply {
                         planeFindingMode = Config.PlaneFindingMode.HORIZONTAL_AND_VERTICAL
