@@ -2,6 +2,8 @@ package dev.datapagan.heatmap
 
 import java.util.UUID
 import kotlin.math.*
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -86,10 +88,13 @@ fun List<Wall>.insertDoor(p: Pt, width: Float = .9f): List<Wall> {
     return (this + Wall(a, a + u * width, door = true)).resolveOpenings()
 }
 
+// Timestamps equal to the clock at encoding time would otherwise be omitted and
+// replaced by the current time on the next load.
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class Sample(
     val p: Pt,
-    val time: Long = System.currentTimeMillis(),
+    @EncodeDefault val time: Long = System.currentTimeMillis(),
     val height: Float? = null,
     val rssi: Int? = null,
     val frequency: Int? = null,
@@ -108,10 +113,11 @@ data class Sample(
         get() = rssiUnchangedMs?.let { it >= RSSI_STALE_AFTER_MS } == true
 }
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class Survey(
     val id: String = UUID.randomUUID().toString(),
-    val started: Long = System.currentTimeMillis(),
+    @EncodeDefault val started: Long = System.currentTimeMillis(),
     val samples: List<Sample> = emptyList(),
     val geometry: Boolean = false,
 )

@@ -2,6 +2,8 @@ package dev.datapagan.heatmap
 
 import java.io.*
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -38,6 +40,15 @@ class SurveyTest {
     fun duplicatePositions() {
         val readings = data + Sample(a, rssi = -70)
         assertEquals(-55f, Field(Layer.Signal, readings, emptyList(), 3f).at(a)!!)
+    }
+
+    @Test
+    fun savedSurveyIncludesBothTimestamps() {
+        val fresh = Survey(samples = listOf(Sample(a)))
+        val saved = Json.parseToJsonElement(Json.encodeToString(fresh)).jsonObject
+        assertEquals(fresh.started.toString(), saved.getValue("started").toString())
+        val sample = saved.getValue("samples").jsonArray.single().jsonObject
+        assertEquals(fresh.samples.single().time.toString(), sample.getValue("time").toString())
     }
 
     @Test
