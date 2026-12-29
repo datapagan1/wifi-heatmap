@@ -52,6 +52,7 @@ ci/tool osv-scanner scan source -L app/build/security/runtime.cdx.json
 3. The owner tags the merged commit `vX.Y.Z`, matching `appVersion`.
 4. The [Release workflow](.github/workflows/release.yml) runs all checks, signs the APK and AAB and creates a draft GitHub release with checksums and generated notes. Without the setup below it stops after the unsigned artifacts.
 5. The owner reviews the draft and publishes it.
+6. After the first release, replace "No release is published yet" in the README and handbook, and add the version badge ([#50](https://github.com/datapagan1/wifi-heatmap/issues/50)).
 
 Owner setup:
 
