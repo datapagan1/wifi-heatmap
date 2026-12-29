@@ -24,6 +24,8 @@ import kotlinx.serialization.json.Json
 data class Part(val floorId: String, val position: Int, val payload: String)
 
 internal fun decodeFloor(parts: List<Part>): Floor {
+    // With a part missing, the rest can still parse as a different, valid floor.
+    require(parts.withIndex().all { (i, part) -> part.position == i })
     val floor = Json.decodeFromString<Floor>(parts.joinToString("") { it.payload })
     // Empty surveys would crash Home; a mismatched id could overwrite another record.
     require(floor.surveys.isNotEmpty() && floor.id == parts[0].floorId)

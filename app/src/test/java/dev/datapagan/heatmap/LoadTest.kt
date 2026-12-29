@@ -51,6 +51,8 @@ class LoadTest {
                     0,
                     Json.encodeToString(healthy.copy(id = "empty", surveys = emptyList())),
                 ),
+                // Parses, but its first part is missing.
+                Part("gap", 1, Json.encodeToString(healthy.copy(id = "gap"))),
                 Part("malformed", 0, "{"),
                 // Claims to be the healthy floor, so saving it would overwrite that record.
                 Part("mismatched", 0, Json.encodeToString(healthy)),
@@ -58,9 +60,9 @@ class LoadTest {
         withDb { it.put(bad + Part(healthy.id, 0, Json.encodeToString(healthy))) }
         val vm = Maps(app)
         show(vm)
-        await("Unreadable saved floors: 3. Their data is kept on this device.")
+        await("Unreadable saved floors: 4. Their data is kept on this device.")
         assertEquals(listOf(healthy), vm.floors.value)
-        assertEquals(3, vm.unreadable.value)
+        assertEquals(4, vm.unreadable.value)
 
         val edited = healthy.copy(name = "Edited")
         assertTrue(runBlocking { vm.saveWalk(edited) })
