@@ -42,19 +42,21 @@ ci/tool osv-scanner scan source -L app/build/security/runtime.cdx.json
 
 ## Releases
 
-Normal PR/main Android CI has a separate `release-build` job. Download the
-`release-rehearsal-unsigned` artifact (APK, AAB, SHA256SUMS) from the successful
-workflow run. It uses a fixed rehearsal version 0.1.0 (code 100), not the version
-of an authorized release. Both this job and the tagged workflow use
-`ci/release-build` to build release variants, run release lint, verify the APK's
-package/version, min/target SDK and merged permissions, and check archive integrity
-and all four native wall-fitter ABIs in the APK and AAB. Rehearsal artifacts are
-unsigned, not installable production packages, and never published. The script can
-be run locally with the Android toolchain: `ci/release-build 100 0.1.0`.
+`appVersion` in `gradle.properties` is the only version. Android's version code is derived from it as `major * 10000 + minor * 100 + patch`, so minor and patch stop at 99.
 
+1. Raise `appVersion` in a PR:
+   - patch: fixes
+   - minor: features
+   - major: a change that breaks saved data or backups
+2. Merge the PR.
+3. The owner tags the merged commit `vX.Y.Z`, matching `appVersion`.
+4. The [Release workflow](.github/workflows/release.yml) runs all checks, signs the APK and AAB and creates a draft GitHub release with checksums and generated notes. Without the setup below it stops after the unsigned artifacts.
+5. The owner reviews the draft and publishes it.
 
-A maintainer tags a reviewed commit on main with a version such as `v0.2.0`. Use increasing three-part versions with at most two digits for minor and patch. The Android version code is `major * 10000 + minor * 100 + patch`. The default workflow stops after validation and unsigned artifacts.
+Owner setup:
 
-1. Protect version tags and restrict the **release-signing** environment to approved tags and reviewers. Store `ANDROID_KEYSTORE_B64`, `KEY_ALIAS`, `STORE_PASSWORD` and `KEY_PASSWORD` as environment secrets. Use a dedicated upload key. Keep credentials out of Git and PRs.
-2. Set the repository variable `ENABLE_RELEASES=true` to enable signing and publishing to GitHub Releases. After approval, the workflow signs and verifies both artifacts, generates SHA-256 checksums and publishes them with generated release notes.
-3. For optional Play internal testing, first register the app in Play Console and configure a least-privilege service account. Protect the **play-internal** environment, add `PLAY_SERVICE_ACCOUNT_JSON` there and set `ENABLE_PLAY_INTERNAL=true`. Production promotion remains manual in Play Console.
+- Protect version tags and restrict the **release-signing** environment to approved tags and reviewers. Store `ANDROID_KEYSTORE_B64`, `KEY_ALIAS`, `STORE_PASSWORD` and `KEY_PASSWORD` as environment secrets. Use a dedicated upload key. Keep credentials out of Git and PRs.
+- Set the repository variable `ENABLE_RELEASES=true` to enable signing and draft releases.
+- For optional Play internal testing, first register the app in Play Console and configure a least-privilege service account. Protect the **play-internal** environment, add `PLAY_SERVICE_ACCOUNT_JSON` there and set `ENABLE_PLAY_INTERNAL=true`. The upload runs when the draft is created, before it is published. Production promotion remains manual in Play Console.
+
+PR and main CI rehearse the release build with `ci/release-build`, which also runs locally with the Android toolchain. It runs release lint and checks the APK's package, version, SDKs and permissions, archive integrity and all four native ABIs. Its `release-rehearsal-unsigned` artifact cannot be installed and is never published.

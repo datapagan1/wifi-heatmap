@@ -78,7 +78,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/android
       - name: Rehearse unsigned production APK and AAB
-        run: ci/release-build 100 0.1.0
+        run: ci/release-build
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-rehearsal-unsigned

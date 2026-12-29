@@ -5,6 +5,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalContext
 
 @Suppress("FunctionNaming")
 @Composable
@@ -34,4 +35,7 @@ internal fun SettingsPrivacy(p: Prefs, save: (Prefs) -> Unit, notices: () -> Uni
     Text("Camera mapping privacy", style = MaterialTheme.typography.titleMedium)
     ArPrivacyNotice()
     TextButton(notices) { Text("Open-source notices") }
+    val context = LocalContext.current
+    val app = context.packageManager.getPackageInfo(context.packageName, 0)
+    Text("Version ${app.versionName}", style = MaterialTheme.typography.bodySmall)
 }

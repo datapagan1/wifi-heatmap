@@ -10,6 +10,19 @@ plugins {
     alias(libs.plugins.dokka)
 }
 
+// The only version. Android's version code is derived from it.
+val appVersion = providers.gradleProperty("appVersion").get()
+val appVersionCode = run {
+    val parts = Regex("""(0|[1-9]\d{0,4})\.([1-9]?\d)\.([1-9]?\d)""").matchEntire(appVersion)
+    val (major, minor, patch) = requireNotNull(parts) {
+        "appVersion '$appVersion' must be major.minor.patch without leading zeros, " +
+            "minor and patch at most 99, major at most 99999"
+    }.destructured
+    val code = major.toInt() * 10000 + minor.toInt() * 100 + patch.toInt()
+    require(code > 1) { "appVersion '$appVersion' is too low: its version code must exceed 1" }
+    code
+}
+
 android {
     namespace = "dev.datapagan.heatmap"
     compileSdk = 37
@@ -20,13 +33,14 @@ android {
         minSdk = 29
         targetSdk = 37
         externalNativeBuild { ndkBuild { arguments += "APP_STL=c++_static" } }
-        versionCode = providers.gradleProperty("releaseCode").orNull?.toInt() ?: 1
-        versionName = providers.gradleProperty("releaseName").getOrElse("0.1")
+        versionCode = appVersionCode
+        versionName = appVersion
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     val supportedAbis = listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
     buildTypes {
         debug {
+            versionNameSuffix = "-debug"
             enableUnitTestCoverage = true
             val emulatorOnly = providers.gradleProperty("emulatorOnly").orNull == "true"
             ndk.abiFilters += if (emulatorOnly) listOf("x86_64") else supportedAbis
