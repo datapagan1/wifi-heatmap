@@ -86,6 +86,27 @@ private val keepDamagedFactory = SupportSQLiteOpenHelper.Factory {
         )
 }
 
+// Renames only, in the given order. If one fails, the files already moved go back.
+internal fun moveAside(files: List<File>, dir: File): Boolean {
+    if (!dir.mkdir()) return false
+    val moved = files.takeWhile { it.renameTo(File(dir, it.name)) }
+    val done = moved.size == files.size
+    if (!done) {
+        moved.forEach { File(dir, it.name).renameTo(it) }
+        dir.delete() // Only succeeds if empty.
+    }
+    return done
+}
+
+// The database goes last: SQLite discards side files that are left without it.
+private fun moveDatabaseAside(database: File) =
+    moveAside(
+        listOf("-wal", "-shm", "-journal", "")
+            .map { File(database.path + it) }
+            .filter { it.exists() },
+        File(database.parentFile, "damaged-${System.currentTimeMillis()}"),
+    )
+
 @Serializable
 data class Prefs(
     val theme: String = "System",
@@ -110,12 +131,14 @@ data class Prefs(
 private val Context.settings by preferencesDataStore("options")
 private val key = stringPreferencesKey("prefs")
 
+private fun openDb(app: Context) =
+    Room.databaseBuilder(app, MapsDb::class.java, "homes.db")
+        .openHelperFactory(keepDamagedFactory)
+        .build()
+
 @HiltViewModel
 class Maps @Inject constructor(val app: Application) : ViewModel() {
-    private val db =
-        Room.databaseBuilder(app, MapsDb::class.java, "homes.db")
-            .openHelperFactory(keepDamagedFactory)
-            .build()
+    private var db = openDb(app)
 
     private data class SaveRequest(
         val floor: Floor,
@@ -128,7 +151,8 @@ class Maps @Inject constructor(val app: Application) : ViewModel() {
     val error = MutableStateFlow<String?>(null)
     val unreadable = MutableStateFlow(0)
     val loadFailed = MutableStateFlow(false)
-    internal val retries = Channel<Unit>(Channel.CONFLATED)
+    // true: move the saved files aside first and start with an empty list.
+    internal val retries = Channel<Boolean>(Channel.CONFLATED)
     private val _writes = MutableStateFlow<Map<String, FloorWrite>>(emptyMap())
     internal val writes = _writes.asStateFlow()
     private val _walkSaving = MutableStateFlow(false)
@@ -158,8 +182,16 @@ class Maps @Inject constructor(val app: Application) : ViewModel() {
                     throw e
                 } catch (e: Exception) {
                     loadFailed.value = true
-                    retries.receive()
+                    val startFresh = retries.receive()
                     loadFailed.value = false
+                    if (startFresh) {
+                        // A closed Room instance cannot reopen, so rebuild even if the move fails.
+                        db.close()
+                        if (!moveDatabaseAside(app.getDatabasePath("homes.db")))
+                            error.value =
+                                "Could not start fresh. Check free storage, then try again."
+                        db = openDb(app)
+                    }
                 }
             }
             for (request in pending) {
