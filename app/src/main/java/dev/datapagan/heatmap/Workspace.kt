@@ -100,7 +100,7 @@ fun Workspace(
     val haptic = LocalHapticFeedback.current
     val undo = retain(f.id) { mutableStateListOf<List<Wall>>() }
     val redo = retain(f.id) { mutableStateListOf<List<Wall>>() }
-    val leftOpen = retain(f.id) { mutableStateListOf<Wall>() }
+    val leftOpen = retain(f.id) { mutableStateListOf<List<Wall>>() }
     val gaps =
         if (mode == "Edit") remember(f.walls) { wallGaps(f.walls) } - leftOpen.toSet()
         else emptyList()
@@ -352,9 +352,13 @@ fun Workspace(
                                 }
                                 gaps.firstOrNull()?.let { gap ->
                                     GapQuestion(
-                                        prefs.distance((gap.b - gap.a).length()),
+                                        gap.singleOrNull()?.let {
+                                            prefs.distance((it.b - it.a).length())
+                                        },
                                         gaps.size,
-                                        { door -> edit(f.walls + gap.copy(door = door)) },
+                                        { door ->
+                                            edit(f.walls + gap.map { it.copy(door = door) })
+                                        },
                                         { leftOpen.add(gap) },
                                     )
                                 }
@@ -423,7 +427,7 @@ fun Workspace(
                         markers && before == null,
                         layer,
                         reset,
-                        gap = gaps.firstOrNull(),
+                        gap = gaps.firstOrNull().orEmpty(),
                         comparison = before != null,
                         tap = { tap(it) },
                     )
@@ -575,16 +579,25 @@ fun Workspace(
 
 @Suppress("FunctionNaming") // Compose UI entry points use PascalCase.
 @Composable
-private fun GapQuestion(width: String, left: Int, add: (door: Boolean) -> Unit, leave: () -> Unit) {
-    Text("Gap $width wide. Is it a wall or an opening?")
+private fun GapQuestion(
+    width: String?,
+    left: Int,
+    add: (door: Boolean) -> Unit,
+    leave: () -> Unit,
+) {
+    // No width means a corner, which takes two walls and cannot be an opening.
+    Text(
+        if (width == null) "Corner missing here. Complete it with two walls?"
+        else "Gap $width wide. Is it a wall or an opening?"
+    )
     Text(
         if (left == 1) "1 gap left, dashed on the plan."
         else "$left gaps left. This one is dashed on the plan.",
         style = MaterialTheme.typography.bodySmall,
     )
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button({ add(false) }) { Text("Add wall") }
-        Button({ add(true) }) { Text("Add opening") }
+        Button({ add(false) }) { Text(if (width == null) "Add walls" else "Add wall") }
+        if (width != null) Button({ add(true) }) { Text("Add opening") }
         TextButton(leave) { Text("Leave gap") }
     }
 }
