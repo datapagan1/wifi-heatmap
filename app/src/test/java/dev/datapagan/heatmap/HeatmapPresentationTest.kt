@@ -1,0 +1,129 @@
+package dev.datapagan.heatmap
+
+import android.graphics.BitmapFactory
+import android.graphics.Color
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.unit.dp
+import java.io.ByteArrayOutputStream
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp-mdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class HeatmapPresentationTest {
+    @get:Rule val ui = createComposeRule()
+
+    private val floor = Floor("Fixture", "Grid", width = 4f, height = 2f)
+    private val allMetrics =
+        Sample(
+            Pt(.5f, .5f),
+            rssi = -65,
+            ping = 25f,
+            loss = 10f,
+            down = 60f,
+            up = 30f,
+        )
+    private val signalOnly = Sample(Pt(3.5f, 1.5f), rssi = -75)
+    private val survey = Survey(samples = listOf(allMetrics, signalOnly))
+
+    @Test
+    fun rasterAndPngUseLayerColorsAndLeaveUnsupportedAreasBlank() = runBlocking {
+        for (layer in Layer.entries) {
+            val expectedColor = Color.BLACK or layer.rgb(layer.read(allMetrics)!!)
+            val raster = heat(floor, survey, layer, .6f, 4)
+            assertEquals(expectedColor, raster.image.getPixel(0, 0))
+            assertEquals(Color.TRANSPARENT, raster.image.getPixel(3, 0))
+            if (layer != Layer.Signal) assertEquals(Color.TRANSPARENT, raster.image.getPixel(3, 1))
+
+            val out = ByteArrayOutputStream()
+            png(floor, survey, null, layer, .6f, 1f, out)
+            val bytes = out.toByteArray()
+            val image = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            assertEquals(Color.BLACK, image.getPixel(330, 430)) // measured marker
+            assertEquals(expectedColor, image.getPixel(350, 430))
+            assertEquals(Color.WHITE, image.getPixel(1830, 430)) // unsupported
+            if (layer != Layer.Signal) assertEquals(Color.WHITE, image.getPixel(1830, 930))
+            val legendRow = image.height - 105
+            assertEquals(Color.BLACK or layer.rgb(layer.poor), image.getPixel(310, legendRow))
+            assertEquals(Color.BLACK or layer.rgb(layer.good), image.getPixel(959, legendRow))
+            image.recycle()
+            raster.image.recycle()
+        }
+    }
+
+    @Test
+    fun appLegendUnitsAndMarkersFollowSelectedLayer() {
+        val selected = mutableStateOf(Layer.Signal)
+        val labels =
+            mapOf(
+                Layer.Signal to ("-90 dBm" to "-40 dBm"),
+                Layer.Ping to ("100 ms" to "0 ms"),
+                Layer.Loss to ("30 %" to "0 %"),
+                Layer.Download to ("0 Mbps" to "100 Mbps"),
+                Layer.Upload to ("0 Mbps" to "50 Mbps"),
+            )
+        ui.setContent {
+            HeatTheme(Prefs(theme = "Light", dynamic = false)) {
+                Column(Modifier.width(240.dp)) {
+                    PlanCanvas(
+                        Modifier.size(240.dp, 120.dp),
+                        floor,
+                        survey,
+                        null,
+                        null,
+                        1f,
+                        null,
+                        false,
+                        true,
+                        selected.value,
+                        0,
+                    ) {}
+                    Legend(selected.value)
+                }
+            }
+        }
+        for (layer in Layer.entries) {
+            ui.runOnIdle { selected.value = layer }
+            val (poor, good) = labels.getValue(layer)
+            ui.onNodeWithText(poor).assertIsDisplayed()
+            ui.onNodeWithText(good).assertIsDisplayed()
+            val bitmap =
+                ui.onNodeWithContentDescription("Floor plan", substring = true)
+                    .captureToImage()
+                    .asAndroidBitmap()
+            val k = .87f * min(bitmap.width / 4f, bitmap.height / 2f)
+            fun x(p: Pt) = (bitmap.width / 2f + (p.x - 2f) * k).roundToInt()
+            fun y(p: Pt) = (bitmap.height / 2f + (p.y - 1f) * k).roundToInt()
+            assertEquals(
+                Color.BLACK or layer.rgb(layer.read(allMetrics)!!),
+                bitmap.getPixel(x(allMetrics.p), y(allMetrics.p)),
+            )
+            val other = bitmap.getPixel(x(signalOnly.p), y(signalOnly.p))
+            if (layer == Layer.Signal) {
+                assertEquals(Color.BLACK or layer.rgb(signalOnly.rssi!!.toFloat()), other)
+            } else {
+                // With raster and grid disabled, the missing metric's location is the background.
+                assertEquals(bitmap.getPixel(x(signalOnly.p) - 10, y(signalOnly.p)), other)
+            }
+        }
+    }
+}
