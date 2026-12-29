@@ -55,6 +55,17 @@ jobs:
         with:
           name: device-apks
           path: app/build/outputs/apk
+      - name: Reclaim disk space for the system image on disposable runners
+        if: runner.environment == 'github-hosted'
+        run: |
+          # These workers only install APKs. The separate build job uses the NDK.
+          ndks=()
+          for dir in "$ANDROID_HOME"/ndk/*; do
+            if [[ -f "$dir/package.xml" ]]; then ndks+=("ndk;${dir##*/}"); fi
+          done
+          if (( ${#ndks[@]} )); then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --uninstall "${ndks[@]}"
+          fi
       - name: Test JNI and manual surveying without camera permission
         run: ci/check ci/emulator "${{ matrix.api }}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
