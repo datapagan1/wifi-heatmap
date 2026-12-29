@@ -9,6 +9,7 @@ private const val END_TOLERANCE_METRES = .1f
 private const val MAX_GAP_METRES = 4f
 private const val OFF_LINE_METRES = .15f // how far an end may lie beside a wall's straight line
 private const val PARALLEL_SINE = .2f
+private const val TOUCH_METRES = .001f
 
 private fun usable(walls: List<Wall>) =
     walls
@@ -56,16 +57,15 @@ private fun Wall.unit() = (b - a) * (1f / (b - a).length())
 
 private fun gapFrom(end: Pt, back: Pt, others: List<Wall>): Wall? {
     val u = Wall(back, end).unit()
-    // Each stop with its rank. An existing end beats a hit just short of it, so both ends close.
-    val ends =
-        others
-            .flatMap { listOf(it.a, it.b) }
-            .filter { u.dot(it - end) > 0 && abs(u.cross(it - end)) <= OFF_LINE_METRES }
-            .map { it to u.dot(it - end) - OFF_LINE_METRES }
-    val hits = others.mapNotNull { wall -> wall.hit(end, u)?.let { end + u * it to it } }
-    return (ends + hits)
-        .minByOrNull { it.second }
-        ?.let { Wall(end, it.first, estimated = true) }
+    // Each wall stops the line at its own end if that lies on it, or else where they cross.
+    return others
+        .mapNotNull { wall ->
+            listOf(wall.a, wall.b)
+                .filter { u.dot(it - end) > 0 && abs(u.cross(it - end)) <= OFF_LINE_METRES }
+                .minByOrNull { u.dot(it - end) } ?: wall.hit(end, u)?.let { end + u * it }
+        }
+        .minByOrNull { u.dot(it - end) }
+        ?.let { Wall(end, it, estimated = true) }
         ?.takeIf {
             (it.b - it.a).length() in END_TOLERANCE_METRES..MAX_GAP_METRES && it.isClearOf(others)
         }
@@ -83,14 +83,14 @@ private fun Wall.hit(p: Pt, u: Pt): Float? {
 
 // Neither crosses a wall or door nor runs along one.
 private fun Wall.isClearOf(others: List<Wall>): Boolean {
-    // Touching a wall at either end of the gap is not crossing it.
-    val inset = unit() * END_TOLERANCE_METRES
+    // The gap may touch a wall at its far end, give or take rounding.
+    val stop = b - unit() * TOUCH_METRES
     val middle = (a + b) * (1f / 2)
     return others.none {
         val beside =
             abs(unit().cross(it.unit())) < PARALLEL_SINE &&
                 (middle - it.a).dot(middle - it.b) < 0 &&
                 it.distance(middle) <= OFF_LINE_METRES
-        beside || it.copy(door = false).blocks(a + inset, b - inset)
+        beside || it.copy(door = false).blocks(a, stop)
     }
 }

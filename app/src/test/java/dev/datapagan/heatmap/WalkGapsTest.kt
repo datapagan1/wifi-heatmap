@@ -142,4 +142,26 @@ class WalkGapsTest {
             assertCloses(walls)
         }
     }
+
+    @Test
+    fun wallsCrossingNearEitherEndStopTheGap() {
+        val sides = scanned(Wall(Pt(-1f, 0f), Pt(0f, 0f)), Wall(Pt(.9f, 0f), Pt(2f, 0f)))
+        for (x in listOf(.83f, .12f, .895f, .5f)) {
+            val across = Wall(Pt(x, -1f), Pt(x, 1f))
+            val plans = listOf(sides + across, sides + across.copy(door = true))
+            for (walls in plans + plans.map { it.reversed() }) assertStopsAt(
+                across,
+                wallGaps(walls),
+            )
+        }
+    }
+
+    // Every gap ends on the crossing wall, not beyond it.
+    private fun assertStopsAt(across: Wall, gaps: List<Wall>) {
+        assertEquals(false, gaps.isEmpty())
+        for (gap in gaps) {
+            assertEquals(0f, across.distance(gap.b), 1e-4f)
+            assertEquals(false, across.blocks(gap.a, gap.a + (gap.b - gap.a) * .99f))
+        }
+    }
 }
