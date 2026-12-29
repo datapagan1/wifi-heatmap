@@ -1,6 +1,6 @@
 # Experimental multimodal capture format v1
 
-This is the recording foundation for [#151](https://github.com/datapagan1/wifi-heatmap/issues/151), not a live capture UI or physical-device validation. A normal survey still stores its existing readings and bounded derived geometry. A capture run is a separate, local acquisition dataset: Wi-Fi observations, recorded depth frames from which point clouds can be reconstructed, and observed localization poses. This first version implements Wi-Fi, depth and poses only; the manifest is extensible for additional separately defined streams. No upload or background collection. An exported recording contains sensitive geometry, times and device metadata and is **not encrypted** by this format.
+This is the recording foundation for [#151](https://github.com/datapagan1/wifi-heatmap/issues/151), not a live capture UI or physical-device validation. A normal survey still stores its existing readings and bounded derived geometry. A capture run is a separate, local acquisition dataset: Wi-Fi observations, recorded depth frames from which point clouds can be reconstructed, and observed localization poses. This version implements Wi-Fi, depth, poses, connected/scan metadata, motion, tracking, light and camera calibration. The manifest is extensible for separately defined video and geometry streams. No upload or background collection. An exported recording contains sensitive geometry, times, device metadata and potentially SSIDs/BSSIDs and is **not encrypted** by this format.
 
 ## Run layout
 
@@ -46,6 +46,22 @@ z_camera = -z
 ```
 
 Apply the camera pose to obtain the observed world frame, or additionally inverse anchor pose for valid anchor-relative coordinates. Do not combine world frames across anchor drift or relocalization; metadata/segments and physical validation are essential. Existing survey PLY is a separate fused/downsampled product, not this source stream. See [ARCore Raw Depth guidance](https://developers.google.com/ar/develop/java/depth/raw-depth) and [Pose](https://developers.google.com/ar/reference/java/com/google/ar/core/Pose).
+
+## Additional local capture streams
+
+Every following source has its own manifest status, and a UTF-8 `.jsonl` file named by that source. Each line is a compact independent JSON object, LF-terminated, with contiguous per-source `id` and `elapsed_ns`. JSON escaping preserves arbitrary names, including commas and newlines; null is unavailable, not zero. Headerless empty files are intentional. The final marker contains `aux_counts` and `aux_drops` by source; incomplete recordings report recovered counts only. There is no total capture cap; a 16 KiB bound on these fixed small metadata observations protects parsing, not image/point-cloud payloads.
+
+| Source | Native observations |
+| --- | --- |
+| `accelerometer`, `gyroscope`, `magnetometer` | `sensor_ns` (native elapsed-time nanoseconds), three `values` in Android device axes, respectively m/s², rad/s and µT, nullable Android `accuracy`. |
+| `barometer` | Same timestamp and accuracy, one pressure value in hPa. |
+| `connected_identity` | `ssid`, `bssid`, `frequency_mhz`, `rssi_dbm` as observed; unavailable/redacted values are null, never placeholders treated as verified identity. |
+| `wifi_scan` | `batch_id` identifies one delivered result set, `observed_us` is Android ScanResult time in microseconds since boot; SSID/BSSID, frequency, RSSI and capabilities. An empty result has null observed timestamp and null AP fields. One row per delivered AP, no network identity inference. |
+| `tracking` | Native `frame_ns`, `segment`, tracking state and nullable failure reason. Independent of recorded poses. |
+| `light` | Frame timestamp/segment, `valid`, nullable pixel intensity and four-channel color correction if available. Invalid estimates contain no fabricated values. |
+| `camera_intrinsics` | Frame timestamp/segment, image dimensions and `fx,fy,cx,cy` for the CPU camera image, in its native pixel coordinates. Distinct from depth image intrinsics and future video track. |
+
+Native sensor/scan/frame time is kept alongside acquisition/delivery elapsed time; do not silently assume time synchronization. Android may throttle scans or redact identifiers; the live feed must preserve actual availability and mark permission denial, drops and empty results. These sources belong only to deliberate foreground capture, all supported sources default on with independent switches. No changes to ordinary surveys, no background capture or upload. Host summary prints counts/status only, never raw IDs, locations or readings.
 
 ## Storage and interruption
 

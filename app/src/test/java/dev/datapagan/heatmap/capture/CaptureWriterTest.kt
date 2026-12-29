@@ -1,6 +1,9 @@
 package dev.datapagan.heatmap.capture
 
 import java.io.File
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -82,6 +85,10 @@ class CaptureWriterTest {
             writer.wifi(CaptureWifi(120, 1001, pose, CaptureNetwork.UNVERIFIED, -60, 5180))
             writer.depth(frame(pose))
             writer.pose(CapturePose(130, 51, 0, CaptureTracking.PAUSED, null, null))
+            writer.auxiliary(
+                CaptureMotion(CaptureStream.ACCELEROMETER, 140, 135, listOf(1f, 2f, 3f), 3)
+            )
+            writer.auxiliary(CaptureScan(140, 1, 120, "fixture, \"α\nβ\"", null, 5180, -63, null))
             writer.finish(150, CaptureDrops(1, 0, 0))
         }
         val fixture =
@@ -95,7 +102,7 @@ class CaptureWriterTest {
                 "depth.csv",
                 "depth.bin",
                 "complete.json",
-            )) {
+            ) + AUXILIARY_STREAMS.map { it.wire + ".jsonl" }) {
             assertArrayEquals(name, File(fixture, name).readBytes(), File(dir, name).readBytes())
         }
     }
@@ -188,7 +195,7 @@ class CaptureWriterTest {
                     CaptureStream.POSES -> CaptureStreamState.DISABLED
                     CaptureStream.WIFI -> CaptureStreamState.PERMISSION_DENIED
                     CaptureStream.SMOOTHED_DEPTH -> CaptureStreamState.UNAVAILABLE
-                    CaptureStream.RAW_DEPTH -> CaptureStreamState.ENABLED
+                    else -> CaptureStreamState.ENABLED
                 }
             }
         CaptureWriter.create(directory(), info.copy(streams = states)).use { writer ->
@@ -206,6 +213,65 @@ class CaptureWriterTest {
         }
         assertTrue(File(directory(), "depth.csv").readLines()[1].startsWith("0,110,50,49,,0,RAW,"))
         assertTrue(File(directory(), "manifest.json").readText().contains("\"poses\":\"DISABLED\""))
+    }
+
+    @Test
+    fun auxiliaryObservationsKeepNativeTimesAndEscapedText() {
+        val states =
+            CaptureStream.entries.associateWith {
+                if (it == CaptureStream.GYROSCOPE) CaptureStreamState.DISABLED
+                else CaptureStreamState.ENABLED
+            }
+        val text = "synthetic, \"line\nnext\" 日本語"
+        CaptureWriter.create(directory(), info.copy(streams = states)).use { writer ->
+            assertThrows(IllegalArgumentException::class.java) {
+                writer.auxiliary(
+                    CaptureMotion(CaptureStream.GYROSCOPE, 110, 108, listOf(1f, 2f, 3f), 3)
+                )
+            }
+            assertEquals(
+                0L,
+                writer.auxiliary(
+                    CaptureMotion(CaptureStream.ACCELEROMETER, 110, 105, listOf(1f, 2f, 3f), 3)
+                ),
+            )
+            assertEquals(
+                0L,
+                writer.auxiliary(CaptureScan(120, 1, 100, text, null, 5180, -63, null)),
+            )
+            assertEquals(
+                1L,
+                writer.auxiliary(CaptureScan(130, 2, null, null, null, null, null, null)),
+            )
+            writer.auxiliary(CaptureConnectedIdentity(130, text, null, 5180, -60))
+            writer.auxiliary(
+                CaptureTrackingEvent(140, 50, 0, CaptureTracking.PAUSED, "INSUFFICIENT_LIGHT")
+            )
+            writer.auxiliary(CaptureLight(140, 50, 0, false, null, null))
+            writer.auxiliary(
+                CaptureCameraIntrinsics(140, 50, 0, 640, 480, CaptureIntrinsics(1f, 1f, 0f, 0f))
+            )
+            writer.finish(
+                150,
+                CaptureDrops(0, 0, 0, auxiliary = mapOf(CaptureStream.WIFI_SCAN to 2L)),
+            )
+        }
+        val rows = File(directory(), "wifi_scan.jsonl").readLines()
+        assertEquals(2, rows.size)
+        val decoded = Json.parseToJsonElement(rows[0]).jsonObject
+        assertEquals(text, decoded.getValue("ssid").jsonPrimitive.content)
+        assertEquals("100", decoded.getValue("observed_us").jsonPrimitive.content)
+        assertEquals(0L, File(directory(), "gyroscope.jsonl").length())
+        val marker =
+            Json.parseToJsonElement(File(directory(), "complete.json").readText()).jsonObject
+        assertEquals(
+            "2",
+            marker.getValue("aux_counts").jsonObject.getValue("wifi_scan").jsonPrimitive.content,
+        )
+        assertEquals(
+            "2",
+            marker.getValue("aux_drops").jsonObject.getValue("wifi_scan").jsonPrimitive.content,
+        )
     }
 
     @Test
