@@ -43,6 +43,59 @@ class MainActivity : ComponentActivity() {
             HeatTheme(prefs) { App(vm, prefs) }
         }
     }
+
+    internal companion object {
+        val dark =
+            darkColorScheme(
+                primary = Color(0xff83e7ca),
+                onPrimary = Color(0xff00382c),
+                primaryContainer = Color(0xff124c40),
+                onPrimaryContainer = Color(0xffaff7dc),
+                secondary = Color(0xffb1ccc0),
+                onSecondary = Color(0xff1d352c),
+                secondaryContainer = Color(0xff334b42),
+                onSecondaryContainer = Color(0xffcde8dc),
+                tertiary = Color(0xffa7cce0),
+                onTertiary = Color(0xff0b3445),
+                surface = Color(0xff0f1514),
+                onSurface = Color(0xffdee4e0),
+                onSurfaceVariant = Color(0xffbec9c3),
+                surfaceContainerLow = Color(0xff171d1b),
+                surfaceContainer = Color(0xff1a2220),
+                surfaceContainerHigh = Color(0xff252c2a),
+                surfaceContainerHighest = Color(0xff303735),
+                outline = Color(0xff89938e),
+                outlineVariant = Color(0xff3f4945),
+                inverseSurface = Color(0xffdee4e0),
+                inverseOnSurface = Color(0xff2c322f),
+                inversePrimary = Color(0xff006b56),
+            )
+        val light =
+            lightColorScheme(
+                primary = Color(0xff006b56),
+                onPrimary = Color.White,
+                primaryContainer = Color(0xffacf4dc),
+                onPrimaryContainer = Color(0xff00382c),
+                secondary = Color(0xff4b635a),
+                onSecondary = Color.White,
+                secondaryContainer = Color(0xffcde8dc),
+                onSecondaryContainer = Color(0xff082018),
+                tertiary = Color(0xff3f6374),
+                onTertiary = Color.White,
+                surface = Color(0xfff6faf6),
+                onSurface = Color(0xff171d1b),
+                onSurfaceVariant = Color(0xff3f4945),
+                surfaceContainerLow = Color(0xffeff5f1),
+                surfaceContainer = Color(0xffe6eee9),
+                surfaceContainerHigh = Color(0xffe0e9e4),
+                surfaceContainerHighest = Color(0xffdae3de),
+                outline = Color(0xff6f7975),
+                outlineVariant = Color(0xffbec9c3),
+                inverseSurface = Color(0xff2c322f),
+                inverseOnSurface = Color(0xffecf2ee),
+                inversePrimary = Color(0xff83e7ca),
+            )
+    }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -56,24 +109,8 @@ fun HeatTheme(p: Prefs, content: @Composable () -> Unit) {
         when {
             p.dynamic && Build.VERSION.SDK_INT >= 31 ->
                 if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-            dark ->
-                darkColorScheme(
-                    primary = Color(0xff83e7ca),
-                    onPrimary = Color(0xff00382c),
-                    primaryContainer = Color(0xff124c40),
-                    onPrimaryContainer = Color(0xffaff7dc),
-                    surface = Color(0xff0f1514),
-                    surfaceContainer = Color(0xff1a2220),
-                )
-            else ->
-                lightColorScheme(
-                    primary = Color(0xff006b56),
-                    onPrimary = Color.White,
-                    primaryContainer = Color(0xffacf4dc),
-                    onPrimaryContainer = Color(0xff00382c),
-                    surface = Color(0xfff6faf6),
-                    surfaceContainer = Color(0xffe6eee9),
-                )
+            dark -> MainActivity.dark
+            else -> MainActivity.light
         }
     val scheme =
         if (oled)
@@ -81,7 +118,7 @@ fun HeatTheme(p: Prefs, content: @Composable () -> Unit) {
                 surface = Color.Black,
                 background = Color.Black,
                 surfaceContainerLowest = Color.Black,
-                surfaceContainerLow = Color(0xff090909),
+                surfaceContainerLow = Color.Black,
                 surfaceContainer = Color(0xff111111),
                 surfaceContainerHigh = Color(0xff191919),
                 surfaceContainerHighest = Color(0xff222222),

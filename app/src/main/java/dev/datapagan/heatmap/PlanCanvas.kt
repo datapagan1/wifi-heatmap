@@ -22,6 +22,12 @@ import kotlin.math.*
 
 private const val MAX_DOOR_METERS = 1.2f // a wider opening has no door to swing
 
+// Imported plans are assumed light in every theme.
+private val PLAN_INK = Color(0xff162534)
+private const val PLAN_ACCENT = 0xff00503f
+// At least 3:1 on the light, dark and black canvases and on a white plan.
+private const val ESTIMATED_INK = 0xffc25700
+
 @Composable
 fun PlanCanvas(
     modifier: Modifier,
@@ -47,8 +53,8 @@ fun PlanCanvas(
     var showCursor by remember(reset, s.id, mid, comparison) { mutableStateOf(false) }
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
     val currentTap by rememberUpdatedState(tap)
-    val color = MaterialTheme.colorScheme.onSurface
-    val accent = MaterialTheme.colorScheme.primary
+    val color = if (bitmap != null) PLAN_INK else MaterialTheme.colorScheme.onSurface
+    val accent = if (bitmap != null) Color(PLAN_ACCENT) else MaterialTheme.colorScheme.primary
     val margin = with(LocalDensity.current) { 24.dp.toPx() }
     val readings =
         remember(s, layer, comparison) {
@@ -207,22 +213,26 @@ fun PlanCanvas(
                 Size(f.width * k, f.height * k),
                 style = Stroke(1.dp.toPx()),
             )
+        // Dots, unlike the dashes of a gap question, so an estimate does not rely on colour.
+        val dots = PathEffect.dashPathEffect(floatArrayOf(1f, 6.dp.toPx()))
         f.walls.forEach { wall ->
             val a = screen(wall.a)
             val b = screen(wall.b)
-            val ink = if (bitmap != null) Color(0xff162534) else color
             if (wall.door) {
                 val d = b - a
                 if ((wall.b - wall.a).length() <= MAX_DOOR_METERS)
                     drawLine(accent, a, a + Offset(-d.y, d.x), 2.dp.toPx())
-                drawLine(accent.copy(.55f), a, b, 1.dp.toPx())
+                drawLine(accent, a, b, 1.dp.toPx())
             } else {
+                // The thin line keeps an estimate visible over any heatmap colour.
+                if (wall.estimated) drawLine(color, a, b, 1.dp.toPx())
                 drawLine(
-                    if (wall.estimated) Color(0xffe18935) else ink,
+                    if (wall.estimated) Color(ESTIMATED_INK) else color,
                     a,
                     b,
                     3.dp.toPx(),
                     StrokeCap.Round,
+                    pathEffect = dots.takeIf { wall.estimated },
                 )
             }
         }
@@ -237,6 +247,8 @@ fun PlanCanvas(
         if (markers)
             s.samples.forEach { r ->
                 val v = layer.read(r) ?: return@forEach
+                // Dark outside white, so one of the two shows against any background.
+                drawCircle(PLAN_INK, 6.dp.toPx(), screen(r.p))
                 drawCircle(Color.White, 5.dp.toPx(), screen(r.p))
                 drawCircle(Color(0xff000000.toInt() or layer.rgb(v)), 3.5.dp.toPx(), screen(r.p))
             }
@@ -259,7 +271,7 @@ fun Legend(layer: Layer, samples: List<Sample>) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("${layer.poor.toInt()} ${layer.unit}", style = MaterialTheme.typography.labelMedium)
+        LegendEnd(layer.poorWord, "${layer.poor.toInt()} ${layer.unit}", Alignment.Start)
         Canvas(Modifier.weight(1f).height(10.dp)) {
             drawRoundRect(
                 Brush.horizontalGradient(
@@ -273,9 +285,18 @@ fun Legend(layer: Layer, samples: List<Sample>) {
                 cornerRadius = CornerRadius(30f),
             )
         }
-        Text("${layer.good.toInt()} ${layer.unit}", style = MaterialTheme.typography.labelMedium)
+        LegendEnd(layer.goodWord, "${layer.good.toInt()} ${layer.unit}", Alignment.End)
     }
     bandLabel(layer, samples)?.let { Text(it, style = MaterialTheme.typography.labelMedium) }
+}
+
+@Suppress("FunctionNaming")
+@Composable
+private fun LegendEnd(word: String, value: String, align: Alignment.Horizontal) {
+    Column(horizontalAlignment = align) {
+        Text(word, style = MaterialTheme.typography.labelMedium)
+        Text(value, style = MaterialTheme.typography.labelMedium)
+    }
 }
 
 // Surveys are named by position, as in Details.

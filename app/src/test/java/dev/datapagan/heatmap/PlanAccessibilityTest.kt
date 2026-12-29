@@ -48,11 +48,13 @@ class PlanAccessibilityTest {
 
     private fun cursorIs(description: String) = canvas.assert(hasStateDescription(description))
 
-    private fun blackPixels(): Int {
+    // The ring is black outside white. White also shows on the OLED Black canvas, a theme that
+    // another test can leave behind.
+    private fun whitePixels(): Int {
         val bitmap = canvas.captureToImage().asAndroidBitmap()
         val pixels = IntArray(bitmap.width * bitmap.height)
         bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-        return pixels.count { it == Color.BLACK }
+        return pixels.count { it == Color.WHITE }
     }
 
     @Test
@@ -70,13 +72,13 @@ class PlanAccessibilityTest {
         ui.onNodeWithText("Details").performScrollTo().performClick()
         ui.onNodeWithText("#1").performScrollTo().performClick()
         cursorIs("Cursor at 6.00 meters, 4.50 meters. No Signal reading at this point.")
-        val hidden = blackPixels()
+        val hidden = whitePixels()
         move("Next reading")
         cursorIs("Cursor at 2.00 meters, 1.00 meters. Signal -70.0 dBm.")
-        val visible = blackPixels()
-        assertTrue("The contrasting ring should be visible", visible > hidden)
+        val visible = whitePixels()
+        assertTrue("The ring should be visible", visible > hidden)
         canvas.performTouchInput { click(center) }
-        assertTrue("Touch must clear the ring on the new survey", blackPixels() < visible)
+        assertTrue("Touch must clear the ring on the new survey", whitePixels() < visible)
     }
 
     @Test

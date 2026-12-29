@@ -185,12 +185,19 @@ private const val PART_CHARS = 120_000
 internal fun Floor.parts() =
     Json.encodeToString(this).chunked(PART_CHARS).mapIndexed { i, text -> Part(id, i, text) }
 
-enum class Layer(val title: String, val unit: String, val poor: Float, val good: Float) {
-    Signal("Signal", "dBm", -90f, -40f),
-    Ping("Ping", "ms", 100f, 0f),
-    Loss("Loss", "%", 30f, 0f),
-    Download("Download", "Mbps", 0f, 100f),
-    Upload("Upload", "Mbps", 0f, 50f);
+enum class Layer(
+    val title: String,
+    val unit: String,
+    val poor: Float,
+    val good: Float,
+    val poorWord: String,
+    val goodWord: String,
+) {
+    Signal("Signal", "dBm", -90f, -40f, "Weak", "Strong"),
+    Ping("Ping", "ms", 100f, 0f, "Poor", "Good"),
+    Loss("Loss", "%", 30f, 0f, "Poor", "Good"),
+    Download("Download", "Mbps", 0f, 100f, "Slow", "Fast"),
+    Upload("Upload", "Mbps", 0f, 50f, "Slow", "Fast");
 
     fun read(s: Sample): Float? =
         when (this) {
