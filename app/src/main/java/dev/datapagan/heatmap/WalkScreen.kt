@@ -37,6 +37,7 @@ fun WalkScreen(
     var saving by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
     var first by remember { mutableStateOf<Pt?>(null) }
+    var alignmentFrame by remember { mutableStateOf<Long?>(null) }
     var transform by remember {
         mutableStateOf(if (landmarks == null) Registration.identity else null)
     }
@@ -61,7 +62,7 @@ fun WalkScreen(
         val due =
             force || lastCheckpoint == 0L || now - lastCheckpoint >= WALK_CHECKPOINT_INTERVAL_MS
         if (!saving && alignment != null && due) {
-            val latest = state.takeIf { it.position != null } ?: lastGood
+            val latest = state.takeIf { it.freshPosition(now) != null } ?: lastGood
             val survey =
                 base.copy(
                     samples = samples.projectForWalk(alignment, latest.floor),
@@ -84,6 +85,10 @@ fun WalkScreen(
                     checkpoint(force = true)
                     active = false
                     walk.stop()
+                    if (transform == null) {
+                        first = null
+                        alignmentFrame = null
+                    }
                     state = Tracking("Paused")
                 }
                 else -> Unit
@@ -96,7 +101,12 @@ fun WalkScreen(
         }
     }
     LaunchedEffect(state, ready) {
-        val at = state.position ?: return@LaunchedEffect
+        val at = state.freshPosition(SystemClock.elapsedRealtime())
+        if (transform == null) {
+            if (at == null || !state.continuesAlignment(alignmentFrame)) first = null
+            alignmentFrame = state.observedAtMs?.takeIf { at != null }
+        }
+        if (at == null) return@LaunchedEffect
         if (ready) {
             lastGood = state
             if (path.isEmpty() || (at.p - path.last()).length() > .15f) path.add(at.p)
@@ -105,7 +115,7 @@ fun WalkScreen(
     LaunchedEffect(ready) {
         if (!ready) return@LaunchedEffect
         while (isActive) {
-            val at = state.position
+            val at = state.freshPosition(SystemClock.elapsedRealtime())
             if (at != null) {
                 try {
                     val reading = diag.read(at.p, at.z, true)
@@ -128,7 +138,7 @@ fun WalkScreen(
                 } catch (_: Exception) {
                     signal = "Wi-Fi unavailable"
                 }
-            }
+            } else signal = "Sampling paused · waiting for tracking"
             delay(1000)
         }
     }
@@ -213,9 +223,17 @@ fun WalkScreen(
                         "Stand at landmark ${if (first==null) "A" else "B"} and hold your phone steady."
                     )
                     Button(
-                        enabled = state.position != null,
+                        enabled = state.freshPosition(SystemClock.elapsedRealtime()) != null,
                         onClick = {
-                            val p = state.position?.p ?: return@Button
+                            val p = state.freshPosition(SystemClock.elapsedRealtime())?.p
+                            if (p == null) {
+                                first = null
+                                message(
+                                    "Tracking paused. Reacquire tracking and mark landmark A again."
+                                )
+                                return@Button
+                            }
+                            if (!state.continuesAlignment(alignmentFrame)) first = null
                             if (first == null) first = p
                             else {
                                 runCatching { Registration.between(Wall(first!!, p), landmarks!!) }
