@@ -48,6 +48,8 @@ android {
         release { ndk.abiFilters += supportedAbis }
     }
     buildFeatures { compose = true }
+    // ci/rehearse builds the instrumentation APK for the release variant.
+    testBuildType = providers.gradleProperty("testBuildType").getOrElse("debug")
     sourceSets.getByName("main").assets.srcDir(rootProject.file("compliance"))
     testOptions { unitTests.isIncludeAndroidResources = true }
     compileOptions {

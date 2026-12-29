@@ -61,3 +61,5 @@ Owner setup:
 - For optional Play internal testing, first register the app in Play Console and configure a least-privilege service account. Protect the **play-internal** environment, add `PLAY_SERVICE_ACCOUNT_JSON` there and set `ENABLE_PLAY_INTERNAL=true`. The upload runs when the draft is created, before it is published. Production promotion remains manual in Play Console.
 
 PR and main CI rehearse the release build with `ci/release-build`, which also runs locally with the Android toolchain. It runs release lint and checks the APK's package, version, SDKs and permissions, archive integrity and all four native ABIs. Its `release-rehearsal-unsigned` artifact cannot be installed and is never published.
+
+`ci/rehearse` then signs it with `ci/sign` and a key made and deleted in the job. The device workflow also installs a signed release build on API 29 and 37.0, saves a floor, checks that another key is refused and updates to a higher version with the floor intact. Both sides of that update are the same code, the key is not the release key and only emulators are used; there is no older release to update from yet.

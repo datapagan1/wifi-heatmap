@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# Signs ./unsigned from ci/release-build with a throwaway key, using the release's ci/sign.
+# `ci/rehearse update` also writes the APKs that ci/emulator installs over each other to rehearsal/.
+# Nothing here is a release: the keys are deleted when the script ends.
+set -euo pipefail
+umask 077
+repo=$PWD
+if env -u ANDROID_KEYSTORE_B64 -u STORE_PASSWORD -u KEY_ALIAS -u KEY_PASSWORD ci/sign; then
+    echo "ci/sign must fail without credentials"
+    exit 1
+fi
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+# Shared by both keys. A PKCS12 key has the password of its store.
+STORE_PASSWORD=$(openssl rand -hex 32)
+export STORE_PASSWORD
+
+new_key() {
+    keytool -genkeypair -keystore "$work/$1.p12" -alias rehearsal -keyalg RSA -keysize 4096 \
+        -validity 2 -dname 'CN=NOT A RELEASE' -storepass:env STORE_PASSWORD
+}
+# sign KEY NAME UNSIGNED_DIR: the result is in $work/NAME/signed.
+sign() {
+    mkdir -p "$work/$2"
+    cp -r "$3" "$work/$2/unsigned"
+    (cd "$work/$2" && ANDROID_KEYSTORE_B64=$(base64 -w0 "$work/$1.p12") KEY_ALIAS=rehearsal \
+        KEY_PASSWORD=$STORE_PASSWORD "$repo/ci/sign")
+}
+
+new_key release
+sign release old unsigned
+[[ ${1-} == update ]] || exit 0
+
+# The same code with a higher version. No older release exists to update from.
+ci/check ./gradlew -PappVersion=99999.0.0 assembleRelease bundleRelease
+mkdir "$work/next"
+cp app/build/outputs/apk/release/app-release-unsigned.apk \
+    app/build/outputs/bundle/release/app-release.aab "$work/next/"
+(cd "$work/next" && sha256sum app-release-unsigned.apk app-release.aab >SHA256SUMS)
+sign release new "$work/next"
+new_key other
+sign other other-key "$work/next"
+
+ci/check ./gradlew -PtestBuildType=release assembleReleaseAndroidTest
+mkdir -p rehearsal
+for name in old new other-key; do
+    cp "$work/$name/signed/WiFi-Heatmap.apk" "rehearsal/NOT-A-RELEASE-$name.apk"
+done
+"$ANDROID_HOME/build-tools/36.0.0/apksigner" sign --ks "$work/release.p12" \
+    --ks-pass env:STORE_PASSWORD --v4-signing-enabled false \
+    --out rehearsal/NOT-A-RELEASE-test.apk app/build/outputs/apk/androidTest/release/*.apk
