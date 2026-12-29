@@ -28,6 +28,7 @@ import org.robolectric.annotation.GraphicsMode
 class SurveySnackbarTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
 
+    @Suppress("DEPRECATION")
     private fun measureDuringFeedback() {
         ui.waitUntil(15000) {
             ui.onAllNodesWithText("New survey").fetchSemanticsNodes().isNotEmpty()
@@ -65,13 +66,24 @@ class SurveySnackbarTest {
                 vm.floors.value?.singleOrNull()?.surveys?.single()?.samples?.size == 1
         }
         assertEquals(-60, vm.floors.value!!.single().surveys.single().samples.single().rssi)
+        assertStablePlanAfterFeedback()
     }
 
-    @Suppress("DEPRECATION")
-    @Test
-    fun cameraDenialFeedbackDoesNotBlockMeasure() = measureDuringFeedback()
+    private fun assertStablePlanAfterFeedback() {
+        // The usual ping-unavailable message can appear after every manual measurement.
+        val feedback = "Signal saved. Ping unavailable. Check router and local access."
+        ui.waitUntil(5000) { ui.onAllNodesWithText(feedback).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithText(feedback).assertIsDisplayed()
+        val canvas = ui.onNodeWithContentDescription("Floor plan", substring = true)
+        val before = canvas.fetchSemanticsNode().boundsInRoot
+        ui.mainClock.advanceTimeBy(15000)
+        ui.waitForIdle()
+        ui.onNodeWithText(feedback).assertDoesNotExist()
+        assertEquals(before, canvas.fetchSemanticsNode().boundsInRoot)
+    }
 
-    @Suppress("DEPRECATION")
+    @Test fun cameraDenialFeedbackDoesNotBlockMeasure() = measureDuringFeedback()
+
     @Test
     @Config(qualifiers = "en-rUS-w360dp-h640dp")
     fun cameraDenialFeedbackDoesNotBlockMeasureOnSmallScreen() = measureDuringFeedback()

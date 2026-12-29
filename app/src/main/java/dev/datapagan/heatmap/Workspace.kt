@@ -14,6 +14,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.*
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import java.text.DateFormat
 import java.util.Date
@@ -24,6 +27,13 @@ private fun Sample.summary() = buildList {
         layer.read(this@summary)?.let { add("${layer.title} %.1f ${layer.unit}".format(it)) }
     }
     if (rssiPossiblyStale) add("RSSI possibly stale")
+    if (apIdentityAvailable == false) add("AP continuity unverified (ID unavailable)")
+    if (apIdentityAvailable == null) add("AP continuity unknown (older reading)")
+    when (pingOutcome) {
+        PingOutcome.ConnectionChanged -> add("Ping discarded: Wi-Fi identity changed")
+        PingOutcome.Unavailable -> add("Ping unavailable")
+        else -> Unit
+    }
     frequency?.let { add("$it MHz") }
     link?.let { add("$it Mbps link") }
     bssid?.let { add(it) }
@@ -42,6 +52,7 @@ fun Workspace(
     message: (String) -> Unit,
     scan: (Wall?) -> Unit,
     request: (() -> Unit) -> Unit,
+    snackbar: SnackbarHostState,
 ) {
     var index by rememberSaveable(f.id) { mutableIntStateOf(f.surveys.lastIndex) }
     val s = f.surveys[index.coerceIn(f.surveys.indices)]
@@ -61,6 +72,7 @@ fun Workspace(
     var distance by remember { mutableStateOf<Wall?>(null) }
     var consent by remember { mutableStateOf(false) }
     var job by remember { mutableStateOf<Job?>(null) }
+    var measurementError by remember { mutableStateOf<String?>(null) }
     val haptic = LocalHapticFeedback.current
     val undo = remember { mutableStateListOf<List<Wall>>() }
     val redo = remember { mutableStateListOf<List<Wall>>() }
@@ -81,49 +93,59 @@ fun Workspace(
     fun change(next: String) {
         selected = null
         inspection = null
+        measurementError = null
         mode = next
     }
     fun record(speed: Boolean) {
         val pt = selected ?: return
-        job = scope.launch {
-            try {
-                val reading = diag.read(pt)
-                // Validate before any external probe, and again against the current saved survey.
-                s.bindSsid(reading.ssid)
-                val result = if (speed) diag.speed(reading, prefs) else diag.ping(reading, prefs)
-                val r = if (prefs.identifiers) result else result.copy(bssid = null, target = null)
-                ensureActive()
-                val floor = vm.floors.value!!.first { it.id == f.id }
-                vm.save(
-                    floor.copy(
-                        surveys =
-                            floor.surveys.map {
-                                if (it.id == s.id)
-                                    it.bindSsid(reading.ssid).copy(samples = it.samples + r)
-                                else it
-                            }
+        measurementError = null
+        // Assign before running: an immediate read failure must not leave a completed job set.
+        job =
+            scope.launch(start = CoroutineStart.LAZY) {
+                try {
+                    val reading = diag.read(pt)
+                    // Validate before any external probe, and again against the current saved
+                    // survey.
+                    s.bindSsid(reading.ssid)
+                    val result =
+                        if (speed) diag.speed(reading, prefs) else diag.ping(reading, prefs)
+                    val r = result.withIdentifiers(prefs.identifiers)
+                    ensureActive()
+                    val floor = vm.floors.value!!.first { it.id == f.id }
+                    vm.save(
+                        floor.copy(
+                            surveys =
+                                floor.surveys.map {
+                                    if (it.id == s.id)
+                                        it.bindSsid(reading.ssid).copy(samples = it.samples + r)
+                                    else it
+                                }
+                        )
                     )
-                )
-                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                selected = null
-                inspection = r
-                if (prefs.probe && !speed && r.loss == null)
-                    message("Signal saved. Ping unavailable. Check router and local access.")
-                if (speed) layer = Layer.Download
-            } catch (_: TimeoutCancellationException) {
-                message("Test timed out.")
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                message(e.message ?: "Could not measure Wi-Fi.")
-            } finally {
-                job = null
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    selected = null
+                    inspection = r
+                    if (!speed && r.pingOutcome == PingOutcome.ConnectionChanged)
+                        message("Signal saved. Ping discarded because Wi-Fi identity changed.")
+                    else if (prefs.probe && !speed && r.loss == null)
+                        message("Signal saved. Ping unavailable. Check router and local access.")
+                    if (speed) layer = Layer.Download
+                } catch (_: TimeoutCancellationException) {
+                    measurementError = "Test timed out."
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    measurementError = e.message ?: "Could not measure Wi-Fi."
+                } finally {
+                    job = null
+                }
             }
-        }
+        job?.start()
     }
 
     fun tap(p: Pt) {
         if (job != null) return
+        measurementError = null
         val a = selected
         when (mode) {
             "Edit" -> {
@@ -198,10 +220,18 @@ fun Workspace(
                                 )
                             "Survey" -> {
                                 Text(
-                                    inspection?.summary()
+                                    measurementError
+                                        ?: inspection?.summary()
                                         ?: if (selected == null)
                                             "Tap where you’re standing, or start a walk."
                                         else "Point selected · stay still while measuring.",
+                                    modifier =
+                                        Modifier.semantics {
+                                            liveRegion = LiveRegionMode.Polite
+                                        },
+                                    color =
+                                        if (measurementError == null) LocalContentColor.current
+                                        else MaterialTheme.colorScheme.error,
                                     style = MaterialTheme.typography.bodyMedium,
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -302,20 +332,24 @@ fun Workspace(
             }
             @Composable
             fun map(modifier: Modifier) {
-                PlanCanvas(
-                    modifier,
-                    f,
-                    s,
-                    bitmap,
-                    raster,
-                    alpha,
-                    selected,
-                    mode == "Edit" || !f.image,
-                    markers,
-                    layer,
-                    reset,
-                    ::tap,
-                )
+                // The overlay stays within the plan's existing bounds, not over the controls.
+                Box(modifier) {
+                    PlanCanvas(
+                        Modifier.fillMaxSize(),
+                        f,
+                        s,
+                        bitmap,
+                        raster,
+                        alpha,
+                        selected,
+                        mode == "Edit" || !f.image,
+                        markers,
+                        layer,
+                        reset,
+                        ::tap,
+                    )
+                    SnackbarHost(snackbar, Modifier.align(Alignment.TopCenter))
+                }
             }
             if (wide)
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {

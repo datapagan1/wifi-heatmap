@@ -63,7 +63,7 @@ fun csv(s: Survey, ids: Boolean, out: Writer) {
     out.appendLine(
         "time_ms,x_m,y_m,height_m,rssi_dbm,frequency_mhz,link_mbps,ping_ms,loss_pct,download_mbps,upload_mbps,automatic" +
             (if (ids) ",bssid,target" else "") +
-            ",rssi_unchanged_ms"
+            ",rssi_unchanged_ms,ap_identity_available,ping_outcome"
     )
     s.samples.forEach {
         val fields =
@@ -84,7 +84,8 @@ fun csv(s: Survey, ids: Boolean, out: Writer) {
         out.appendLine(
             fields.joinToString(",") { v -> v?.toString().orEmpty() } +
                 (if (ids) ",${text(it.bssid)},${text(it.target)}" else "") +
-                ",${it.rssiUnchangedMs?.toString().orEmpty()}"
+                ",${it.rssiUnchangedMs?.toString().orEmpty()}" +
+                ",${it.apIdentityAvailable?.toString().orEmpty()},${it.pingOutcome?.name.orEmpty()}"
         )
     }
 }

@@ -198,18 +198,11 @@ fun App(vm: Maps, prefs: Prefs) {
                 message("Camera access is needed for AR. Tap the map to survey manually.")
             }
         }
+    val mapVisible = page == Page.Map && f != null && pendingDraft == null && !walkSaving
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surface,
-        snackbarHost = { if (page != Page.Map) SnackbarHost(snackbar) },
-        bottomBar = {
-            if (page == Page.Map) {
-                // A map snackbar must take space, not intercept taps on the survey controls.
-                Column(Modifier.navigationBarsPadding()) {
-                    SnackbarHost(snackbar)
-                    SaveStatus(vm)
-                }
-            } else SaveStatus(vm)
-        },
+        snackbarHost = { if (!mapVisible) SnackbarHost(snackbar) },
+        bottomBar = { SaveStatus(vm) },
     ) { padding ->
         Box(
             Modifier.fillMaxSize().padding(padding).imePadding(),
@@ -265,6 +258,7 @@ fun App(vm: Maps, prefs: Prefs) {
                                 ::message,
                                 ::scan,
                                 { request(false, it) },
+                                snackbar,
                             )
                     Page.Walk ->
                         if (f != null) WalkScreen(vm, f, prefs, diag, landmarks, ::back, ::message)

@@ -39,6 +39,7 @@ class Diagnostics(private val app: Application) {
         // The system may redact BSSID without precise location. Never persist its placeholder.
         val w = wifi.connectionInfo
         check(w.rssi in -126..-1 && w.frequency > 0) { "Waiting for a valid Wi-Fi reading" }
+        val bssid = usableBssid(w.bssid)
         val sample =
             Sample(
                 p,
@@ -47,7 +48,8 @@ class Diagnostics(private val app: Application) {
                 frequency = w.frequency,
                 link = w.linkSpeed.takeIf { it > 0 },
                 automatic = auto,
-                bssid = usableBssid(w.bssid),
+                bssid = bssid,
+                apIdentityAvailable = bssid != null,
             )
         check(cm.activeNetwork == n) { "Wi-Fi changed during reading" }
         return WifiReading(
@@ -76,36 +78,40 @@ class Diagnostics(private val app: Application) {
     internal suspend fun ping(reading: WifiReading, prefs: Prefs): Sample =
         withContext(Dispatchers.IO) {
             val sample = reading.sample
+            if (!prefs.probe) return@withContext sample
+            val unavailable = sample.copy(pingOutcome = PingOutcome.Unavailable)
+            val rejected = sample.copy(pingOutcome = PingOutcome.ConnectionChanged)
             if (
-                !prefs.probe ||
-                    (Build.VERSION.SDK_INT >= 37 &&
-                        app.checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) !=
-                            PackageManager.PERMISSION_GRANTED)
+                Build.VERSION.SDK_INT >= 37 &&
+                    app.checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) !=
+                        PackageManager.PERMISSION_GRANTED
             )
-                return@withContext sample
-            if (!isCurrent(reading)) return@withContext sample
+                return@withContext unavailable
+            if (!isCurrent(reading)) return@withContext rejected
             val n = reading.network
-            val props = cm.getLinkProperties(n) ?: return@withContext sample
+            val props = cm.getLinkProperties(n) ?: return@withContext unavailable
             val gateway =
                 props.routes
                     .firstOrNull { it.isDefaultRoute && it.gateway is Inet4Address }
                     ?.gateway
                     ?.hostAddress
-            val host = prefs.host.ifBlank { gateway ?: return@withContext sample }
-            if (!host.matches(Regex("[a-zA-Z0-9][a-zA-Z0-9.-]{0,252}"))) return@withContext sample
+            val host = prefs.host.ifBlank { gateway ?: return@withContext unavailable }
+            if (!host.matches(Regex("[a-zA-Z0-9][a-zA-Z0-9.-]{0,252}")))
+                return@withContext unavailable
             val address =
                 runCatching {
                     n.getAllByName(host).filterIsInstance<Inet4Address>().first().hostAddress
                 }
-                    .getOrNull() ?: return@withContext sample
+                    .getOrNull() ?: return@withContext unavailable
             val local =
                 props.linkAddresses.firstOrNull { it.address is Inet4Address }?.address?.hostAddress
-                    ?: return@withContext sample
-            if (!isCurrent(reading)) return@withContext sample
-            val result = pingOutput(local, address) ?: return@withContext sample
+                    ?: return@withContext unavailable
+            if (!isCurrent(reading)) return@withContext rejected
+            val result = pingOutput(local, address)
             ensureActive()
-            if (!isCurrent(reading)) return@withContext sample
-            parsePing(result, sample, host.takeIf { prefs.identifiers })
+            if (!isCurrent(reading)) return@withContext rejected
+            if (result == null) unavailable
+            else parsePing(result, sample, host.takeIf { prefs.identifiers })
         }
 
     internal suspend fun speed(reading: WifiReading, prefs: Prefs): Sample =
@@ -283,7 +289,7 @@ private suspend fun transfer(
 
 internal fun parsePing(result: String, sample: Sample, host: String?): Sample {
     // An OS permission failure provides no information about packet loss.
-    if ("packets transmitted" !in result) return sample
+    if ("packets transmitted" !in result) return sample.copy(pingOutcome = PingOutcome.Unavailable)
     val replies =
         Regex("""time[=<]([0-9.]+)""")
             .findAll(result)
@@ -291,9 +297,12 @@ internal fun parsePing(result: String, sample: Sample, host: String?): Sample {
             .toList()
     val loss =
         Regex("""([0-9.]+)% packet loss""").find(result)?.groupValues?.get(1)?.toFloatOrNull()
-    return sample.copy(
-        ping = replies.takeIf { it.isNotEmpty() }?.average()?.toFloat(),
-        loss = loss,
-        target = host,
-    )
+    return if (loss == null && replies.isEmpty()) sample.copy(pingOutcome = PingOutcome.Unavailable)
+    else
+        sample.copy(
+            ping = replies.takeIf { it.isNotEmpty() }?.average()?.toFloat(),
+            loss = loss,
+            target = host,
+            pingOutcome = PingOutcome.Measured,
+        )
 }
