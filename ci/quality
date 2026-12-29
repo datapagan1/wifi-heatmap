@@ -7,3 +7,5 @@ ci/tool detekt --input app/src --build-upon-default-config --baseline ci/detekt-
 mkdir -p app/build/host
 g++ -std=c++17 -Wall -Wextra -Werror -fsanitize=undefined,float-cast-overflow -fno-sanitize-recover=all app/src/main/jni/walls.cpp app/src/test/cpp/walls_test.cpp -o app/build/host/walls-test
 app/build/host/walls-test
+
+python3 -m unittest discover -s tools
