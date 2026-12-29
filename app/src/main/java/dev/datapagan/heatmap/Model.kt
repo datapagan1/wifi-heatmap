@@ -267,7 +267,32 @@ fun bandLabel(layer: Layer, samples: List<Sample>): String? {
     }
 }
 
-class Field(layer: Layer, samples: List<Sample>, private val walls: List<Wall>, val radius: Float) {
+// Reject disjoint bounding boxes before evaluating the original segment-crossing predicate.
+// Never extend/merge walls: even a narrow opening changes which samples can contribute.
+private class FieldWall(private val wall: Wall) {
+    private val left = min(wall.a.x, wall.b.x)
+    private val right = max(wall.a.x, wall.b.x)
+    private val top = min(wall.a.y, wall.b.y)
+    private val bottom = max(wall.a.y, wall.b.y)
+
+    // A crossing segment must reach the wall's box. Use the same squared-distance
+    // arithmetic as Field's sample-radius check, including the boundary.
+    fun near(p: Pt, radiusSquared: Float): Boolean {
+        val dx = max(0f, max(left - p.x, p.x - right))
+        val dy = max(0f, max(top - p.y, p.y - bottom))
+        return !(dx * dx + dy * dy > radiusSquared)
+    }
+
+    fun blocks(p: Pt, q: Pt) =
+        !(max(p.x, q.x) < left ||
+            min(p.x, q.x) > right ||
+            max(p.y, q.y) < top ||
+            min(p.y, q.y) > bottom) && wall.blocks(p, q)
+}
+
+class Field(layer: Layer, samples: List<Sample>, walls: List<Wall>, val radius: Float) {
+    private val blockers = walls.filterNot(Wall::door).map(::FieldWall)
+    private val radiusSquared = radius * radius
     private val cells =
         samples.mapNotNull { s -> layer.read(s)?.let { s.p to it } }.groupBy { cell(it.first) }
 
@@ -279,18 +304,19 @@ class Field(layer: Layer, samples: List<Sample>, private val walls: List<Wall>, 
         var sum = 0.0
         var exact = 0f
         var count = 0
+        val nearby = blockers.filter { it.near(p, radiusSquared) }
         for (i in x - 1..x + 1) for (j in y - 1..y + 1) {
             val bucket = cells[i to j] ?: continue
             for ((q, v) in bucket) {
                 val d = p - q
                 val d2 = d.dot(d)
-                if (d2 > radius * radius) continue
+                if (d2 > radiusSquared) continue
                 if (d2 < 1e-8f) {
                     exact += v
                     count++
                     continue
                 }
-                if (walls.any { it.blocks(p, q) }) continue
+                if (nearby.any { it.blocks(p, q) }) continue
                 val weight = 1.0 / d2
                 sum += weight * v
                 weights += weight
