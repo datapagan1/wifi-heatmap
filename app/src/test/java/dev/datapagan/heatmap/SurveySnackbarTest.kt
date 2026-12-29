@@ -39,6 +39,7 @@ class SurveySnackbarTest {
             shadowOf(app).denyPermissions(Manifest.permission.CAMERA)
             installUnidentifiedTestWifi(app)
         }
+        disableTestArCoreService(ui.activity.application)
         ui.onNodeWithText("New survey").performClick()
         ui.onNodeWithText("Walk & Scan").performScrollTo().performClick()
         ui.onNodeWithText("Continue").performScrollTo().performClick()

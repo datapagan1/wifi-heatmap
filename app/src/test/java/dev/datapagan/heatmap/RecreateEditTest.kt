@@ -1,18 +1,22 @@
 package dev.datapagan.heatmap
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.ViewModelProvider
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -53,6 +57,7 @@ class RecreateEditTest {
 
     private fun draw() {
         await("New survey")
+        disableTestArCoreService(ui.activity.application)
         press("New survey")
         press("Draw")
         press("Continue")
@@ -80,6 +85,27 @@ class RecreateEditTest {
         recreate()
         press("Redo")
         assertEquals(4, walls)
+    }
+
+    @Test
+    fun pendingCalibrationAndEnteredLengthSurviveRecreation() {
+        draw()
+        val before = vm.floors.value!!.single().width
+        press("Scale")
+        tapPlan(.5f)
+        tapPlan(1.5f)
+        await("Actual length")
+        ui.onNode(hasSetTextAction()).performTextReplacement("3.25")
+        ui.activityRule.scenario.recreate()
+        await("Actual length")
+        val entered =
+            ui.onNode(hasSetTextAction())
+                .fetchSemanticsNode()
+                .config[SemanticsProperties.EditableText]
+        assertEquals("3.25", entered.text)
+        ui.onNodeWithText("Apply").performClick()
+        ui.waitUntil(5000) { vm.writes.value.isEmpty() }
+        assertTrue(vm.floors.value!!.single().width != before)
     }
 
     @Test

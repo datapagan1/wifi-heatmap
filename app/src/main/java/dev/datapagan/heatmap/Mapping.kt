@@ -52,6 +52,47 @@ fun mergeWalls(lines: List<Wall>): List<Wall> {
     return result
 }
 
+// Prefer depth segments with visible openings over broad plane extents: a plane that runs along a
+// fitted segment, or lies in a doorway between two, is dropped, even where it reaches further.
+internal fun mergeScan(fitted: List<Wall>, planes: List<Wall>): List<Wall> {
+    val solid = fitted + fitted.flatMap { s -> fitted.mapNotNull { s.doorwayTo(it) } }
+    return mergeWalls(fitted + planes.filterNot { plane -> solid.any { plane.runsAlong(it) } })
+}
+
+private const val DOORWAY_METERS = 2f // a wider gap may be a wall that the depth scan missed
+
+// The gap between two segments of one wall, if it is no wider than a doorway.
+private fun Wall.doorwayTo(next: Wall): Wall? {
+    val (from, start) = listOf(a to b, b to a).minBy { (_, end) -> next.distance(end) }
+    val (to, end) = listOf(next.a to next.b, next.b to next.a).minBy { (near, _) -> distance(near) }
+    val gap = to - start
+    val length = gap.length()
+    fun continues(side: Pt) =
+        gap.dot(side) > 0 && abs(gap.cross(side)) < SAME_WALL_SINE * length * side.length()
+    return Wall(start, to).takeIf {
+        length in .2f..DOORWAY_METERS && continues(start - from) && continues(end - to)
+    }
+}
+
+private const val SAME_WALL_METERS = .18f
+private const val SAME_WALL_SINE = .17f // about 10 degrees
+
+private fun Wall.runsAlong(wall: Wall): Boolean {
+    val length = (wall.b - wall.a).length()
+    val u = (wall.b - wall.a) * (1f / length)
+    val start = a - wall.a
+    val span = b - a
+    val from = u.dot(start)
+    val to = from + u.dot(span)
+    val low = max(0f, min(from, to))
+    val high = min(length, max(from, to))
+    if (high - low < .2f) return false
+    // Compared at the shared stretch, so a skewed plane still counts.
+    val middle = start + span * (((low + high) / 2 - from) / (to - from))
+    return abs(u.cross(middle)) < SAME_WALL_METERS &&
+        abs(u.cross(span)) < SAME_WALL_SINE * abs(to - from)
+}
+
 class Voxels {
     private val map = HashMap<Long, Point3>()
 

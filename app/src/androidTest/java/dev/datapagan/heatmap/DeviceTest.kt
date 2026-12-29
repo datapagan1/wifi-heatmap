@@ -17,7 +17,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.ViewModelProvider
 import java.io.ByteArrayOutputStream
@@ -126,7 +126,7 @@ class DeviceTest {
             ui.runOnIdle { assertTrue(step.action()) }
         }
         selectCursor()
-        ui.onNode(hasSetTextAction()).performTextInput(length)
+        ui.onNode(hasSetTextAction()).performTextReplacement(length)
         ui.onNodeWithText("Apply").performClick()
     }
 

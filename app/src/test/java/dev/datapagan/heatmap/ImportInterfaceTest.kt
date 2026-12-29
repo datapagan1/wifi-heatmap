@@ -57,6 +57,7 @@ class ImportInterfaceTest {
         val app = ui.activity.application
         val vm = ViewModelProvider(ui.activity)[Maps::class.java]
         val before = app.filesDir.listFiles().orEmpty().filter { it.extension == "png" }
+        disableTestArCoreService(ui.activity.application)
         ui.onNodeWithText("New survey").performClick()
         ui.onNodeWithText("Import").performScrollTo().performClick()
         pick("Choose plan", null)
