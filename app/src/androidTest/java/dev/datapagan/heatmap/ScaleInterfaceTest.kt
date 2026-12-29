@@ -17,19 +17,13 @@ import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import java.io.ByteArrayOutputStream
 import java.io.StringWriter
+import java.util.UUID
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp")
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ScaleInterfaceTest {
     @get:Rule val ui = createAndroidComposeRule<ComponentActivity>()
     private val app = ApplicationProvider.getApplicationContext<Application>()
@@ -37,7 +31,7 @@ class ScaleInterfaceTest {
     private fun fixture(depth: Boolean = false) =
         Floor(
             "Home",
-            "Calibrate",
+            "Calibrate ${UUID.randomUUID().toString().take(8)}",
             origin = Pt(-2f, -2f),
             width = 4f,
             height = 4f,
@@ -52,14 +46,14 @@ class ScaleInterfaceTest {
 
     private fun open(floor: Floor, prefs: Prefs): Maps {
         val vm = Maps(app)
+        ui.setContent { App(vm, prefs) }
+        ui.waitUntil(15000) { vm.floors.value != null }
         val image = Bitmap.createBitmap(120, 120, Bitmap.Config.ARGB_8888)
         image.eraseColor(Color.WHITE)
         vm.image(floor).outputStream().use {
             assertTrue(image.compress(Bitmap.CompressFormat.PNG, 100, it))
         }
         image.recycle()
-        ui.setContent { App(vm, prefs) }
-        ui.waitUntil(15000) { vm.floors.value != null }
         ui.runOnIdle { vm.save(floor) }
         ui.waitUntil(5000) { vm.writes.value.isEmpty() }
         ui.onNodeWithText(floor.name).performScrollTo().performClick()
@@ -106,6 +100,8 @@ class ScaleInterfaceTest {
         // The wall and sample retain their normalized positions relative to the plan image.
         assertEquals(Color.BLACK, rendered.getPixel(1080, 680))
         assertEquals(Color.BLACK, rendered.getPixel(1580, 1680))
+        rendered.recycle()
+        plan.recycle()
     }
 
     private fun checkCalibrated(prefs: Prefs, length: String) {
@@ -113,9 +109,9 @@ class ScaleInterfaceTest {
         val vm = open(floor, prefs)
         calibrate(length)
         ui.waitUntil(5000) {
-            vm.writes.value.isEmpty() && vm.floors.value!!.single().width > 7.9f
+            vm.writes.value.isEmpty() && vm.floors.value!!.single { it.id == floor.id }.width > 7.9f
         }
-        val scaled = vm.floors.value!!.single()
+        val scaled = vm.floors.value!!.single { it.id == floor.id }
         assertEquals(8f, scaled.width, .001f)
         assertEquals(8f, scaled.height, .001f)
         assertEquals(Pt(-4f, -4f), scaled.origin)
@@ -126,8 +122,9 @@ class ScaleInterfaceTest {
 
         val reopened = Maps(app)
         ui.waitUntil(5000) { reopened.floors.value != null }
-        assertEquals(scaled, reopened.floors.value!!.single())
-        assertExports(reopened.floors.value!!.single(), reopened)
+        val saved = reopened.floors.value!!.single { it.id == floor.id }
+        assertEquals(scaled, saved)
+        assertExports(saved, reopened)
     }
 
     @Test fun calibratesMetresAndKeepsExportsAligned() = checkCalibrated(Prefs(), "2")
@@ -147,7 +144,7 @@ class ScaleInterfaceTest {
                 .fetchSemanticsNodes()
                 .isNotEmpty()
         }
-        assertEquals(floor, vm.floors.value!!.single())
+        assertEquals(floor, vm.floors.value!!.single { it.id == floor.id })
         assertTrue(vm.writes.value.isEmpty())
     }
 }
