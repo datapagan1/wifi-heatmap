@@ -19,6 +19,7 @@ internal data class ExportRequest(
     val layer: Layer,
     val prefs: Prefs,
     val alpha: Float,
+    val band: String? = null,
 ) {
     val label
         get() = if (kind == "Wi-Fi" || kind == "Geometry") "$kind PLY" else kind
@@ -32,7 +33,7 @@ internal fun Maps.export(uri: Uri, request: ExportRequest) = viewModelScope.laun
             app.contentResolver.openOutputStream(uri, "wt")!!.use { out ->
                 with(request) {
                     when (kind) {
-                        "PNG" -> png(floor, survey, bitmap, layer, prefs.radius, alpha, out)
+                        "PNG" -> png(floor, survey, bitmap, layer, prefs.radius, alpha, out, band)
                         "CSV" -> out.bufferedWriter().use { csv(survey, prefs.identifiers, it) }
                         else ->
                             out.bufferedWriter().use {

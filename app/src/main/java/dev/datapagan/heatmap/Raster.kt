@@ -113,8 +113,10 @@ suspend fun png(
     radius: Float,
     alpha: Float,
     out: OutputStream,
+    band: String? = null,
 ) {
-    val raster = heat(f, s, layer, radius, 700)
+    val visible = s.filteredByBand(band)
+    val raster = heat(f, visible, layer, radius, 700)
     val d = raster.hi - raster.lo
     val scale = 2000f / max(d.x, d.y)
     fun x(p: Pt) = 80 + (p.x - raster.lo.x) * scale
@@ -139,7 +141,7 @@ suspend fun png(
     f.walls
         .filterNot { it.door }
         .forEach { canvas.drawLine(x(it.a), y(it.a), x(it.b), y(it.b), paint) }
-    s.samples
+    visible.samples
         .filter { layer.read(it) != null }
         .forEach {
             canvas.drawCircle(x(it.p), y(it.p), 9f, paint)
@@ -160,6 +162,7 @@ suspend fun png(
         canvas.drawRect(310f + i, bottom - 30, 311f + i, bottom, paint)
     }
     paint.color = Color.BLACK
-    bandLabel(layer, s.samples)?.let { canvas.drawText(it, 80f, bottom + BAND_BASELINE, paint) }
+    val label = band?.let { "Filter: $it" } ?: bandLabel(layer, s.samples)
+    label?.let { canvas.drawText(it, 80f, bottom + BAND_BASELINE, paint) }
     check(b.compress(Bitmap.CompressFormat.PNG, 100, out))
 }
