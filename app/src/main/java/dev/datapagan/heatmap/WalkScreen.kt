@@ -44,9 +44,11 @@ fun WalkScreen(
     val samples = remember { mutableStateListOf<Sample>() }
     val path = remember { mutableStateListOf<Pt>() }
     val scope = rememberCoroutineScope()
-    val base =
+    var base by
         remember(f.id) {
-            f.surveys.lastOrNull()?.takeIf { it.samples.isEmpty() && !it.geometry } ?: Survey()
+            mutableStateOf(
+                f.surveys.lastOrNull()?.takeIf { it.samples.isEmpty() && !it.geometry } ?: Survey()
+            )
         }
     var lastCheckpoint by remember { mutableStateOf(0L) }
     var lastGood by remember { mutableStateOf(state) }
@@ -107,6 +109,7 @@ fun WalkScreen(
             if (at != null) {
                 try {
                     val reading = diag.read(at.p, at.z, true)
+                    base = base.bindSsid(reading.ssid)
                     val raw =
                         if (prefs.identifiers) reading.sample else reading.sample.copy(bssid = null)
                     val i = samples.size
@@ -121,6 +124,10 @@ fun WalkScreen(
                                 if (prefs.identifiers) result
                                 else result.copy(bssid = null, target = null)
                     }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: IllegalStateException) {
+                    signal = e.message ?: "Wi-Fi unavailable"
                 } catch (_: Exception) {
                     signal = "Wi-Fi unavailable"
                 }
@@ -192,6 +199,7 @@ fun WalkScreen(
                     style = MaterialTheme.typography.titleLarge,
                 )
                 Text("$signal  ·  ${samples.size} readings")
+                Text(base.networkLabel(), style = MaterialTheme.typography.bodySmall)
                 Text(
                     if (state.depth) "${state.count} depth points"
                     else "Plane tracking · no depth cloud"

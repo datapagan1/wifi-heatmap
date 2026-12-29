@@ -87,12 +87,10 @@ fun Workspace(
         val pt = selected ?: return
         job = scope.launch {
             try {
-                val result =
-                    if (speed) diag.speed(pt, prefs)
-                    else {
-                        val raw = diag.read(pt)
-                        diag.ping(raw, prefs)
-                    }
+                val reading = diag.read(pt)
+                // Validate before any external probe, and again against the current saved survey.
+                s.bindSsid(reading.ssid)
+                val result = if (speed) diag.speed(reading, prefs) else diag.ping(reading, prefs)
                 val r = if (prefs.identifiers) result else result.copy(bssid = null, target = null)
                 ensureActive()
                 val floor = vm.floors.value!!.first { it.id == f.id }
@@ -100,7 +98,9 @@ fun Workspace(
                     floor.copy(
                         surveys =
                             floor.surveys.map {
-                                if (it.id == s.id) it.copy(samples = it.samples + r) else it
+                                if (it.id == s.id)
+                                    it.bindSsid(reading.ssid).copy(samples = it.samples + r)
+                                else it
                             }
                     )
                 )
@@ -189,6 +189,7 @@ fun Workspace(
                         TextButton({ job?.cancel() }) { Text("Cancel test") }
                     } else {
                         Choices(listOf("Survey", "Edit", "Layers", "Details"), mode, ::change)
+                        Text(s.networkLabel(), style = MaterialTheme.typography.bodySmall)
                         when (mode) {
                             "Align" ->
                                 Text(

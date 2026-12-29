@@ -14,7 +14,7 @@ import okhttp3.*
 import okio.ByteString.Companion.toByteString
 import org.json.JSONObject
 
-internal data class WifiReading(val sample: Sample, val network: Network)
+internal data class WifiReading(val sample: Sample, val network: Network, val ssid: String?)
 
 class Diagnostics(private val app: Application) {
     private val cm = app.getSystemService(ConnectivityManager::class.java)
@@ -56,6 +56,7 @@ class Diagnostics(private val app: Application) {
                     rssiTracker.observe(n.networkHandle, sample, SystemClock.elapsedRealtime())
             ),
             n,
+            knownSsid(w.ssid),
         )
     }
 
@@ -63,12 +64,13 @@ class Diagnostics(private val app: Application) {
     private fun isCurrent(reading: WifiReading): Boolean {
         if (cm.activeNetwork != reading.network) return false
         val w = wifi.connectionInfo
-        return reading.sample.matchesConnection(
-            reading.network.networkHandle,
-            cm.activeNetwork?.networkHandle,
-            w.bssid,
-            w.frequency,
-        )
+        return reading.ssid == knownSsid(w.ssid) &&
+            reading.sample.matchesConnection(
+                reading.network.networkHandle,
+                cm.activeNetwork?.networkHandle,
+                w.bssid,
+                w.frequency,
+            )
     }
 
     internal suspend fun ping(reading: WifiReading, prefs: Prefs): Sample =
@@ -106,9 +108,8 @@ class Diagnostics(private val app: Application) {
             parsePing(result, sample, host.takeIf { prefs.identifiers })
         }
 
-    suspend fun speed(p: Pt, prefs: Prefs): Sample =
+    internal suspend fun speed(reading: WifiReading, prefs: Prefs): Sample =
         withContext(Dispatchers.IO) {
-            val reading = read(p)
             val n = reading.network
             val sample = reading.sample
             val client =
