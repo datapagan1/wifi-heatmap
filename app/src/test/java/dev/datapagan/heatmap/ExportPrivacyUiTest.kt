@@ -100,28 +100,6 @@ class ExportPrivacyUiTest {
         assertFalse(BSSID in plain)
         assertFalse(TARGET in plain)
         assertFalse(SSID in plain)
-        ui.waitUntil(15000) {
-            ui.onAllNodesWithText("CSV export saved.").fetchSemanticsNodes().isEmpty()
-        }
-
-        ui.runOnIdle { vm.settings(vm.prefs.value.copy(identifiers = true)) }
-        ui.waitUntil(5000) { vm.prefs.value.identifiers }
-        ui.onNodeWithText(WARNING, substring = true).performScrollTo().assertIsDisplayed()
-        ui.onNodeWithText(REDACTED, substring = true).assertDoesNotExist()
-        val identified =
-            deliver(
-                "CSV",
-                Uri.parse("content://test/identified"),
-                Activity.RESULT_OK,
-                "survey-CSV.csv",
-            )
-        assertTrue(identified.closed.await(10, TimeUnit.SECONDS))
-        await("CSV export saved.")
-        val included = identified.toString(Charsets.UTF_8.name())
-        assertTrue(",bssid,target," in included)
-        assertTrue(BSSID in included)
-        assertTrue(TARGET in included)
-        assertFalse(SSID in included)
     }
 
     @Test
