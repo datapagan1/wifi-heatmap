@@ -27,6 +27,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -257,6 +258,22 @@ class BackupTest {
         assertEquals(refused, backup(many))
     }
 
+    // Every door would split every wall, into about a million pieces.
+    @Test(timeout = 20_000)
+    fun wallsThatMultiplyWhenCutAreRejected() {
+        val n = 900
+        val walls = List(n) { Wall(Pt(-1f - it * .001f, 0f), Pt(n.toFloat(), 0f)) }
+        val doors = List(n) { Wall(Pt(it.toFloat(), 0f), Pt(it + .5f, 0f), door = true) }
+        fun entries(all: List<Wall>) =
+            mapOf(
+                MANIFEST_ENTRY to
+                    Json.encodeToString(Manifest(BACKUP_VERSION, Floor("a", "b", walls = all)))
+                        .encodeToByteArray()
+            )
+        assertThrows(IllegalArgumentException::class.java) { validate(entries(walls + doors)) }
+        assertEquals(2 * n + 1, validate(entries(walls.take(1) + doors)).walls.size)
+    }
+
     @Test
     fun restoreDoesNotTrustIdentifiersInTheFile() {
         backup()
@@ -331,6 +348,7 @@ class BackupTest {
         rejected("extra scan", zip(good + ("geometry-0.xyz" to cloud)))
         rejected("not an image", with("plan.png", cloud))
         rejected("geometry size", with("geometry-1.xyz", ByteArray(13)))
+        rejected("empty geometry", with("geometry-1.xyz", ByteArray(0)))
         rejected("geometry NaN", with("geometry-1.xyz", floats(1f, Float.NaN, 3f)))
         rejected("NaN", json("\"x\":-1.0", "\"x\":NaN"))
         rejected("infinity", json("\"x\":-1.0", "\"x\":1e999"))

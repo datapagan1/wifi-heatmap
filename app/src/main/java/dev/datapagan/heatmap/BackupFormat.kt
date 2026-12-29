@@ -26,7 +26,7 @@ internal const val MAX_BACKUP_BYTES = 64 shl 20
 internal const val MAX_BACKUP_ENTRIES = 256
 
 // Far beyond real floors, but enough to keep drawing and gap finding responsive.
-private const val MAX_WALLS = 5_000
+private const val MAX_WALLS = 2_000
 private const val MAX_SAMPLES = 100_000
 private const val MAX_SURVEYS = 1_000
 private const val MAX_NAME = 500
@@ -93,8 +93,10 @@ internal fun readEntries(input: InputStream): Map<String, ByteArray> {
 private fun checkFloor(f: Floor) {
     fun size(v: Float) = v in MIN_SIZE..MAX_METERS
     fun near(p: Pt) = abs(p.x) <= MAX_METERS && abs(p.y) <= MAX_METERS // false for NaN
-    accept(f.surveys.size in 1..MAX_SURVEYS && f.walls.size <= MAX_WALLS)
-    accept(f.surveys.sumOf { it.samples.size } <= MAX_SAMPLES)
+    val large = "The floor is too large."
+    accept(f.surveys.isNotEmpty())
+    accept(f.surveys.size <= MAX_SURVEYS && f.walls.size <= MAX_WALLS, large)
+    accept(f.surveys.sumOf { it.samples.size } <= MAX_SAMPLES, large)
     accept(f.property.length <= MAX_NAME && f.name.length <= MAX_NAME)
     accept(size(f.width) && size(f.height) && near(f.origin))
     accept(f.walls.all { near(it.a) && near(it.b) })
@@ -112,7 +114,7 @@ private fun checkPlan(png: ByteArray) {
 }
 
 private fun checkGeometry(bytes: ByteArray) {
-    accept(bytes.size % POINT_BYTES == 0)
+    accept(bytes.isNotEmpty() && bytes.size % POINT_BYTES == 0)
     val floats = java.nio.ByteBuffer.wrap(bytes).asFloatBuffer()
     accept((0 until floats.limit()).all { floats[it].isFinite() })
 }
@@ -132,7 +134,8 @@ internal fun validate(entries: Map<String, ByteArray>): Floor {
     accept(entries.keys == (scans + plan + MANIFEST_ENTRY).toSet())
     entries[PLAN_ENTRY]?.let(::checkPlan)
     scans.forEach { checkGeometry(entries.getValue(it)) }
-    return floor.forBackup() // the file may have been edited to claim otherwise
+    // An edited file may still hold private fields. Openings are cut as they are on every load.
+    return floor.forBackup().copy(walls = floor.walls.resolveOpenings(MAX_WALLS))
 }
 
 // Identifiers and the network name stay on this phone. A survey with readings stays unverified.

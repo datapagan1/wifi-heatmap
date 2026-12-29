@@ -84,7 +84,6 @@ private suspend fun Maps.addBackup(entries: Map<String, ByteArray>, source: Floo
         source.copy(
             id = UUID.randomUUID().toString(),
             name = freeName(source, floors.value.orEmpty()),
-            walls = source.walls.resolveOpenings(), // as a reload would
             surveys = source.surveys.map { it.copy(id = UUID.randomUUID().toString()) },
         )
     val created = mutableListOf<File>()

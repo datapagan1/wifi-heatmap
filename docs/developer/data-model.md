@@ -43,7 +43,7 @@ Scale changes rescale floor dimensions, origin, wall endpoints and the horizonta
 | `plan.png` | The plan image, present only if `floor.image` | 32 MiB, at most 2400 pixels per side |
 | `geometry-<n>.xyz` | Depth points of `floor.surveys[n]` (from 0), present only if its `geometry` is true; big-endian float triples | 180,000 points x 12 bytes |
 
-The whole archive is limited to 64 MiB and 256 entries. A floor may have at most 5,000 walls, 100,000 samples and 1,000 surveys. Backup applies the same checks as restore.
+The whole archive is limited to 64 MiB and 256 entries. A floor may have at most 2,000 walls after openings are cut, 100,000 samples and 1,000 surveys. Backup applies the same checks as restore.
 
 Backup removes `Sample.bssid`, `Sample.target`, `Survey.ssid` and `walkDraft`, and sets `hasUnverifiedReadings` on surveys with readings. It refuses a floor with an unfinished walk draft. App settings are not included.
 
