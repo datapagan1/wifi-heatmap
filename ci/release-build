@@ -11,7 +11,9 @@ aab=app/build/outputs/bundle/release/app-release.aab
 ci/permissions "$apk"
 badging=$("$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$apk")
 grep -F "package: name='dev.datapagan.heatmap' versionCode='$code' versionName='$version'" <<<"$badging"
-grep -Fx "sdkVersion:'29'" <<<"$badging"
+# Build Tools renamed sdkVersion to minSdkVersion; validate either spelling, not a missing value.
+grep -E "^(minSdkVersion|sdkVersion|targetSdkVersion):" <<<"$badging"
+grep -Eq "^(minSdkVersion|sdkVersion):'29'$" <<<"$badging"
 grep -Fx "targetSdkVersion:'37'" <<<"$badging"
 unzip -tq "$apk"
 unzip -tq "$aab"
