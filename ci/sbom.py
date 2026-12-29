@@ -18,3 +18,7 @@ if not components:
     "bomFormat": "CycloneDX", "specVersion": "1.5", "version": 1,
     "components": components,
 }, indent=2))
+
+gms = [item["name"] for item in components if item["group"] == "com.google.android.gms"]
+if gms:
+    raise SystemExit(f"Google Play services dependencies in release runtime: {', '.join(gms)}")
