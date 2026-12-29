@@ -83,6 +83,7 @@ private class Preview {
 class Walk(private val activity: Activity, val notify: (Tracking) -> Unit) :
     GLSurfaceView(activity), GLSurfaceView.Renderer {
     private val preview = Preview()
+    internal val signalOverlay = SignalOverlay(activity.resources.displayMetrics.density)
     @Volatile private var session: Session? = null
     private var depth = false
     private var last = 0L
@@ -146,12 +147,16 @@ class Walk(private val activity: Activity, val notify: (Tracking) -> Unit) :
 
     fun release() {
         stop()
+        signalOverlay.release()
         val old = session
         session = null
         Thread { old?.close() }.start()
     }
 
-    override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) = preview.create()
+    override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+        preview.create()
+        signalOverlay.create()
+    }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) =
         glViewport(0, 0, width, height)
@@ -170,6 +175,7 @@ class Walk(private val activity: Activity, val notify: (Tracking) -> Unit) :
             val frame = ar.update()
             if (frame.timestamp == 0L) return
             preview.draw(frame)
+            signalOverlay.draw(frame.camera)
             val now = SystemClock.elapsedRealtime()
             if (now - last < 150) return
             last = now
@@ -223,6 +229,7 @@ class Walk(private val activity: Activity, val notify: (Tracking) -> Unit) :
                     cloud.size,
                     depth,
                     observedAtMs = now,
+                    signalPosition = if (collecting) signalOverlay.capture(ar, pose) else null,
                 )
             postTracking(epoch, status)
         } catch (_: Exception) {
