@@ -10,6 +10,10 @@
 
 Choose Import; select a PNG, JPEG or PDF file/page. Confirm a meaningful scale by choosing Edit → Scale, marking two points a known distance apart, entering the actual length in the configured units and applying. Trace walls so the interpolation can account for them. The file is stored as a private plan image, not parsed into authoritative wall geometry.
 
+![An imported floor plan in Edit with Scale selected. The first point is marked at one end of a 5.00 m dimension line.](../images/scale.png)
+
+*Simulated example: the first point marks one end of a known 5 m length. Tap the other end, then enter the length.*
+
 Scale calibration changes the floor's dimensions, origin, wall endpoints and historical horizontal sample positions together. Changing the units preference to feet changes the displayed numbers, not stored metric coordinates. A floor with a depth-geometry survey cannot be rescaled.
 
 ## Measure manually

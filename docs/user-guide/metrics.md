@@ -2,6 +2,10 @@
 
 The app reports the Wi-Fi connection the phone actually uses, not every network in the area. A colored dot marks a measured position. Colors between dots estimate the active metric using nearby valid readings; blank areas have no estimate. The legend is fixed across UI themes; yellow indicates better values on the active metric, blue/purple worse.
 
+![A signal heatmap in Layers with dots at measured positions, colors between them, one blank room and the legend.](../images/metrics.png)
+
+*Simulated example: dots are measurements, colors between them are estimates and the blank room has no estimate.*
+
 | Layer | Unit | Interpretation |
 | --- | --- | --- |
 | Signal | dBm | Received signal power reported by Android; a less negative value is usually stronger. |
