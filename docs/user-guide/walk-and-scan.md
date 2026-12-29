@@ -20,6 +20,10 @@ The optional [live AR signal view](../ar-overlay.md) overlays color-coded measur
 
 Tap **Finish** to save. Inspect the orange estimated walls in Edit, compare actual room shape and doorway widths, and correct errors manually. Corner joining and straightening can resolve nearby wall ends but do not guarantee closed rooms or real dimensional accuracy. In Edit, a proposed straight gap is dashed on the plan: choose Add wall, Add opening or Leave gap. Where two walls would meet at a missing corner, both legs are dashed: choose Add walls or Leave gap. Use Undo if needed. The app does not automatically recognize actual openings, and other geometry may still need manual editing. Existing floor plans (drawn, imported or already scanned) are not changed by wall estimation on a subsequent aligned walk. A depth scan locks the floor's physical scale; avoid overriding a measured depth model using arbitrary plan scaling.
 
+![App map showing a dashed gap and choices to add a wall, add an opening or leave the gap.](../images/gap.png)
+
+*Simulated example: inspect the proposed gap before deciding; the app never silently closes it.*
+
 Recovery keeps readings and available plan estimates through the last successful checkpoint, not a live AR session or unsaved depth data. See [storage and recovery](privacy-and-recovery.md).
 
 For physical accuracy, use the [tape-measured trial protocol](../walk-validation.md). Simulated tests are not physical-phone measurements.
