@@ -201,6 +201,7 @@ fun App(vm: Maps, prefs: Prefs) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surface,
         snackbarHost = { SnackbarHost(snackbar) },
+        bottomBar = { SaveStatus(vm) },
     ) { padding ->
         Box(
             Modifier.fillMaxSize().padding(padding).imePadding(),
@@ -212,7 +213,7 @@ fun App(vm: Maps, prefs: Prefs) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text("Could not open saved surveys. Check free storage, then retry.")
-                    Button(onClick = vm::retry) { Text("Retry") }
+                    Button(onClick = { vm.retries.trySend(Unit) }) { Text("Retry") }
                 }
             else if (floors == null || (walkSaving && page != Page.Walk))
                 CircularProgressIndicator()

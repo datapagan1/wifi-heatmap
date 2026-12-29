@@ -83,6 +83,7 @@ class Maps @Inject constructor(val app: Application) : ViewModel() {
     private data class SaveRequest(
         val floor: Floor,
         val result: CompletableDeferred<Boolean>? = null,
+        val write: FloorWrite? = null,
     )
 
     private val pending = Channel<SaveRequest>(Channel.UNLIMITED)
@@ -90,7 +91,9 @@ class Maps @Inject constructor(val app: Application) : ViewModel() {
     val error = MutableStateFlow<String?>(null)
     val unreadable = MutableStateFlow(0)
     val loadFailed = MutableStateFlow(false)
-    private val retries = Channel<Unit>(Channel.CONFLATED)
+    internal val retries = Channel<Unit>(Channel.CONFLATED)
+    private val _writes = MutableStateFlow<Map<String, FloorWrite>>(emptyMap())
+    internal val writes = _writes.asStateFlow()
     private val _walkSaving = MutableStateFlow(false)
     val walkSaving = _walkSaving.asStateFlow()
     val prefs =
@@ -132,14 +135,27 @@ class Maps @Inject constructor(val app: Application) : ViewModel() {
                             }
                         db.plans().replace(floor.id, parts)
                         true
-                    } catch (e: Exception) {
-                        error.value = "Could not save ${floor.name}. Check free storage."
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
                         false
                     }
-                request.result?.let { result ->
+                val result = request.result
+                if (result == null) {
+                    request.write?.let { completeWrite(it, saved) }
+                } else {
                     // The activity awaiting this result may have been recreated. Publish the
                     // durable resolution from the queue, not its potentially cancelled caller.
-                    if (saved) publish(floor)
+                    if (saved) {
+                        publish(floor)
+                        request.write?.let { completeWrite(it, true) }
+                    } else {
+                        // The caller may have been destroyed by activity recreation.
+                        error.compareAndSet(
+                            null,
+                            "Could not save the walk. Recovery may contain only the last checkpoint.",
+                        )
+                    }
                     _walkSaving.value = false
                     result.complete(saved)
                 }
@@ -151,13 +167,31 @@ class Maps @Inject constructor(val app: Application) : ViewModel() {
         floors.update { list -> list?.filterNot { it.id == floor.id }?.plus(floor) }
     }
 
-    fun retry() {
-        retries.trySend(Unit)
+    private fun completeWrite(write: FloorWrite, saved: Boolean) {
+        _writes.update { completeFloorWrite(it, write, saved) }
+    }
+
+    private fun enqueue(floor: Floor) {
+        val previous = _writes.value[floor.id]
+        val write = FloorWrite(floor, retrying = previous?.let { it.failed || it.retrying } == true)
+        _writes.update { it + (floor.id to write) }
+        if (pending.trySend(SaveRequest(floor, write = write)).isFailure)
+            completeWrite(write, false)
     }
 
     fun save(floor: Floor) {
         publish(floor)
-        pending.trySend(SaveRequest(floor))
+        enqueue(floor)
+    }
+
+    fun retryFailedWrites() {
+        if (!_walkSaving.value) {
+            _writes.value.values
+                .filter { it.failed }
+                .forEach { write ->
+                    if (_writes.value[write.floor.id] === write) enqueue(write.floor)
+                }
+        }
     }
 
     fun checkpoint(floor: Floor) {
@@ -168,7 +202,10 @@ class Maps @Inject constructor(val app: Application) : ViewModel() {
     suspend fun saveWalk(floor: Floor): Boolean {
         if (!_walkSaving.compareAndSet(false, true)) return false
         val result = CompletableDeferred<Boolean>()
-        return if (pending.trySend(SaveRequest(floor, result)).isFailure) {
+        // This resolution supersedes earlier queued snapshots of this floor. Never retry
+        // one of those snapshots after a successful Finish/Keep/Discard.
+        val previous = _writes.value[floor.id]
+        return if (pending.trySend(SaveRequest(floor, result, previous)).isFailure) {
             _walkSaving.value = false
             false
         } else result.await()
