@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Build the same unsigned production artifacts for rehearsal and trusted release tags.
+set -euo pipefail
+code="${1:?version code required}"
+version="${2:?version name required}"
+[[ $code =~ ^[1-9][0-9]*$ && $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+ci/check ./gradlew assembleRelease bundleRelease lintRelease "-PreleaseCode=$code" "-PreleaseName=$version"
+
+apk=app/build/outputs/apk/release/app-release-unsigned.apk
+aab=app/build/outputs/bundle/release/app-release.aab
+ci/permissions "$apk"
+badging=$("$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$apk")
+grep -F "package: name='dev.datapagan.heatmap' versionCode='$code' versionName='$version'" <<<"$badging"
+grep -Fx "sdkVersion:'29'" <<<"$badging"
+grep -Fx "targetSdkVersion:'37'" <<<"$badging"
+unzip -tq "$apk"
+unzip -tq "$aab"
+apk_entries=$(unzip -Z -1 "$apk")
+aab_entries=$(unzip -Z -1 "$aab")
+for entry in AndroidManifest.xml classes.dex; do
+    grep -Fx "$entry" <<<"$apk_entries"
+done
+for entry in BundleConfig.pb base/manifest/AndroidManifest.xml base/dex/classes.dex; do
+    grep -Fx "$entry" <<<"$aab_entries"
+done
+for abi in arm64-v8a armeabi-v7a x86 x86_64; do
+    grep -Fx "lib/$abi/libwalls.so" <<<"$apk_entries"
+    grep -Fx "base/lib/$abi/libwalls.so" <<<"$aab_entries"
+done
+
+mkdir -p unsigned
+cp "$apk" "$aab" unsigned/
+(
+    cd unsigned
+    sha256sum app-release-unsigned.apk app-release.aab >SHA256SUMS
+    sha256sum --check SHA256SUMS
+)

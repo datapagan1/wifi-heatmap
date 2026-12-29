@@ -8,6 +8,7 @@ store=$(mktemp)
 trap 'rm -f "$store"' EXIT
 printf '%s' "$ANDROID_KEYSTORE_B64" | base64 --decode >"$store"
 unset ANDROID_KEYSTORE_B64
+(cd unsigned && sha256sum --check SHA256SUMS)
 mkdir -p signed
 "$tools/apksigner" sign --ks "$store" --ks-key-alias "$KEY_ALIAS" \
     --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --v4-signing-enabled false \
