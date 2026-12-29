@@ -15,7 +15,13 @@ internal enum class WalkSupport {
 
 // An explicit choice always wins, even if a capability result arrives late.
 internal fun surveyStartMode(support: WalkSupport, chosen: String?) =
-    chosen ?: if (support == WalkSupport.Supported) "Walk & Scan" else "Draw"
+    chosen
+        ?: when (support) {
+            WalkSupport.Checking -> null
+            WalkSupport.Supported -> "Walk & Scan"
+            WalkSupport.Unsupported,
+            WalkSupport.Unknown -> "Draw"
+        }
 
 private const val WALK_SUPPORT_TIMEOUT_MS = 3000L
 

@@ -1,14 +1,15 @@
 package dev.datapagan.heatmap
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class WalkSupportTest {
     @Test
     fun cameraIsDefaultOnlyWhenSupportIsConfirmed() {
         assertEquals("Walk & Scan", surveyStartMode(WalkSupport.Supported, null))
-        for (support in
-            listOf(WalkSupport.Checking, WalkSupport.Unknown, WalkSupport.Unsupported)) {
+        assertNull(surveyStartMode(WalkSupport.Checking, null))
+        for (support in listOf(WalkSupport.Unknown, WalkSupport.Unsupported)) {
             assertEquals("Draw", surveyStartMode(support, null))
         }
     }

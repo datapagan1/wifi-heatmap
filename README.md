@@ -16,7 +16,7 @@ Find out where your home Wi-Fi gets weak. Map your current connection on a floor
 
 ## Map your first floor
 
-1. Tap **New survey**, name your home and floor, then choose a starting mode. Walk & Scan is selected when ARCore compatibility is confirmed; otherwise Draw is selected. Checking compatibility may contact Google's ARCore service, but manual modes do not require the AR runtime or camera permission. You can choose a different mode at any time before continuing.
+1. Tap **New survey**, name your home and floor, then choose a starting mode. Walk & Scan is selected when ARCore compatibility is confirmed; otherwise Draw is selected once the check finishes. While checking, no mode is selected; you can choose any mode immediately or wait up to three seconds. Checking compatibility may contact Google's ARCore service, but manual modes do not require the AR runtime or camera permission. You can choose a different mode at any time before continuing.
 
    | Mode | How it works |
    | --- | --- |

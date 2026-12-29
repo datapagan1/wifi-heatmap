@@ -609,15 +609,17 @@ private fun Create(
         Button(
             enabled =
                 !busy &&
+                    mode != null &&
                     house.isNotBlank() &&
                     name.isNotBlank() &&
                     (mode != "Import" || uri != null),
             modifier = Modifier.fillMaxWidth().height(56.dp),
             onClick = {
+                val selectedMode = mode ?: return@Button
                 val base = Floor(house.trim(), name.trim())
                 if (floors.any { it.name == base.name && it.property == base.property }) {
                     error = "Open this floor from Your places to add another survey."
-                } else if (mode != "Import") finish(base, mode)
+                } else if (selectedMode != "Import") finish(base, selectedMode)
                 else {
                     val source = requireNotNull(uri)
                     val selectedPage = page.toIntOrNull() ?: 0
