@@ -204,11 +204,12 @@ private fun pingOutput(local: String, address: String): String? = runCatching {
     .getOrNull()
 
 // Use server-reported received bytes for upload. Queued bytes are not throughput.
-private suspend fun transfer(
-    client: OkHttpClient,
+internal suspend fun transfer(
+    client: WebSocket.Factory,
     req: Request,
     upload: Boolean,
     cap: Long,
+    nowNanos: () -> Long = System::nanoTime,
 ): Float = coroutineScope {
     val result = CompletableDeferred<Float>()
     var rate = 0f
@@ -219,7 +220,7 @@ private suspend fun transfer(
             req,
             object : WebSocketListener() {
                 override fun onOpen(webSocket: WebSocket, response: Response) {
-                    start = System.nanoTime()
+                    start = nowNanos()
                     if (upload)
                         launch(Dispatchers.IO) {
                             val block = kotlin.random.Random.nextBytes(65536).toByteString()
@@ -228,7 +229,7 @@ private suspend fun transfer(
                                 isActive &&
                                     !result.isCompleted &&
                                     sent < cap &&
-                                    System.nanoTime() - start < 10_000_000_000L
+                                    nowNanos() - start < 10_000_000_000L
                             ) {
                                 if (webSocket.queueSize() > 512 * 1024) {
                                     delay(2)
@@ -244,7 +245,7 @@ private suspend fun transfer(
                 override fun onMessage(webSocket: WebSocket, bytes: okio.ByteString) {
                     if (upload) return
                     received += bytes.size
-                    val elapsed = System.nanoTime() - start
+                    val elapsed = nowNanos() - start
                     if (elapsed > 0) rate = received * 8000f / elapsed
                     if (received >= cap) finish()
                 }
