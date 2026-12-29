@@ -14,7 +14,7 @@ MAX_JSON = 16_384
 MAX_LINE = 4096
 POSE_FIELDS = "id,elapsed_ns,frame_ns,segment,tracking,x,y,z,qx,qy,qz,qw,anchor_x,anchor_y,anchor_z,anchor_qx,anchor_qy,anchor_qz,anchor_qw,ground_y_m,plan_tx_m,plan_ty_m,plan_cos,plan_sin".split(",")
 WIFI_FIELDS = "id,elapsed_ns,wall_ms,pose_id,pose_age_ns,network,rssi_dbm,frequency_mhz,link_mbps,unchanged_ms,ap_identity_available,ping_ms,loss_pct,down_mbps,up_mbps,ping_outcome,ping_start_ns,ping_end_ns,speed_start_ns,speed_end_ns,plan_x_m,plan_y_m,height_m".split(",")
-DEPTH_FIELDS = "id,elapsed_ns,frame_ns,depth_ns,pose_id,kind,width,height,fx,fy,cx,cy,offset,depth_bytes,confidence_bytes".split(",")
+DEPTH_FIELDS = "id,elapsed_ns,frame_ns,depth_ns,pose_id,segment,kind,width,height,fx,fy,cx,cy,offset,depth_bytes,confidence_bytes".split(",")
 TRANSFORM = ("x", "y", "z", "qx", "qy", "qz", "qw")
 
 
@@ -84,19 +84,21 @@ class PoseIndex:
         self.elapsed = array("q")
         self.frame = array("q")
         self.tracked = bytearray()
+        self.segment = array("q")
 
     def append(self, item):
-        elapsed, frame, tracked = item
+        elapsed, frame, tracked, segment = item
         self.elapsed.append(elapsed)
         self.frame.append(-1 if frame is None else frame)
         self.tracked.append(tracked)
+        self.segment.append(segment)
 
     def __len__(self):
         return len(self.elapsed)
 
     def __getitem__(self, index):
         frame = self.frame[index]
-        return self.elapsed[index], None if frame < 0 else frame, bool(self.tracked[index])
+        return self.elapsed[index], None if frame < 0 else frame, bool(self.tracked[index]), self.segment[index]
 
 
 def read_pose_index(directory, complete, start):
@@ -104,7 +106,7 @@ def read_pose_index(directory, complete, start):
     for row in rows(directory / "poses.csv", POSE_FIELDS, complete):
         elapsed = integer(row, "elapsed_ns")
         frame = integer(row, "frame_ns", optional=True)
-        integer(row, "segment")
+        segment = integer(row, "segment")
         require(elapsed >= start, "Pose predates run")
         require(row["tracking"] in ("TRACKING", "PAUSED", "STOPPED"), "Unknown tracking state")
         camera = transform(row)
@@ -114,7 +116,7 @@ def read_pose_index(directory, complete, start):
         require(all(v is None for v in alignment) or all(v is not None for v in alignment), "Partial plan registration")
         require((camera is not None) == (row["tracking"] == "TRACKING"), "Tracking/pose mismatch")
         require(camera is not None or anchor is None, "Anchor without camera pose")
-        poses.append((elapsed, frame, camera is not None))
+        poses.append((elapsed, frame, camera is not None, segment))
     return poses
 
 
@@ -170,11 +172,14 @@ def depth_records(directory, complete, start, poses):
         frame = integer(row, "frame_ns")
         integer(row, "depth_ns")
         require(elapsed >= start, "Depth predates run")
-        pose_id = integer(row, "pose_id")
-        if pose_id >= len(poses) and not complete:
-            break
-        require(pose_id < len(poses) and poses[pose_id][2], "Invalid depth pose reference")
-        require(poses[pose_id][1] == frame, "Depth and associated pose frame differ")
+        segment = integer(row, "segment")
+        pose_id = integer(row, "pose_id", optional=True)
+        if pose_id is not None:
+            if pose_id >= len(poses) and not complete:
+                break
+            require(pose_id < len(poses) and poses[pose_id][2], "Invalid depth pose reference")
+            require(poses[pose_id][1] == frame, "Depth and associated pose frame differ")
+            require(poses[pose_id][3] == segment, "Depth and associated pose segment differ")
         require(number(row, "fx") > 0 and number(row, "fy") > 0, "Invalid focal length")
         number(row, "cx")
         number(row, "cy")
@@ -192,10 +197,11 @@ def read_capture(directory):
     manifest = read_json(paths[0])
     require(manifest.get("schema_version") == 1, "Unsupported capture version")
     require(manifest.get("mode") in ("MANUAL", "STANDALONE", "ALIGNED"), "Unknown capture mode")
-    require(manifest.get("depth_requested") in ("NONE", "RAW", "SMOOTHED", "RAW_AND_SMOOTHED"), "Unknown requested depth source")
     streams = manifest.get("streams")
-    require(isinstance(streams, list) and all(isinstance(s, str) for s in streams) and len(streams) == len(set(streams)), "Invalid stream list")
-    require({"poses", "wifi", "depth"} <= set(streams), "Required capture streams missing")
+    known = {"poses", "wifi", "raw_depth", "smoothed_depth"}
+    states = {"ENABLED", "DISABLED", "PERMISSION_DENIED", "UNAVAILABLE"}
+    require(isinstance(streams, dict) and known <= set(streams), "Required capture streams missing")
+    require(all(isinstance(streams[k], str) and streams[k] in states for k in known), "Invalid stream status")
     start = manifest.get("start_elapsed_ns")
     require(type(start) is int and start >= 0, "Invalid run start")
     complete = marker.is_file()
@@ -203,26 +209,34 @@ def read_capture(directory):
     wifi, latest = wifi_count(directory, complete, start, poses)
     latest = max(latest, max(poses.elapsed, default=start))
     depth, indexed = 0, 0
+    by_kind = {"raw_depth": 0, "smoothed_depth": 0}
+    require(not len(poses) or streams["poses"] == "ENABLED", "Pose rows in inactive source")
+    require(not wifi or streams["wifi"] == "ENABLED", "Wi-Fi rows in inactive source")
     for row, indexed in depth_records(directory, complete, start, poses):
         latest = max(latest, integer(row, "elapsed_ns"))
+        key = "raw_depth" if row["kind"] == "RAW" else "smoothed_depth"
+        require(streams[key] == "ENABLED", "Depth row in inactive source")
+        by_kind[key] += 1
         depth += 1
     result = {
         "complete": complete,
         "pose_count": len(poses),
         "wifi_count": wifi,
         "depth_count": depth,
+        "stream_status": {k: {"state": streams[k], "count": count} for k, count in {"poses":len(poses), "wifi":wifi, **by_kind}.items()},
         "unindexed_depth_bytes": paths[4].stat().st_size - indexed,
     }
-    unknown = sorted(set(streams) - {"poses", "wifi", "depth"})
+    unknown = sorted(set(streams) - known)
     if unknown:
         result["unrecognized_streams"] = unknown
     if complete:
         final = read_json(marker)
         for k in ("pose_count", "wifi_count", "depth_count"):
             require(type(final.get(k)) is int and final[k] == result[k], f"Completion {k} mismatch")
-        for k in ("dropped_poses", "dropped_wifi", "dropped_depth"):
+        for k in ("dropped_poses", "dropped_wifi", "dropped_depth", "dropped_raw_depth", "dropped_smoothed_depth"):
             require(type(final.get(k)) is int and final[k] >= 0, "Invalid drop count")
             result[k] = final[k]
+        require(result["dropped_depth"] == result["dropped_raw_depth"] + result["dropped_smoothed_depth"], "Depth drop counts mismatch")
         require(type(final.get("end_elapsed_ns")) is int and final["end_elapsed_ns"] >= latest, "Invalid run end")
         require(final.get("reason") in ("STOPPED", "STORAGE_FULL"), "Unknown completion reason")
         result["reason"] = final["reason"]
@@ -296,9 +310,10 @@ def write_frame_ply(directory, frame_id, output, space="camera"):
     require(0 <= frame_id < summary["depth_count"], "Frame not present")
     directory = Path(directory)
     row = next(r for r in rows(directory / "depth.csv", DEPTH_FIELDS, summary["complete"]) if integer(r, "id") == frame_id)
-    pose_id = integer(row, "pose_id")
-    pose = next(r for r in rows(directory / "poses.csv", POSE_FIELDS, summary["complete"]) if integer(r, "id") == pose_id)
-    camera, anchor = transform(pose), transform(pose, "anchor_")
+    pose_id = integer(row, "pose_id", optional=True)
+    require(space == "camera" or pose_id is not None, "Frame has no associated pose")
+    pose = next((r for r in rows(directory / "poses.csv", POSE_FIELDS, summary["complete"]) if integer(r, "id") == pose_id), None) if pose_id is not None else None
+    camera, anchor = (transform(pose), transform(pose, "anchor_")) if pose else (None, None)
     require(space != "anchor" or anchor is not None, "Frame has no valid anchor transform")
     confidence = integer(row, "confidence_bytes") > 0
     def points():
@@ -313,7 +328,7 @@ def write_frame_ply(directory, frame_id, output, space="camera"):
     count = sum(1 for _ in points())
     with Path(output).open("x", encoding="ascii") as ply:
         ply.write("ply\nformat ascii 1.0\n")
-        ply.write(f"comment {space} frame metres; capture segment {pose['segment']}; not globally aligned\n")
+        ply.write(f"comment {space} frame metres; capture segment {row['segment']}; not globally aligned\n")
         ply.write(f"element vertex {count}\nproperty float x\nproperty float y\nproperty float z\n")
         if confidence:
             ply.write("property uchar confidence\n")

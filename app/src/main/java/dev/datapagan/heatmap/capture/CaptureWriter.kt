@@ -4,8 +4,6 @@ import java.io.Closeable
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
-import kotlinx.serialization.json.add
-import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -18,7 +16,8 @@ private const val WIFI_HEADER =
         "unchanged_ms,ap_identity_available,ping_ms,loss_pct,down_mbps,up_mbps,ping_outcome," +
         "ping_start_ns,ping_end_ns,speed_start_ns,speed_end_ns,plan_x_m,plan_y_m,height_m\n"
 private const val DEPTH_HEADER =
-    "id,elapsed_ns,frame_ns,depth_ns,pose_id,kind,width,height,fx,fy,cx,cy,offset,depth_bytes,confidence_bytes\n"
+    "id,elapsed_ns,frame_ns,depth_ns,pose_id,segment,kind,width,height,fx,fy,cx,cy," +
+        "offset,depth_bytes,confidence_bytes\n"
 private const val TRANSFORM_FIELDS = 7
 private const val COMPLETION_RESERVE = 65_536L // Space for final marker and filesystem overhead.
 internal const val RECENT_POSE_LINKS = 4096
@@ -49,7 +48,8 @@ private constructor(
             info: CaptureInfo,
             availableSpace: () -> Long = { directory.usableSpace },
         ): CaptureWriter {
-            val metadata = captureManifest(info).encodeToByteArray()
+            val fixed = info.copy(streams = info.streams.toMap())
+            val metadata = captureManifest(fixed).encodeToByteArray()
             val initial =
                 metadata.size.toLong() +
                     POSE_HEADER.length +
@@ -69,7 +69,7 @@ private constructor(
                     it.write(metadata)
                     it.fd.sync()
                 }
-                val writer = CaptureWriter(directory, info, sinks, availableSpace)
+                val writer = CaptureWriter(directory, fixed, sinks, availableSpace)
                 opened = true
                 return writer
             } finally {
@@ -79,6 +79,7 @@ private constructor(
     }
 
     fun pose(event: CapturePose): Long {
+        requireEnabled(CaptureStream.POSES)
         require(event.elapsedNs >= info.startElapsedNs)
         val fields =
             listOf(poseCount, event.elapsedNs, event.frameNs, event.segment, event.tracking) +
@@ -93,12 +94,13 @@ private constructor(
                 )
         append(fields, sinks.poses)
         poseLinks[poseSlot(poseCount)] =
-            PoseLink(poseCount, event.elapsedNs, event.frameNs, event.camera != null)
+            PoseLink(poseCount, event.elapsedNs, event.frameNs, event.segment, event.camera != null)
         latestElapsedNs = maxOf(latestElapsedNs, event.elapsedNs)
         return poseCount++
     }
 
     fun wifi(event: CaptureWifi): Long {
+        requireEnabled(CaptureStream.WIFI)
         require(event.elapsedNs >= info.startElapsedNs)
         val age =
             event.poseId?.let {
@@ -114,8 +116,16 @@ private constructor(
 
     fun depth(event: CaptureDepth): Long {
         require(event.elapsedNs >= info.startElapsedNs)
-        val pose = requireTrackedPose(event.poseId)
-        require(pose.frameNs == event.frameNs) { "Depth frame does not match its pose" }
+        requireEnabled(
+            if (event.kind == CaptureDepthKind.RAW) CaptureStream.RAW_DEPTH
+            else CaptureStream.SMOOTHED_DEPTH
+        )
+        event.poseId?.let {
+            val pose = requireTrackedPose(it)
+            require(pose.frameNs == event.frameNs && pose.segment == event.segment) {
+                "Depth frame does not match its pose"
+            }
+        }
         val row = csv(depthFields(depthCount, depthOffset, event))
         val size = event.depth.size.toLong() + (event.confidence?.size ?: 0)
         writing(size + row.size) {
@@ -147,7 +157,9 @@ private constructor(
             put("depth_count", depthCount)
             put("dropped_poses", drops.poses)
             put("dropped_wifi", drops.wifi)
-            put("dropped_depth", drops.depth)
+            put("dropped_depth", drops.rawDepth + drops.smoothedDepth)
+            put("dropped_raw_depth", drops.rawDepth)
+            put("dropped_smoothed_depth", drops.smoothedDepth)
         }
             .toString()
             .encodeToByteArray()
@@ -167,6 +179,12 @@ private constructor(
         if (!closed) {
             closed = true
             sinks.close()
+        }
+    }
+
+    private fun requireEnabled(stream: CaptureStream) {
+        require(info.streams[stream] == CaptureStreamState.ENABLED) {
+            "Source not enabled: ${stream.wire}"
         }
     }
 
@@ -203,6 +221,7 @@ private data class PoseLink(
     val id: Long,
     val elapsedNs: Long,
     val frameNs: Long?,
+    val segment: Int,
     val tracked: Boolean,
 )
 
@@ -217,13 +236,10 @@ private fun captureManifest(info: CaptureInfo) = buildJsonObject {
     put("device_model", info.deviceModel)
     put("android_version", info.androidVersion)
     put("mode", info.mode.name)
-    put("depth_requested", info.depthRequested.name)
     put(
         "streams",
-        buildJsonArray {
-            add("poses")
-            add("wifi")
-            add("depth")
+        buildJsonObject {
+            CaptureStream.entries.forEach { put(it.wire, info.streams.getValue(it).name) }
         },
     )
     info.poseIntervalNs?.let { put("pose_interval_ns", it) }
@@ -272,6 +288,7 @@ private fun depthFields(id: Long, offset: Long, event: CaptureDepth) =
         event.frameNs,
         event.depthNs,
         event.poseId,
+        event.segment,
         event.kind,
         event.width,
         event.height,

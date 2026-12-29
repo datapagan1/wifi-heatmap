@@ -1,1 +1,1 @@
-{"schema_version":1,"run_id":"fixture","start_elapsed_ns":100,"start_wall_ms":1000,"app_version":"test","device_model":"synthetic","android_version":"35","mode":"STANDALONE","depth_requested":"RAW","streams":["poses","wifi","depth"],"arcore_version":"1.58.0"}
+{"schema_version":1,"run_id":"fixture","start_elapsed_ns":100,"start_wall_ms":1000,"app_version":"test","device_model":"synthetic","android_version":"35","mode":"STANDALONE","streams":{"poses":"ENABLED","wifi":"ENABLED","raw_depth":"ENABLED","smoothed_depth":"ENABLED"},"arcore_version":"1.58.0"}
