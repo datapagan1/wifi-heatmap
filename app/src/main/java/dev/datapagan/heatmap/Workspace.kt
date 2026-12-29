@@ -71,7 +71,7 @@ fun Workspace(
     var alpha by rememberSaveable { mutableFloatStateOf(.72f) }
     var markers by rememberSaveable { mutableStateOf(true) }
     var reset by remember { mutableIntStateOf(0) }
-    var distance by remember { mutableStateOf<Wall?>(null) }
+    var distance by retain(f.id) { mutableStateOf<Wall?>(null) }
     var consent by remember { mutableStateOf(false) }
     var job by remember { mutableStateOf<Job?>(null) }
     var measurementError by remember { mutableStateOf<String?>(null) }
@@ -454,7 +454,7 @@ fun Workspace(
             )
         }
     distance?.let { line ->
-        var length by remember { mutableStateOf("") }
+        var length by rememberSaveable(line) { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { distance = null },
             title = { Text("Set plan scale") },

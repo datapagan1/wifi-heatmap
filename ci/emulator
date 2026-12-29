@@ -74,6 +74,26 @@ if grep -Eq '^package:com\.google\.(android\.gms|ar\.core)$' <<< "$packages"; th
   echo "Android $1 unexpectedly has Google Play services or the AR runtime"
   exit 1
 fi
+# Boot-completed can precede delayed resource/overlay configuration changes (API 33
+# repeatedly relaunched MainActivity only seconds into instrumentation). Wait for a
+# quiet configuration window without clearing the logs or dropping any test API.
+started=$SECONDS
+stable_since=$SECONDS
+last_config=''
+while (( SECONDS - stable_since < 12 )); do
+  config_log=$(timeout 10 adb logcat -d -s ActivityTaskManager:I)
+  current_config=$(awk '/Config changes=/{last=$0} END{print last}' <<< "$config_log")
+  if [[ "$current_config" != "$last_config" ]]; then
+    last_config=$current_config
+    stable_since=$SECONDS
+  fi
+  if (( SECONDS - started >= 60 )); then
+    echo "Android $1 configuration did not settle before instrumentation"
+    exit 1
+  fi
+  sleep 2
+done
+echo "Android $1 configuration quiet for at least 12 seconds"
 timeout 240 adb shell am instrument -w dev.datapagan.heatmap.test/androidx.test.runner.AndroidJUnitRunner |
   tee app/build/device/results.txt
 # am instrument can return zero after an assertion failure or an empty run.
