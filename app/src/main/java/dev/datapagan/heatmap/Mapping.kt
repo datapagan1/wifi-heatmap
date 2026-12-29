@@ -2,7 +2,13 @@ package dev.datapagan.heatmap
 
 import kotlin.math.*
 
-// ARCore is Y-up. The floor uses (X,Z) and an independent vertical coordinate.
+/**
+ * Rotation and translation, without scaling, from AR coordinates to plan coordinates. ARCore is
+ * Y-up. The floor uses (X,Z) and an independent vertical coordinate.
+ *
+ * @property from point in AR metres that maps to [to].
+ * @property to the matching plan point.
+ */
 class Registration(val from: Pt, val to: Pt, val cosine: Float, val sine: Float) {
     fun map(p: Pt): Pt {
         val d = p - from
@@ -12,6 +18,13 @@ class Registration(val from: Pt, val to: Pt, val cosine: Float, val sine: Float)
     companion object {
         val identity = Registration(Pt(0f, 0f), Pt(0f, 0f), 1f, 0f)
 
+        /**
+         * Aligns two landmarks: [ar] and [plan] run from the first to the second landmark in each
+         * frame.
+         *
+         * @throws IllegalArgumentException if either distance is under 0.75 m or their ratio is
+         *   outside 0.75 to 1.25.
+         */
         fun between(ar: Wall, plan: Wall): Registration {
             val a = ar.b - ar.a
             val b = plan.b - plan.a
@@ -27,7 +40,10 @@ class Registration(val from: Pt, val to: Pt, val cosine: Float, val sine: Float)
     }
 }
 
-// Merge overlapping projections, preserving door-sized gaps and parallel walls.
+/**
+ * Merge overlapping projections, preserving door-sized gaps and parallel walls. Merged walls are
+ * marked estimated. Lines under 0.35 m are dropped.
+ */
 fun mergeWalls(lines: List<Wall>): List<Wall> {
     val result = mutableListOf<Wall>()
     for (line in lines) {
@@ -52,8 +68,10 @@ fun mergeWalls(lines: List<Wall>): List<Wall> {
     return result
 }
 
-// Prefer depth segments with visible openings over broad plane extents: a plane that runs along a
-// fitted segment, or lies in a doorway between two, is dropped, even where it reaches further.
+/**
+ * Prefer depth segments with visible openings over broad plane extents: a plane that runs along a
+ * fitted segment, or lies in a doorway between two, is dropped, even where it reaches further.
+ */
 internal fun mergeScan(fitted: List<Wall>, planes: List<Wall>): List<Wall> {
     val solid = fitted + fitted.flatMap { s -> fitted.mapNotNull { s.doorwayTo(it) } }
     return mergeWalls(fitted + planes.filterNot { plane -> solid.any { plane.runsAlong(it) } })
@@ -85,7 +103,7 @@ private const val PARALLEL_SINE = .2f
 private const val CROSSING_SINE = .3f // nearer to parallel, the crossing point is unstable
 private const val MIN_WALL_METERS = .35f
 
-// For scanned walls only: straighten to the main direction, then join ends that nearly meet.
+/** For scanned walls only: straighten to the main direction, then join ends that nearly meet. */
 internal fun tidyWalls(walls: List<Wall>) = joinCorners(straighten(walls))
 
 private fun Wall.unit() = (b - a) * (1f / (b - a).length())
@@ -202,6 +220,7 @@ private fun Wall.runsAlong(wall: Wall): Boolean {
         abs(u.cross(span)) < SAME_WALL_SINE * abs(to - from)
 }
 
+/** Depth points thinned to the first one in each 1/16 m cube, at most 180,000. Not thread-safe. */
 class Voxels {
     private val map = HashMap<Long, Point3>()
 
@@ -215,6 +234,7 @@ class Voxels {
     val size
         get() = map.size
 
+    /** Points in plan metres, with heights in metres above [floor], the AR Y of the ground. */
     fun project(alignment: Registration, floor: Float) =
         map.values.map { Point3(alignment.map(it.p), it.z - floor) }
 }
@@ -226,6 +246,7 @@ object DepthWalls {
 
     private external fun fit(data: FloatArray): FloatArray
 
+    /** Fits estimated walls to [points], whose z is the height in metres above the floor. */
     fun extract(points: List<Point3>): List<Wall> {
         val xyz = FloatArray(points.size * 3)
         points.forEachIndexed { i, point ->

@@ -10,6 +10,7 @@ import java.io.OutputStream
 import kotlin.math.*
 import kotlinx.coroutines.*
 
+/** Longest side of an imported plan, in pixels. */
 internal const val MAX_PLAN_EDGE = 2400
 internal const val STRIPE_INK = 0xff1a1a1a.toInt()
 internal const val STRIPE_EDGE = 0xffffffff.toInt()
@@ -20,6 +21,7 @@ private const val STRIPE_INK_FROM = .6f
 private const val BAND_BASELINE = 55 // below the PNG legend
 private const val WORD_RISE = 40 // legend words, above the values
 
+/** Renders [page] (from 1) on white with its longest side at [MAX_PLAN_EDGE], and closes [fd]. */
 internal fun loadPdf(fd: ParcelFileDescriptor, page: Int): Bitmap = fd.use {
     PdfRenderer(it).use { doc ->
         require(page in 1..doc.pageCount) { "Select a page between 1 and ${doc.pageCount}" }
@@ -38,6 +40,10 @@ internal fun loadPdf(fd: ParcelFileDescriptor, page: Int): Bitmap = fd.use {
     }
 }
 
+/**
+ * Decodes an image or PDF page with no side over [MAX_PLAN_EDGE]. [page] counts from 1 and applies
+ * to PDF only. Blocks the calling thread.
+ */
 fun ContentResolver.load(uri: Uri, page: Int): Bitmap {
     if (getType(uri) == "application/pdf") {
         val fd = checkNotNull(openFileDescriptor(uri, "r")) { "Could not open PDF." }
@@ -54,7 +60,11 @@ fun ContentResolver.load(uri: Uri, page: Int): Bitmap {
     }
 }
 
-// The floor is published only after the private PNG has been written successfully.
+/**
+ * Writes the plan PNG to [destination], which must not exist, and returns [base] with its height
+ * set from the image aspect ratio. The floor is returned only after the private PNG has been
+ * written successfully; on failure or cancellation the file is removed.
+ */
 internal suspend fun importPlan(
     resolver: ContentResolver,
     uri: Uri,
@@ -91,17 +101,33 @@ internal suspend fun importPlan(
     }
 }
 
+/**
+ * A rendered overlay from [lo] (top-left) to [hi] (bottom-right), in plan metres. It covers
+ * [Floor.bounds], which can be larger than the plan rectangle.
+ *
+ * @property blank every pixel is transparent: there was nothing to estimate.
+ */
 data class Raster(val image: Bitmap, val lo: Pt, val hi: Pt, val blank: Boolean)
 
+/**
+ * Draws [layer] of survey [s] on `Dispatchers.Default`.
+ *
+ * @param radius interpolation radius in metres.
+ * @param res pixels on the longer side.
+ */
 suspend fun heat(f: Floor, s: Survey, layer: Layer, radius: Float, res: Int): Raster =
     withContext(Dispatchers.Default) {
         val field = Field(layer, s.samples, f.walls, radius)
         shade(f, s, res) { p -> field.at(p)?.let { Color.BLACK or layer.rgb(it) } }
     }
 
-// Change from before to after, only where both surveys give an estimate.
-// Worse areas are striped, because worse and better are equally light.
-// No single stripe color stands out from every change color, so the dark line has a white edge.
+/**
+ * Change from before to after, only where both surveys give an estimate. The bounds are those of
+ * [after]. Parameters are as in [heat].
+ *
+ * Worse areas are striped, because worse and better are equally light. No single stripe colour
+ * stands out from every change colour, so the dark line has a white edge.
+ */
 suspend fun Floor.compare(
     after: Survey,
     before: Survey,
@@ -145,6 +171,15 @@ private fun CoroutineScope.shade(f: Floor, s: Survey, res: Int, color: (Pt) -> I
     return Raster(image, lo, hi, pixels.all { it == Color.TRANSPARENT })
 }
 
+/**
+ * Writes a PNG image of the heatmap with walls, sample points and legend to [out], without closing
+ * it.
+ *
+ * @param plan imported plan drawn underneath, or null.
+ * @param radius interpolation radius in metres.
+ * @param alpha heatmap opacity, 0 to 1.
+ * @param band a band label such as "5 GHz" to include only its samples, or null for all.
+ */
 suspend fun png(
     f: Floor,
     s: Survey,

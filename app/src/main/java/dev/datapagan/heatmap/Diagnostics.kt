@@ -14,8 +14,14 @@ import okhttp3.*
 import okio.ByteString.Companion.toByteString
 import org.json.JSONObject
 
+/**
+ * A [Sample] with the connection it was read from, so later probes can reject a changed one.
+ *
+ * @property ssid null if the name is unknown.
+ */
 internal data class WifiReading(val sample: Sample, val network: Network, val ssid: String?)
 
+/** Reads the connected Wi-Fi and runs active tests over that network. */
 class Diagnostics(private val app: Application) {
     private val cm = app.getSystemService(ConnectivityManager::class.java)
     private val wifi = app.getSystemService(WifiManager::class.java)
@@ -33,6 +39,15 @@ class Diagnostics(private val app: Application) {
         return n
     }
 
+    /**
+     * Reads the current signal as a sample at [p] (plan or AR metres, as the caller uses them),
+     * without probing.
+     *
+     * @param height metres, stored unchanged.
+     * @param auto the value of [Sample.automatic].
+     * @throws IllegalStateException if Wi-Fi is not connected, has no valid reading or changed
+     *   during the read.
+     */
     @Suppress("DEPRECATION")
     internal fun read(p: Pt, height: Float? = null, auto: Boolean = false): WifiReading {
         val n = network()
@@ -75,6 +90,11 @@ class Diagnostics(private val app: Application) {
             )
     }
 
+    /**
+     * Pings the target three times on `Dispatchers.IO` and returns the reading's sample with the
+     * result. Failures are reported in [Sample.pingOutcome], not thrown. The sample is unchanged if
+     * probing is off.
+     */
     internal suspend fun ping(reading: WifiReading, prefs: Prefs): Sample =
         withContext(Dispatchers.IO) {
             val sample = reading.sample
@@ -114,6 +134,10 @@ class Diagnostics(private val app: Application) {
             else parsePing(result, sample, host.takeIf { prefs.identifiers })
         }
 
+    /**
+     * Runs an ndt7 download, then an upload, on `Dispatchers.IO` and returns the sample with both
+     * rates in Mbps. Throws if a test fails or the Wi-Fi connection changes.
+     */
     internal suspend fun speed(reading: WifiReading, prefs: Prefs): Sample =
         withContext(Dispatchers.IO) {
             val n = reading.network
@@ -207,8 +231,11 @@ private fun pingOutput(local: String, address: String): String? = runCatching {
 
 private const val CONNECTION_CHECK_MS = 250L
 
-// Poll independently of WebSocket callbacks: a stalled transfer may have no frames at all.
-// A failed child check cancels the enclosing transfer, which closes its socket in finally.
+/**
+ * Runs [operation] while polling [current] independently of WebSocket callbacks: a stalled transfer
+ * may have no frames at all. A failed child check cancels the enclosing transfer, which closes its
+ * socket in finally.
+ */
 internal suspend fun <T> whileConnectionCurrent(
     current: () -> Boolean,
     operation: suspend () -> T,
@@ -231,7 +258,10 @@ internal suspend fun <T> whileConnectionCurrent(
     }
 }
 
-// Use server-reported received bytes for upload. Queued bytes are not throughput.
+/**
+ * One ndt7 transfer of about [cap] bytes; returns Mbps. Use server-reported received bytes for
+ * upload. Queued bytes are not throughput. There is no overall timeout; the caller sets one.
+ */
 internal suspend fun transfer(
     client: WebSocket.Factory,
     req: Request,
@@ -316,6 +346,10 @@ internal suspend fun transfer(
     }
 }
 
+/**
+ * Adds the output of the system `ping` command to [sample]: average time in ms and loss in percent.
+ * [host] becomes [Sample.target].
+ */
 internal fun parsePing(result: String, sample: Sample, host: String?): Sample {
     // An OS permission failure provides no information about packet loss.
     if ("packets transmitted" !in result) return sample.copy(pingOutcome = PingOutcome.Unavailable)
