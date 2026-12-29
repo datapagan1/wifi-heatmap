@@ -5,11 +5,18 @@ import com.google.ar.core.Anchor
 import com.google.ar.core.Camera
 import com.google.ar.core.Frame
 import com.google.ar.core.Plane
+import com.google.ar.core.Pose
 import com.google.ar.core.Session
 import com.google.ar.core.TrackingState
 
 private const val UPDATE_MS = 750L
 private const val DEFAULT_FIELD_RADIUS = 3f
+
+internal enum class FloorVisibility {
+    Waiting,
+    Outside,
+    Visible,
+}
 
 /**
  * One local tracked floor anchor and an optional translucent estimated field. GL owns AR objects.
@@ -34,7 +41,7 @@ internal class ArFloorOverlay(private val dots: SignalOverlay) {
         }
 
     @Volatile
-    var visible = false
+    var visibility = FloorVisibility.Waiting
         private set
 
     val failed: Boolean
@@ -51,7 +58,7 @@ internal class ArFloorOverlay(private val dots: SignalOverlay) {
     // Can also be called from the UI during pause/toggle; no ARCore or GL state is touched.
     fun invalidate() {
         work.invalidate()
-        visible = false
+        visibility = FloorVisibility.Waiting
     }
 
     private fun resetTracking() {
@@ -60,34 +67,47 @@ internal class ArFloorOverlay(private val dots: SignalOverlay) {
         lastUpdate = 0L
     }
 
-    private fun replaceAnchor(new: Plane?) {
+    private fun replaceAnchor(plane: Plane, pose: Pose) {
+        // If a trackable is changing or ARCore cannot allocate another anchor, keep the old one.
+        val next = runCatching { plane.createAnchor(pose) }.getOrNull() ?: return
         invalidate()
-        anchor?.detach()
-        anchor = new?.createAnchor(new.centerPose)
+        val previous = anchor
+        anchor = next
+        previous?.detach()
+    }
+
+    private fun updateAnchor(planes: List<Plane>, camera: Pose) {
+        val ground = planes.filter { it.groundBelow(camera) }
+        val lowest = ground.minByOrNull { it.centerPose.ty() }
+        val existing = anchor
+        if (existing == null || existing.trackingState == TrackingState.STOPPED) {
+            lowest?.let { replaceAnchor(it, it.anchorUnder(camera) ?: it.centerPose) }
+        } else if (existing.trackingState == TrackingState.TRACKING) {
+            val floor = existing.pose
+            if (lowest != null && lowest.centerPose.ty() < floor.ty() - FLOOR_LEVEL_TOLERANCE) {
+                // A lower observed surface supersedes a likely table. Never jump up to furniture.
+                replaceAnchor(lowest, lowest.anchorUnder(camera) ?: lowest.centerPose)
+            } else if (
+                floor.horizontal() &&
+                    floor.cameraAboveFloor(camera) &&
+                    floor.tilePosition(camera) != TilePosition.Center
+            ) {
+                relocationTarget(ground, floor, camera)?.let { replaceAnchor(it.first, it.second) }
+            }
+        }
     }
 
     private fun snapshot(ar: Session, camera: Camera, now: Long) {
-        var generation = work.generation
         val planes = ar.getAllTrackables(Plane::class.java).filter(Plane::tracked)
-        val ground =
-            planes.filter { it.groundBelow(camera.pose) }.minByOrNull { it.centerPose.ty() }
-        val existing = anchor
-        if (existing == null || existing.trackingState == TrackingState.STOPPED) {
-            replaceAnchor(ground)
-            generation = work.generation
-        } else if (
-            existing.trackingState == TrackingState.TRACKING &&
-                ground != null &&
-                ground.centerPose.ty() < existing.pose.ty() - FLOOR_LEVEL_TOLERANCE
-        ) {
-            // A lower observed surface supersedes a likely table. Never jump up to furniture.
-            replaceAnchor(ground)
-            generation = work.generation
-        }
+        updateAnchor(planes, camera.pose)
+        val generation = work.generation
         val floor = anchor?.takeIf { it.trackingState == TrackingState.TRACKING }?.pose
-        val input = floor?.let {
-            floorInput(it, planes, camera.pose, dots.floorReadings(it), radius)
-        }
+        val input =
+            floor
+                ?.takeIf { it.tilePosition(camera.pose) != TilePosition.Outside }
+                ?.let {
+                    floorInput(it, planes, camera.pose, dots.floorReadings(it), radius)
+                }
         if (input == null || input.readings.isEmpty()) invalidate()
         else work.submit(generation, now, input)
     }
@@ -101,26 +121,32 @@ internal class ArFloorOverlay(private val dots: SignalOverlay) {
             now - lastFrameAt in 0..MAX_TRACKING_AGE_MS
     }
 
-    private fun drawCurrent(camera: Camera, now: Long) {
+    private fun drawCurrent(camera: Camera, now: Long): FloorVisibility {
         val floor = anchor?.takeIf { it.trackingState == TrackingState.TRACKING }?.pose
         if (floor == null || !floor.horizontal() || !floor.cameraAboveFloor(camera.pose)) {
             invalidate()
-            return
+            return FloorVisibility.Waiting
         }
-        val result = work.current(now) ?: return
-        val tile = result.tile
-        if (tile != null && result.generation == work.generation && enabled) {
-            quad.draw(camera, floor, tile)
-            visible = true
+        val result = work.current(now)
+        val tile = result?.tile
+        return when {
+            floor.tilePosition(camera.pose) == TilePosition.Outside -> FloorVisibility.Outside
+            tile != null && result.generation == work.generation && enabled -> {
+                quad.draw(camera, floor, tile)
+                FloorVisibility.Visible
+            }
+            else -> FloorVisibility.Waiting
         }
     }
 
     fun draw(ar: Session, frame: Frame, now: Long, collecting: Boolean) {
-        visible = false
         if (!enabled || !collecting || !available) {
             resetTracking()
+            visibility = FloorVisibility.Waiting
             return
         }
+        var drawn = FloorVisibility.Waiting
+        var drawnGeneration = work.generation
         guard.render {
             if (!currentFrame(frame, now)) {
                 resetTracking()
@@ -138,15 +164,20 @@ internal class ArFloorOverlay(private val dots: SignalOverlay) {
                 lastUpdate = now
                 snapshot(ar, camera, now)
             }
-            drawCurrent(camera, now)
+            drawnGeneration = work.generation
+            drawn = drawCurrent(camera, now)
         }
         if (failed) resetTracking()
+        // Publish once per frame: do not briefly report Waiting before each successful draw.
+        visibility =
+            if (!failed && enabled && drawnGeneration == work.generation) drawn
+            else FloorVisibility.Waiting
     }
 
     fun release() {
         work.close()
         anchor?.let { runCatching { it.detach() } }
         anchor = null
-        visible = false
+        visibility = FloorVisibility.Waiting
     }
 }
