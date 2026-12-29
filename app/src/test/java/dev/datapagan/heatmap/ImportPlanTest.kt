@@ -8,6 +8,7 @@ import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -90,6 +91,27 @@ class ImportPlanTest {
                 fail("Import unexpectedly returned before cancellation")
             }
         job.cancelAndJoin()
+        assertFalse(output().exists())
+    }
+
+    @Test
+    fun cancellationAfterCreatingTheFileDeletesIt() = runBlocking {
+        lateinit var job: Job
+        var created = false
+        val destination =
+            object : File(output().path) {
+                override fun createNewFile() =
+                    super.createNewFile().also {
+                        created = it
+                        job.cancel()
+                    }
+            }
+        job =
+            launch(start = CoroutineStart.LAZY) {
+                importPlan(app.contentResolver, Uri.fromFile(image(120, 60)), 1, base, destination)
+            }
+        job.join()
+        assertTrue(created)
         assertFalse(output().exists())
     }
 }
