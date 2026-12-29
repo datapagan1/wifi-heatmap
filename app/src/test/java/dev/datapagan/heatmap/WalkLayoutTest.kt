@@ -54,6 +54,8 @@ class WalkLayoutTest {
         ui.onNodeWithText("Attic").performScrollTo().performClick()
         await("Walk & Scan")
         ui.onNodeWithText("Walk & Scan").performScrollTo().performClick()
+        await("Continue to camera")
+        ui.onNodeWithText("Continue to camera").performClick()
         await("Manual")
 
         val status = ui.onNodeWithTag("walkStatus").fetchSemanticsNode().boundsInRoot

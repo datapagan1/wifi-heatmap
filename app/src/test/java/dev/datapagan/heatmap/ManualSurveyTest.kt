@@ -44,6 +44,7 @@ class ManualSurveyTest {
         ui.onNodeWithText("New survey").performClick()
         ui.onNodeWithText("Walk & Scan").performScrollTo().performClick()
         ui.onNodeWithText("Continue").performScrollTo().performClick()
+        ui.onNodeWithText("Continue to camera").performClick()
         ui.runOnIdle {
             val request = requireNotNull(shadowOf(ui.activity).lastRequestedPermission)
             assertTrue(request.requestedPermissions.contains(Manifest.permission.CAMERA))
@@ -58,6 +59,30 @@ class ManualSurveyTest {
             PackageManager.PERMISSION_DENIED,
             app.checkSelfPermission(Manifest.permission.CAMERA),
         )
+    }
+
+    @Test
+    fun cameraPrivacyNoticeCanBeDeclinedBeforePermissionRequest() {
+        shown("New survey")
+        val app = ui.activity.application
+        disableTestArCoreService(app)
+        ui.runOnIdle { shadowOf(app).denyPermissions(Manifest.permission.CAMERA) }
+        ui.onNodeWithText("New survey").performClick()
+        ui.onNodeWithText("Walk & Scan").performScrollTo().performClick()
+        ui.onNodeWithText("Continue").performScrollTo().performClick()
+        shown("Camera mapping privacy")
+        for (link in
+            listOf("Google Play Services for AR", "Google Privacy Policy", "ARCore terms")) {
+            ui.onNodeWithText(link).performScrollTo().assertIsDisplayed()
+        }
+        ui.runOnIdle { assertNull(shadowOf(ui.activity).lastRequestedPermission) }
+        ui.onNodeWithText("Use manual").performClick()
+        shown("Survey")
+        assertEquals(
+            PackageManager.PERMISSION_DENIED,
+            app.checkSelfPermission(Manifest.permission.CAMERA),
+        )
+        ui.runOnIdle { assertNull(shadowOf(ui.activity).lastRequestedPermission) }
     }
 
     private fun assertDurable(measured: Floor) {

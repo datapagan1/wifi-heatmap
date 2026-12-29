@@ -228,7 +228,9 @@ fun App(vm: Maps, prefs: Prefs) {
             permissions.launch(needed.toTypedArray())
         }
     }
-    fun scan(pair: Wall?) =
+    var arNoticeSeen by rememberSaveable { mutableStateOf(false) }
+    var pendingScan by remember { mutableStateOf<(() -> Unit)?>(null) }
+    fun startScan(pair: Wall?) =
         request(true) {
             if (
                 vm.app.checkSelfPermission(Manifest.permission.CAMERA) ==
@@ -241,6 +243,9 @@ fun App(vm: Maps, prefs: Prefs) {
                 message("Camera access is needed for AR. Tap the map to survey manually.")
             }
         }
+    fun scan(pair: Wall?) {
+        if (arNoticeSeen) startScan(pair) else pendingScan = { startScan(pair) }
+    }
     val mapVisible = page == Page.Map && f != null && pendingDraft == null && !walkSaving
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surface,
@@ -339,6 +344,27 @@ fun App(vm: Maps, prefs: Prefs) {
                         if (f != null) WalkScreen(vm, f, prefs, diag, landmarks, ::back, ::message)
                 }
         }
+    }
+    pendingScan?.let { start ->
+        AlertDialog(
+            onDismissRequest = { pendingScan = null },
+            title = { Text("Camera mapping privacy") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) { ArPrivacyNotice() }
+            },
+            confirmButton = {
+                TextButton({
+                    pendingScan = null
+                    arNoticeSeen = true
+                    start()
+                }) {
+                    Text("Continue to camera")
+                }
+            },
+            dismissButton = {
+                TextButton({ pendingScan = null }) { Text("Use manual") }
+            },
+        )
     }
     if (pendingDraft != null) {
         val draft = pendingDraft.walkDraft!!
@@ -654,7 +680,9 @@ private fun Create(
         }
         if (mode == "Walk & Scan")
             Text(
-                "Requires ARCore and camera access. Depth capture depends on your phone. No camera footage is saved."
+                "Requires Google Play Services for AR (ARCore) and camera access. " +
+                    "Depth capture depends on your phone. WiFi Heatmap does not save raw camera footage. " +
+                    "Privacy details appear before the first camera walk."
             )
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
         Button(
@@ -778,6 +806,8 @@ private fun Settings(p: Prefs, save: (Prefs) -> Unit, back: () -> Unit) {
                 "Android location coordinates. Enabling this option also saves access point IDs " +
                 "and test destinations and includes them in CSV."
         )
+        Text("Camera mapping privacy", style = MaterialTheme.typography.titleMedium)
+        ArPrivacyNotice()
     }
 }
 
