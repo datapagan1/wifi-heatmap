@@ -257,7 +257,7 @@ fun PageColumn(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun Home(
+internal fun Home(
     floors: List<Floor>,
     create: () -> Unit,
     settings: () -> Unit,

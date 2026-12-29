@@ -66,8 +66,8 @@ class Diagnostics(private val app: Application) {
             if (!host.matches(Regex("[a-zA-Z0-9][a-zA-Z0-9.-]{0,252}"))) return@withContext sample
             val address =
                 runCatching {
-                        n.getAllByName(host).filterIsInstance<Inet4Address>().first().hostAddress
-                    }
+                    n.getAllByName(host).filterIsInstance<Inet4Address>().first().hostAddress
+                }
                     .getOrNull() ?: return@withContext sample
             val local =
                 props.linkAddresses.firstOrNull { it.address is Inet4Address }?.address?.hostAddress

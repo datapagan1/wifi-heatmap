@@ -17,10 +17,11 @@ android {
         targetSdk = 37
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64") }
         externalNativeBuild { ndkBuild { arguments += "APP_STL=c++_static" } }
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = providers.gradleProperty("releaseCode").orNull?.toInt() ?: 1
+        versionName = providers.gradleProperty("releaseName").getOrElse("0.1")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
+    buildTypes { debug { enableUnitTestCoverage = true } }
     buildFeatures { compose = true }
     testOptions { unitTests.isIncludeAndroidResources = true }
     compileOptions {
@@ -47,8 +48,34 @@ dependencies {
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.compose.tests)
     testImplementation(libs.robolectric)
+    testImplementation(libs.roborazzi)
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.tests)
     androidTestImplementation(libs.runner)
     debugImplementation(libs.compose.testManifest)
+}
+
+// Screenshot updates are explicit. Verification must never replace a reviewed image.
+val recordScreens = providers.gradleProperty("recordScreens").orNull == "true"
+tasks.withType<Test>().configureEach {
+    systemProperty("roborazzi.test.record", recordScreens)
+    systemProperty("roborazzi.test.verify", !recordScreens)
+    systemProperty("roborazzi.test.compare", !recordScreens)
+    inputs.dir("src/test/screenshots")
+}
+
+// Export resolved runtime coordinates rather than guessing transitive versions from the catalog.
+tasks.register("runtimeCoordinates") {
+    val runtime = configurations.named("releaseRuntimeClasspath")
+    val output = layout.buildDirectory.file("security/runtime.txt")
+    doLast {
+        val modules = runtime.get().incoming.resolutionResult.allComponents
+            .mapNotNull { it.id as? ModuleComponentIdentifier }
+            .map { "${it.group}:${it.module}:${it.version}" }.sorted()
+        check(modules.isNotEmpty())
+        output.get().asFile.apply {
+            parentFile.mkdirs()
+            writeText(modules.joinToString("\n"))
+        }
+    }
 }

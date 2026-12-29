@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Run only on a trusted tag. The build job never receives keystore credentials.
+set -euo pipefail
+umask 077
+: "${ANDROID_KEYSTORE_B64:?}" "${STORE_PASSWORD:?}" "${KEY_ALIAS:?}" "${KEY_PASSWORD:?}"
+tools="$ANDROID_HOME/build-tools/36.0.0"
+store=$(mktemp)
+trap 'rm -f "$store"' EXIT
+printf '%s' "$ANDROID_KEYSTORE_B64" | base64 --decode >"$store"
+unset ANDROID_KEYSTORE_B64
+mkdir -p signed
+"$tools/apksigner" sign --ks "$store" --ks-key-alias "$KEY_ALIAS" \
+    --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --v4-signing-enabled false \
+    --out signed/WiFi-Heatmap.apk unsigned/app-release-unsigned.apk
+"$tools/apksigner" verify --verbose signed/WiFi-Heatmap.apk
+"$tools/zipalign" -c -P 16 4 signed/WiFi-Heatmap.apk
+jarsigner -keystore "$store" -storepass:env STORE_PASSWORD -keypass:env KEY_PASSWORD \
+    -signedjar signed/WiFi-Heatmap.aab unsigned/app-release.aab "$KEY_ALIAS"
+jarsigner -J-Duser.language=en -verify signed/WiFi-Heatmap.aab | grep -F 'jar verified.'
+cd signed
+sha256sum WiFi-Heatmap.apk WiFi-Heatmap.aab >SHA256SUMS
+sha256sum --check SHA256SUMS

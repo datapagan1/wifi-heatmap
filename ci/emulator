@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Intended for a disposable GitHub Linux runner with KVM.
+set -euo pipefail
+export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+image="system-images;android-$1;google_apis;x86_64"
+sdkmanager --install emulator "$image"
+echo no | avdmanager create avd --name heatmap --package "$image" --device pixel_6
+sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+mkdir -p app/build/device
+emulator -avd heatmap -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader_indirect \
+  -camera-back none -camera-front none -accel on >app/build/device/emulator.log 2>&1 &
+pid=$!
+cleanup() {
+  timeout 15 adb logcat -d >app/build/device/logcat.txt || true
+  kill "$pid" || true
+}
+trap cleanup EXIT
+timeout 360 bash -c 'adb wait-for-device; until adb shell getprop sys.boot_completed | grep -q 1; do sleep 3; done'
+adb shell input keyevent 82
+for setting in animator_duration_scale window_animation_scale transition_animation_scale; do
+  adb shell settings put global "$setting" 0
+done
+adb install -t app/build/outputs/apk/debug/app-debug.apk
+adb install -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+timeout 240 adb shell am instrument -w dev.datapagan.heatmap.test/androidx.test.runner.AndroidJUnitRunner |
+  tee app/build/device/results.txt
+# am instrument can return zero after an assertion failure or an empty run.
+grep -Eq '^OK \(([2-9]|[1-9][0-9]+) tests\)' app/build/device/results.txt

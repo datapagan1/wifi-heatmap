@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+apk=${1:-app/build/outputs/apk/debug/app-debug.apk}
+"$ANDROID_HOME/build-tools/36.0.0/aapt2" dump permissions "$apk" |
+  sed -nE "s/^uses-permission[^:]*: name='([^']+)'.*/\1/p" |
+  LC_ALL=C sort -u | diff -u ci/permissions.txt -

@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Validate only commits introduced by this PR, excluding GitHub's merge commits.
+set -euo pipefail
+subjects=$(git log --format=%s --no-merges "$1..$2")
+pattern='^(build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)(\([[:alnum:]_./-]+\))?!?: [^[:space:]].*$'
+while IFS= read -r subject; do
+  if ! [[ $subject =~ $pattern ]]; then
+    printf "Expected a Commitizen subject such as 'fix(editor): align shared walls'. Got %q\n" "$subject" >&2
+    exit 1
+  fi
+done <<< "$subjects"

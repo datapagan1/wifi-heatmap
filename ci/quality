@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -euo pipefail
+ci/tool actionlint
+mapfile -d '' -t files < <(find app/src -name '*.kt' -print0)
+ci/tool ktfmt --kotlinlang-style --dry-run --set-exit-if-changed "${files[@]}"
+ci/tool detekt --input app/src --build-upon-default-config --baseline ci/detekt-baseline.xml
+mkdir -p app/build/host
+g++ -std=c++17 -Wall -Wextra -Werror app/src/main/jni/walls.cpp app/src/test/cpp/walls_test.cpp -o app/build/host/walls-test
+app/build/host/walls-test
