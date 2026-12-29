@@ -3,6 +3,7 @@ package dev.datapagan.heatmap
 import android.Manifest
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
+import android.net.LinkProperties
 import android.net.NetworkCapabilities
 import android.net.NetworkInfo
 import android.net.wifi.WifiManager
@@ -64,17 +65,21 @@ class SsidInterfaceTest {
             shadowCm.setActiveNetworkInfo(netInfo)
             val caps = ShadowNetworkCapabilities.newInstance()
             shadowOf(caps).addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
-            shadowCm.setNetworkCapabilities(requireNotNull(cm.activeNetwork), caps)
+            val network = requireNotNull(cm.activeNetwork)
+            shadowCm.setNetworkCapabilities(network, caps)
+            // No default gateway: the default optional ping returns without network traffic.
+            shadowCm.setLinkProperties(network, LinkProperties())
             val wifi = app.getSystemService(WifiManager::class.java)
             val info = ShadowWifiInfo.newInstance()
             shadowOf(info).setRssi(-60)
             shadowOf(info).setFrequency(5180)
             shadowOf(wifi).setConnectionInfo(info)
             assertNull(knownSsid(info.ssid))
-            vm.settings(Prefs(probe = false, identifiers = false))
+            val fixture = Diagnostics(app).read(Pt(0f, 0f))
+            assertEquals(-60, fixture.sample.rssi)
+            assertNull(fixture.ssid)
             vm.save(floor)
         }
-        ui.waitUntil(5000) { !vm.prefs.value.probe }
         assertEquals(
             PackageManager.PERMISSION_DENIED,
             app.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION),
