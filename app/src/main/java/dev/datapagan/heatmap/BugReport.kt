@@ -11,6 +11,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -24,7 +25,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.core.net.toUri
 
 // Keeps the saved draft well inside Android's saved-state size limit.
-private const val MAX_REPORT_CHARS = 20_000
+internal const val MAX_REPORT_CHARS = 20_000
+
+private const val TOO_LONG =
+    "That change was not made: the report would be over 20,000 characters. Add less text."
 
 // GitHub rejects very long addresses, and signing in wraps and re-encodes this one.
 internal const val MAX_ISSUE_URL_CHARS = 6000
@@ -39,7 +43,7 @@ internal fun bugReportTemplate(context: Context): String {
             else -> "unknown"
         }
     val depth = knownDepthSupport?.let { if (it) "supported" else "not supported" } ?: "unknown"
-    return "What happened:\n\n\nWhat I expected:\n\n\n" +
+    return "What happened:\n\n\nWhat I expected:\n\n\nSteps to reproduce:\n\n\n" +
         "App version: ${app.versionName}\n" +
         "Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\n" +
         "Phone: ${Build.MANUFACTURER} ${Build.MODEL}\n" +
@@ -52,12 +56,19 @@ internal fun issueUrl(body: String) =
 
 @Suppress("FunctionNaming")
 @Composable
-internal fun BugReportPage(draft: String?, change: (String) -> Unit, back: () -> Unit) {
+internal fun BugReportPage(draft: String?, change: (String?) -> Unit, back: () -> Unit) {
     val context = LocalContext.current
     val text = draft ?: bugReportTemplate(context)
-    var noBrowser by rememberSaveable { mutableStateOf(false) }
-    val url = issueUrl(text)
-    val tooLong = url.length > MAX_ISSUE_URL_CHARS
+    var problem by rememberSaveable { mutableStateOf<String?>(null) }
+    fun launch(intent: Intent, failure: String) {
+        problem =
+            try {
+                context.startActivity(intent)
+                null
+            } catch (_: ActivityNotFoundException) {
+                failure
+            }
+    }
     PageColumn {
         Header("Report a bug", back)
         Text(
@@ -66,47 +77,69 @@ internal fun BugReportPage(draft: String?, change: (String) -> Unit, back: () ->
         )
         OutlinedTextField(
             text,
-            { change(it.take(MAX_REPORT_CHARS)) },
+            {
+                // Refused whole: cutting it would lose the end of a paste without a word.
+                val fits = it.length <= MAX_REPORT_CHARS
+                if (fits) change(it)
+                problem = if (fits) null else TOO_LONG
+            },
             Modifier.fillMaxWidth(),
             label = { Text("Report text") },
         )
-        if (tooLong)
+        problem?.let {
             Text(
-                "Too long for a GitHub link. Shorten it, or use Share or copy and paste it " +
-                    "into a new issue.",
-                color = MaterialTheme.colorScheme.error,
-            )
-        Button(
-            {
-                try {
-                    context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
-                    noBrowser = false
-                } catch (_: ActivityNotFoundException) {
-                    noBrowser = true
-                }
-            },
-            Modifier.fillMaxWidth(),
-            enabled = !tooLong,
-        ) {
-            Text("Open on GitHub")
-        }
-        OutlinedButton(
-            {
-                val send =
-                    Intent(Intent.ACTION_SEND)
-                        .setType("text/plain")
-                        .putExtra(Intent.EXTRA_TEXT, text)
-                context.startActivity(Intent.createChooser(send, null))
-            },
-            Modifier.fillMaxWidth(),
-        ) {
-            Text("Share or copy")
-        }
-        if (noBrowser)
-            Text(
-                "No browser found. Your text is still here; use Share or copy.",
+                it,
                 Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 color = MaterialTheme.colorScheme.error,
             )
+        }
+        ReportButtons(text, ::launch)
+        TextButton(
+            {
+                change(null)
+                problem = null
+            },
+            enabled = draft != null,
+        ) {
+            Text("Discard my text")
+        }
+    }
+}
+
+@Suppress("FunctionNaming")
+@Composable
+private fun ReportButtons(text: String, launch: (Intent, String) -> Unit) {
+    val url = issueUrl(text)
+    val tooLong = url.length > MAX_ISSUE_URL_CHARS
+    if (tooLong)
+        Text(
+            "Too long for a GitHub link. Shorten it, or use Share or copy and paste it " +
+                "into a new issue.",
+            color = MaterialTheme.colorScheme.error,
+        )
+    Button(
+        {
+            launch(
+                Intent(Intent.ACTION_VIEW, url.toUri()),
+                "No browser found. Your text is still here; use Share or copy.",
+            )
+        },
+        Modifier.fillMaxWidth(),
+        enabled = !tooLong,
+    ) {
+        Text("Open on GitHub")
+    }
+    OutlinedButton(
+        {
+            val send =
+                Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+            launch(
+                Intent.createChooser(send, null),
+                "No app to share with was found. Your text is still here.",
+            )
+        },
+        Modifier.fillMaxWidth(),
+    ) {
+        Text("Share or copy")
     }
 }

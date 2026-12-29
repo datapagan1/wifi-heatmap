@@ -19,7 +19,7 @@ No release is published yet. This is the planned behaviour once releases exist.
 
 ## Report a bug
 
-Use **Settings → Report a bug**. You can edit the whole text first; it holds what you type, the app version, Android version, phone model and, if the app already knows it, AR and Depth support. **Open on GitHub** sends it to GitHub, where issues are public; **Share or copy** hands it to an app you pick.
+Use **Settings → Report a bug**. You can edit the whole text first; it holds what you type, the app version, Android version, phone model and, if the app already knows it, AR and Depth support. **Open on GitHub** sends it to GitHub, where issues are public; **Share or copy** hands it to an app you pick. The app keeps your text while you look elsewhere in it; **Discard my text** removes it.
 
 ## Choose a survey mode
 

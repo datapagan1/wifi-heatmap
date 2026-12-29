@@ -58,7 +58,7 @@ class BugReportTest {
 
     private fun template(ar: String, depth: String): String {
         val app = ui.activity.packageManager.getPackageInfo(ui.activity.packageName, 0)
-        return "What happened:\n\n\nWhat I expected:\n\n\n" +
+        return "What happened:\n\n\nWhat I expected:\n\n\nSteps to reproduce:\n\n\n" +
             "App version: ${app.versionName}\n" +
             "Android: 15 (API 35)\n" +
             "Phone: Example Phone 1\n" +
@@ -141,6 +141,10 @@ class BugReportTest {
             .performScrollTo()
             .assertIsDisplayed()
         field().assertTextContains(TYPED)
+        press("Share or copy")
+        ui.onNodeWithText("No app to share with was found.", substring = true).assertExists()
+        ui.onNodeWithText("No browser found.", substring = true).assertDoesNotExist()
+        field().assertTextContains(TYPED)
         shadowOf(ui.activity.application).checkActivities(false)
         press("Share or copy")
         ui.runOnIdle {
@@ -167,6 +171,34 @@ class BugReportTest {
     }
 
     @Test
+    fun discardedTextIsGoneAndTheReportStartsAfresh() {
+        phone()
+        open()
+        ui.onNodeWithText("Discard my text").performScrollTo().assertIsNotEnabled()
+        field().performTextReplacement(TYPED)
+        press("Discard my text")
+        field().assertTextContains(template("unknown", "unknown"))
+        ui.activityRule.scenario.recreate()
+        field().assertTextContains(template("unknown", "unknown"))
+    }
+
+    @Test
+    fun textOverTheLimitIsRefusedWithAMessageAndNeverCut() {
+        open()
+        val full = "a".repeat(MAX_REPORT_CHARS)
+        field().performTextReplacement(full)
+        ui.onNodeWithText("That change was not made", substring = true).assertDoesNotExist()
+        field().performTextReplacement("$TYPED$full")
+        ui.onNodeWithText("That change was not made", substring = true)
+            .performScrollTo()
+            .assertIsDisplayed()
+        field().assertTextContains(full)
+        field().performTextReplacement(TYPED)
+        ui.onNodeWithText("That change was not made", substring = true).assertDoesNotExist()
+        field().assertTextContains(TYPED)
+    }
+
+    @Test
     fun longTextIsNotCutIntoALink() {
         open()
         val long = "é".repeat(MAX_ISSUE_URL_CHARS / 6 + 1)
@@ -182,7 +214,7 @@ class BugReportTest {
         open()
         ui.onNodeWithContentDescription("Back").assertHasClickAction()
         field().performScrollTo().assertTextContains("Report text")
-        for (label in listOf("Open on GitHub", "Share or copy")) {
+        for (label in listOf("Open on GitHub", "Share or copy", "Discard my text")) {
             ui.onNodeWithText(label).performScrollTo().assertIsDisplayed().assertHasClickAction()
         }
         ui.onNodeWithText("GitHub issues are public.", substring = true)
