@@ -208,10 +208,14 @@ fun Workspace(
                                 )
                             "Survey" -> {
                                 Text(
-                                    inspection?.summary()
+                                    measurementError
+                                        ?: inspection?.summary()
                                         ?: if (selected == null)
                                             "Tap where you’re standing, or start a walk."
                                         else "Point selected · stay still while measuring.",
+                                    color =
+                                        if (measurementError == null) LocalContentColor.current
+                                        else MaterialTheme.colorScheme.error,
                                     style = MaterialTheme.typography.bodyMedium,
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -232,9 +236,6 @@ fun Workspace(
                                         FilledTonalButton({ consent = true }) { Text("Speed test") }
                                         TextButton({ change("Survey") }) { Text("Clear") }
                                     }
-                                }
-                                measurementError?.let {
-                                    Text(it, color = MaterialTheme.colorScheme.error)
                                 }
                                 Legend(layer)
                             }

@@ -10,9 +10,11 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.printToString
 import androidx.lifecycle.ViewModelProvider
 import androidx.room.Room
 import kotlinx.coroutines.runBlocking
@@ -77,6 +79,31 @@ class ManualSurveyTest {
     }
 
     @Suppress("DEPRECATION")
+    private fun assertDisconnectedMeasurement() {
+        val app = ui.activity.application
+        ui.runOnIdle {
+            val cm = app.getSystemService(ConnectivityManager::class.java)
+            shadowOf(cm).setActiveNetworkInfo(null)
+            assertNull(cm.activeNetwork)
+            val failure = runCatching { Diagnostics(app).read(Pt(0f, 0f)) }.exceptionOrNull()
+            assertEquals("Connect to Wi-Fi before measuring.", failure?.message)
+        }
+        ui.onNodeWithText("Measure").performScrollTo().performClick()
+        try {
+            ui.waitUntil(15000) {
+                ui.onAllNodesWithText("Connect to Wi-Fi before measuring.", useUnmergedTree = true)
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+        } catch (e: Exception) {
+            throw AssertionError(ui.onRoot(useUnmergedTree = true).printToString(), e)
+        }
+        ui.onNodeWithText("Connect to Wi-Fi before measuring.")
+            .performScrollTo()
+            .assertIsDisplayed()
+    }
+
+    @Suppress("DEPRECATION")
     @Test
     fun cameraDenialThenWifiRetryProducesDurableManualSignalSurvey() {
         shown("New survey")
@@ -97,20 +124,7 @@ class ManualSurveyTest {
         val floor = requireNotNull(vm.floors.value?.singleOrNull())
         ui.onNodeWithText("Survey").performClick()
         canvas.performTouchInput { click(center) }
-        ui.runOnIdle {
-            val cm = app.getSystemService(ConnectivityManager::class.java)
-            shadowOf(cm).setActiveNetworkInfo(null)
-            assertNull(cm.activeNetwork)
-        }
-        ui.onNodeWithText("Measure").performScrollTo().performClick()
-        ui.waitUntil(15000) {
-            ui.onAllNodesWithText("Connect to Wi-Fi before measuring.")
-                .fetchSemanticsNodes()
-                .isNotEmpty()
-        }
-        ui.onNodeWithText("Connect to Wi-Fi before measuring.")
-            .performScrollTo()
-            .assertIsDisplayed()
+        assertDisconnectedMeasurement()
         assertTrue(vm.floors.value!!.single().surveys.single().samples.isEmpty())
         assertEquals(floor.walls, vm.floors.value!!.single().walls)
 
