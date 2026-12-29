@@ -14,6 +14,7 @@
 - **Manual fallbacks:** draw rooms and doors or import a PNG, JPEG or PDF plan and calibrate its scale. Manual surveys do not require a camera or Google Play services.
 - **One network, multiple access points:** a survey maps a single Wi-Fi name (SSID); roaming across access points with the same SSID is supported. A different known SSID is not merged into that survey.
 - **Coverage and connection metrics:** visualize signal strength, latency, packet loss, download and upload throughput where measurements exist. Colored estimates between readings are not measurements; unsampled areas remain distinct.
+- **Before and after:** compare two surveys of the same floor on one map to see where a layer got better or worse.
 - **Local control:** saved plans and readings stay on the device until exported; CSV, PNG and PLY exports are available. Active speed tests require consent.
 
 **Early prototype for Android 10 and newer.** Walk & Scan requires an ARCore-compatible phone and the separate Google Play Services for AR runtime. Android may prompt you to install or update that runtime. Room geometry export requires ARCore Depth and a detected floor; camera-derived plans can be incomplete or inaccurate. The app maps the current Wi-Fi connection; it is not a scanner for every nearby network or an AP identity/security detector. Physical accuracy and release readiness are still under validation.

@@ -11,6 +11,12 @@ The app reports the Wi-Fi connection the phone actually uses, not every network 
 
 A low throughput value is not proof of weak radio coverage. A router may ignore ping even when Wi-Fi works. A missing measurement is not a zero result. The estimate uses nearby readings within the configured radius and walls to block interpolation across solid boundaries. It is not a full radio propagation model; wall mistakes, interference and sparse samples can make it inaccurate.
 
+## Compare two surveys
+
+When a floor has more than one survey, **Layers** offers **Compare with**. Open the newer survey (in **Details**), then choose the earlier one as the baseline. The map shows the open survey minus the baseline: blue is better, light neutral is unchanged and orange-brown is worse. Better means a stronger signal, lower ping or loss, or higher throughput. The colors stop changing at 40% of the layer's legend range, for example 20 dB for signal or 40 ms for ping.
+
+Only areas with an estimate in both surveys are colored. The band filter applies to both, and the legend warns if their bands or known network names differ. Measured dots are hidden while comparing. The PNG export does not include the comparison.
+
 ## Network name, APs and bands
 
 Roaming among access points that broadcast the same SSID can remain in one survey. The app requests precise location only when the access-point identifier collection preference is enabled; with defaults, Android may hide SSID or BSSID and surveys may remain network not verified. You can optionally grant precise location in Android app settings without enabling identifier persistence, or enable identifier collection (which allows BSSID/test destinations to be stored and exported). Availability still depends on platform and connection; no guarantee of identity. See [privacy](privacy-and-recovery.md). Unknown SSID observations are saved but the survey remains marked network not verified; seeing the name later does not retroactively verify old readings. A different known name must not be mixed into that survey.
