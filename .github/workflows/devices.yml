@@ -8,6 +8,7 @@ on:
       - 'gradle.properties'
       - 'gradlew*'
       - 'ci/emulator'
+      - 'ci/check'
       - '.github/actions/**'
       - '.github/workflows/devices.yml'
   schedule:
@@ -23,7 +24,23 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  build-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/android
+      - run: ci/check ./gradlew assembleDebug assembleDebugAndroidTest
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: device-apks
+          path: app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
+          retention-days: 1
   emulator:
+    needs: build-tests
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     strategy:
@@ -34,10 +51,12 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: ./.github/actions/android
-      - run: ./gradlew assembleDebug assembleDebugAndroidTest
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: device-apks
+          path: app/build/outputs/apk
       - name: Test JNI and manual surveying without camera permission
-        run: ci/emulator "${{ matrix.api }}"
+        run: ci/check ci/emulator "${{ matrix.api }}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:

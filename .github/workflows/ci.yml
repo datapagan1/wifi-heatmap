@@ -42,7 +42,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/android
       - name: Build, lint, simulate surveys and verify screenshots
-        run: ./gradlew --continue assembleDebug assembleDebugAndroidTest lintDebug createDebugUnitTestCoverageReport
+        run: ci/check ./gradlew --continue assembleDebug assembleDebugAndroidTest lintDebug createDebugUnitTestCoverageReport
       - name: Check merged APK permissions
         run: ci/permissions
       - name: Verify test discovery and report results
