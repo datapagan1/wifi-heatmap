@@ -61,6 +61,7 @@ fun Workspace(
     var distance by remember { mutableStateOf<Wall?>(null) }
     var consent by remember { mutableStateOf(false) }
     var job by remember { mutableStateOf<Job?>(null) }
+    var measurementError by remember { mutableStateOf<String?>(null) }
     val haptic = LocalHapticFeedback.current
     val undo = remember { mutableStateListOf<List<Wall>>() }
     val redo = remember { mutableStateListOf<List<Wall>>() }
@@ -81,49 +82,58 @@ fun Workspace(
     fun change(next: String) {
         selected = null
         inspection = null
+        measurementError = null
         mode = next
     }
     fun record(speed: Boolean) {
         val pt = selected ?: return
-        job = scope.launch {
-            try {
-                val reading = diag.read(pt)
-                // Validate before any external probe, and again against the current saved survey.
-                s.bindSsid(reading.ssid)
-                val result = if (speed) diag.speed(reading, prefs) else diag.ping(reading, prefs)
-                val r = if (prefs.identifiers) result else result.copy(bssid = null, target = null)
-                ensureActive()
-                val floor = vm.floors.value!!.first { it.id == f.id }
-                vm.save(
-                    floor.copy(
-                        surveys =
-                            floor.surveys.map {
-                                if (it.id == s.id)
-                                    it.bindSsid(reading.ssid).copy(samples = it.samples + r)
-                                else it
-                            }
+        measurementError = null
+        // Assign before running: an immediate read failure must not leave a completed job set.
+        job =
+            scope.launch(start = CoroutineStart.LAZY) {
+                try {
+                    val reading = diag.read(pt)
+                    // Validate before any external probe, and again against the current saved
+                    // survey.
+                    s.bindSsid(reading.ssid)
+                    val result =
+                        if (speed) diag.speed(reading, prefs) else diag.ping(reading, prefs)
+                    val r =
+                        if (prefs.identifiers) result else result.copy(bssid = null, target = null)
+                    ensureActive()
+                    val floor = vm.floors.value!!.first { it.id == f.id }
+                    vm.save(
+                        floor.copy(
+                            surveys =
+                                floor.surveys.map {
+                                    if (it.id == s.id)
+                                        it.bindSsid(reading.ssid).copy(samples = it.samples + r)
+                                    else it
+                                }
+                        )
                     )
-                )
-                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                selected = null
-                inspection = r
-                if (prefs.probe && !speed && r.loss == null)
-                    message("Signal saved. Ping unavailable. Check router and local access.")
-                if (speed) layer = Layer.Download
-            } catch (_: TimeoutCancellationException) {
-                message("Test timed out.")
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                message(e.message ?: "Could not measure Wi-Fi.")
-            } finally {
-                job = null
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    selected = null
+                    inspection = r
+                    if (prefs.probe && !speed && r.loss == null)
+                        message("Signal saved. Ping unavailable. Check router and local access.")
+                    if (speed) layer = Layer.Download
+                } catch (_: TimeoutCancellationException) {
+                    measurementError = "Test timed out."
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    measurementError = e.message ?: "Could not measure Wi-Fi."
+                } finally {
+                    job = null
+                }
             }
-        }
+        job?.start()
     }
 
     fun tap(p: Pt) {
         if (job != null) return
+        measurementError = null
         val a = selected
         when (mode) {
             "Edit" -> {
@@ -222,6 +232,9 @@ fun Workspace(
                                         FilledTonalButton({ consent = true }) { Text("Speed test") }
                                         TextButton({ change("Survey") }) { Text("Clear") }
                                     }
+                                }
+                                measurementError?.let {
+                                    Text(it, color = MaterialTheme.colorScheme.error)
                                 }
                                 Legend(layer)
                             }

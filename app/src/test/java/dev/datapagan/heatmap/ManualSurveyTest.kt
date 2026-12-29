@@ -17,6 +17,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.room.Room
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -96,8 +97,20 @@ class ManualSurveyTest {
         val floor = requireNotNull(vm.floors.value?.singleOrNull())
         ui.onNodeWithText("Survey").performClick()
         canvas.performTouchInput { click(center) }
+        ui.runOnIdle {
+            val cm = app.getSystemService(ConnectivityManager::class.java)
+            shadowOf(cm).setActiveNetworkInfo(null)
+            assertNull(cm.activeNetwork)
+        }
         ui.onNodeWithText("Measure").performScrollTo().performClick()
-        shown("Connect to Wi-Fi before measuring.")
+        ui.waitUntil(15000) {
+            ui.onAllNodesWithText("Connect to Wi-Fi before measuring.")
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+        ui.onNodeWithText("Connect to Wi-Fi before measuring.")
+            .performScrollTo()
+            .assertIsDisplayed()
         assertTrue(vm.floors.value!!.single().surveys.single().samples.isEmpty())
         assertEquals(floor.walls, vm.floors.value!!.single().walls)
 
