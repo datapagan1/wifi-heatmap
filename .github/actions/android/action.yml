@@ -14,6 +14,9 @@ runs:
     - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
       with:
         validate-wrappers: true
+        # A partial PR cache from an emulator build must not shadow another job’s main cache.
+        # Supported by the pinned setup-gradle action; recheck on version upgrades.
+        gradle-home-cache-strict-match: true
         # GitHub scopes a PR's cache to its merge ref. Keep forks read-only.
         cache-read-only: >-
           ${{ github.ref_name != github.event.repository.default_branch &&
