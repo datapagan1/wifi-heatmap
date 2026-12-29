@@ -3,17 +3,15 @@
 The capture is local, personal data. The CLI reports counts, never identifiers or positions.
 """
 import argparse
+from array import array
 import csv
 import json
 import math
 from pathlib import Path
 import struct
 
-MAX_BYTES = 1_073_741_824
 MAX_JSON = 16_384
 MAX_LINE = 4096
-MAX_POSES = 2_000_000
-MAX_PIXELS = 4_194_304
 POSE_FIELDS = "id,elapsed_ns,frame_ns,segment,tracking,x,y,z,qx,qy,qz,qw,anchor_x,anchor_y,anchor_z,anchor_qx,anchor_qy,anchor_qz,anchor_qw,ground_y_m,plan_tx_m,plan_ty_m,plan_cos,plan_sin".split(",")
 WIFI_FIELDS = "id,elapsed_ns,wall_ms,pose_id,pose_age_ns,network,rssi_dbm,frequency_mhz,link_mbps,unchanged_ms,ap_identity_available,ping_ms,loss_pct,down_mbps,up_mbps,ping_outcome,ping_start_ns,ping_end_ns,speed_start_ns,speed_end_ns,plan_x_m,plan_y_m,height_m".split(",")
 DEPTH_FIELDS = "id,elapsed_ns,frame_ns,depth_ns,pose_id,kind,width,height,fx,fy,cx,cy,offset,depth_bytes,confidence_bytes".split(",")
@@ -80,11 +78,30 @@ def transform(row, prefix=""):
     return tuple(fields)
 
 
+class PoseIndex:
+    """Compact numeric index; no arbitrary recording-wide limit."""
+    def __init__(self):
+        self.elapsed = array("q")
+        self.frame = array("q")
+        self.tracked = bytearray()
+
+    def append(self, item):
+        elapsed, frame, tracked = item
+        self.elapsed.append(elapsed)
+        self.frame.append(-1 if frame is None else frame)
+        self.tracked.append(tracked)
+
+    def __len__(self):
+        return len(self.elapsed)
+
+    def __getitem__(self, index):
+        frame = self.frame[index]
+        return self.elapsed[index], None if frame < 0 else frame, bool(self.tracked[index])
+
+
 def read_pose_index(directory, complete, start):
-    # Store only the time/frame/tracking relationship for cross-stream references.
-    poses = []
+    poses = PoseIndex()
     for row in rows(directory / "poses.csv", POSE_FIELDS, complete):
-        require(len(poses) < MAX_POSES, "Pose index exceeds reader bound")
         elapsed = integer(row, "elapsed_ns")
         frame = integer(row, "frame_ns", optional=True)
         integer(row, "segment")
@@ -138,7 +155,7 @@ def depth_records(directory, complete, start, poses):
     for row in rows(directory / "depth.csv", DEPTH_FIELDS, complete):
         width, height = integer(row, "width"), integer(row, "height")
         pixels = width * height
-        require(0 < pixels <= MAX_PIXELS, "Invalid depth dimensions")
+        require(width > 0 and height > 0, "Invalid depth dimensions")
         require(row["kind"] in ("RAW", "SMOOTHED"), "Unknown depth source")
         depth, confidence = integer(row, "depth_bytes"), integer(row, "confidence_bytes")
         require(depth == 2 * pixels, "Invalid depth length")
@@ -172,20 +189,19 @@ def read_capture(directory):
     marker = directory / "complete.json"
     if marker.is_file():
         paths.append(marker)
-    size = sum(p.stat().st_size for p in paths)
-    require(size <= MAX_BYTES, "Capture exceeds format size bound")
     manifest = read_json(paths[0])
     require(manifest.get("schema_version") == 1, "Unsupported capture version")
     require(manifest.get("mode") in ("MANUAL", "STANDALONE", "ALIGNED"), "Unknown capture mode")
     require(manifest.get("depth_requested") in ("NONE", "RAW", "SMOOTHED", "RAW_AND_SMOOTHED"), "Unknown requested depth source")
-    max_bytes = manifest.get("max_bytes")
-    require(type(max_bytes) is int and size <= max_bytes <= MAX_BYTES, "Capture exceeds declared size bound")
+    streams = manifest.get("streams")
+    require(isinstance(streams, list) and all(isinstance(s, str) for s in streams) and len(streams) == len(set(streams)), "Invalid stream list")
+    require({"poses", "wifi", "depth"} <= set(streams), "Required capture streams missing")
     start = manifest.get("start_elapsed_ns")
     require(type(start) is int and start >= 0, "Invalid run start")
     complete = marker.is_file()
     poses = read_pose_index(directory, complete, start)
     wifi, latest = wifi_count(directory, complete, start, poses)
-    latest = max(latest, max((p[0] for p in poses), default=start))
+    latest = max(latest, max(poses.elapsed, default=start))
     depth, indexed = 0, 0
     for row, indexed in depth_records(directory, complete, start, poses):
         latest = max(latest, integer(row, "elapsed_ns"))
@@ -197,6 +213,9 @@ def read_capture(directory):
         "depth_count": depth,
         "unindexed_depth_bytes": paths[4].stat().st_size - indexed,
     }
+    unknown = sorted(set(streams) - {"poses", "wifi", "depth"})
+    if unknown:
+        result["unrecognized_streams"] = unknown
     if complete:
         final = read_json(marker)
         for k in ("pose_count", "wifi_count", "depth_count"):
@@ -205,7 +224,17 @@ def read_capture(directory):
             require(type(final.get(k)) is int and final[k] >= 0, "Invalid drop count")
             result[k] = final[k]
         require(type(final.get("end_elapsed_ns")) is int and final["end_elapsed_ns"] >= latest, "Invalid run end")
+        require(final.get("reason") in ("STOPPED", "STORAGE_FULL"), "Unknown completion reason")
+        result["reason"] = final["reason"]
     return result
+
+
+def _camera_point(i, millimetres, quality, width, fx, fy, cx, cy):
+    if millimetres == 0 or quality == 0:
+        return None
+    x, y = i % width, i // width
+    z = millimetres / 1000
+    return ((x - cx) * z / fx, -(y - cy) * z / fy, -z, quality)
 
 
 def camera_points(depth, confidence, width, height, fx, fy, cx, cy):
@@ -213,11 +242,32 @@ def camera_points(depth, confidence, width, height, fx, fy, cx, cy):
     require(len(depth) == width * height * 2, "Wrong depth payload length")
     require(not confidence or len(confidence) == width * height, "Wrong confidence payload length")
     for i, (millimetres,) in enumerate(struct.iter_unpack("<H", depth)):
-        if millimetres == 0 or confidence and confidence[i] == 0:
-            continue
-        x, y = i % width, i // width
-        z = millimetres / 1000
-        yield ((x - cx) * z / fx, -(y - cy) * z / fy, -z, confidence[i] if confidence else None)
+        point = _camera_point(i, millimetres, confidence[i] if confidence else None, width, fx, fy, cx, cy)
+        if point is not None:
+            yield point
+
+
+def frame_points(stream, row):
+    """Read large payloads in fixed working buffers; dimensions have no artificial format cap."""
+    width, height = integer(row, "width"), integer(row, "height")
+    total = width * height
+    offset = integer(row, "offset")
+    depth_size, confidence_size = integer(row, "depth_bytes"), integer(row, "confidence_bytes")
+    fx, fy, cx, cy = [number(row, k) for k in ("fx", "fy", "cx", "cy")]
+    for start in range(0, total, 32768):
+        n = min(total - start, 32768)
+        stream.seek(offset + 2 * start)
+        raw = stream.read(2 * n)
+        require(len(raw) == 2 * n, "Depth changed during reconstruction")
+        quality = b""
+        if confidence_size:
+            stream.seek(offset + depth_size + start)
+            quality = stream.read(n)
+            require(len(quality) == n, "Confidence changed during reconstruction")
+        for i, (millimetres,) in enumerate(struct.iter_unpack("<H", raw)):
+            point = _camera_point(start + i, millimetres, quality[i] if quality else None, width, fx, fy, cx, cy)
+            if point is not None:
+                yield point
 
 
 def rotate(q, point):
@@ -250,21 +300,16 @@ def write_frame_ply(directory, frame_id, output, space="camera"):
     pose = next(r for r in rows(directory / "poses.csv", POSE_FIELDS, summary["complete"]) if integer(r, "id") == pose_id)
     camera, anchor = transform(pose), transform(pose, "anchor_")
     require(space != "anchor" or anchor is not None, "Frame has no valid anchor transform")
-    with (directory / "depth.bin").open("rb") as stream:
-        stream.seek(integer(row, "offset"))
-        depth = stream.read(integer(row, "depth_bytes"))
-        confidence = stream.read(integer(row, "confidence_bytes"))
+    confidence = integer(row, "confidence_bytes") > 0
     def points():
-        for x, y, z, quality in camera_points(
-            depth, confidence, integer(row, "width"), integer(row, "height"),
-            *[number(row, k) for k in ("fx", "fy", "cx", "cy")]
-        ):
-            point = (x, y, z)
-            if space != "camera":
-                point = pose_point(camera, point)
-            if space == "anchor":
-                point = pose_point(anchor, point, inverse=True)
-            yield (*point, quality)
+        with (directory / "depth.bin").open("rb") as stream:
+            for x, y, z, quality in frame_points(stream, row):
+                point = (x, y, z)
+                if space != "camera":
+                    point = pose_point(camera, point)
+                if space == "anchor":
+                    point = pose_point(anchor, point, inverse=True)
+                yield (*point, quality)
     count = sum(1 for _ in points())
     with Path(output).open("x", encoding="ascii") as ply:
         ply.write("ply\nformat ascii 1.0\n")

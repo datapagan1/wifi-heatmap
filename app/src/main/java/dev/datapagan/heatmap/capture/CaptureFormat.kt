@@ -1,9 +1,6 @@
 package dev.datapagan.heatmap.capture
 
 internal const val CAPTURE_VERSION = 1
-internal const val MAX_CAPTURE_BYTES = 1_073_741_824L
-internal const val MAX_DEPTH_PIXELS = 4_194_304
-internal const val MAX_CAPTURE_POSES = 2_000_000L
 private const val BYTES_PER_DEPTH_PIXEL = 2
 private const val MAX_METADATA_CHARS = 256
 
@@ -183,7 +180,7 @@ internal class CaptureDepth(
     init {
         require(elapsedNs >= 0 && frameNs >= 0 && depthNs >= 0 && poseId >= 0)
         val pixels = width.toLong() * height
-        require(width > 0 && height > 0 && pixels <= MAX_DEPTH_PIXELS)
+        require(width > 0 && height > 0)
         require(depth.size.toLong() == pixels * BYTES_PER_DEPTH_PIXEL)
         if (kind == CaptureDepthKind.RAW) require(confidence?.size?.toLong() == pixels)
         else require(confidence == null)
@@ -194,4 +191,9 @@ internal data class CaptureDrops(val poses: Long, val wifi: Long, val depth: Lon
     init {
         require(poses >= 0 && wifi >= 0 && depth >= 0)
     }
+}
+
+internal enum class CaptureEnd {
+    STOPPED,
+    STORAGE_FULL,
 }

@@ -1,7 +1,6 @@
 package dev.datapagan.heatmap.capture
 
 import java.io.File
-import java.io.IOException
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -114,9 +113,10 @@ class CaptureWriterTest {
     }
 
     @Test
-    fun capPreventsPartialRecordAndReserveAllowsFinish() {
+    fun storageReservePreventsPartialRecordAndAllowsFinish() {
         val dir = directory()
-        CaptureWriter.create(dir, info, 1600).use { writer ->
+        var available = 1000000L
+        CaptureWriter.create(dir, info, availableSpace = { available }).use { writer ->
             val id = writer.pose(CapturePose(110, 50, 0, CaptureTracking.TRACKING, transform, null))
             val large =
                 CaptureDepth(
@@ -131,12 +131,13 @@ class CaptureWriterTest {
                     ByteArray(8192),
                     null,
                 )
-            assertThrows(IOException::class.java) { writer.depth(large) }
+            available = 1000
+            assertThrows(CaptureStorageFullException::class.java) { writer.depth(large) }
             assertEquals(0L, File(dir, "depth.bin").length())
             assertEquals(1, File(dir, "depth.csv").readLines().size)
-            writer.finish(120, CaptureDrops(0, 0, 1))
+            writer.finish(120, CaptureDrops(0, 0, 1), CaptureEnd.STORAGE_FULL)
         }
-        assertTrue(File(dir, "complete.json").exists())
+        assertTrue(File(dir, "complete.json").readText().contains("STORAGE_FULL"))
     }
 
     @Test

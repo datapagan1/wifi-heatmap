@@ -24,7 +24,7 @@ class CaptureReaderTest(unittest.TestCase):
         d = self.directory
         (d / "manifest.json").write_text(json.dumps({
             "schema_version": 1, "run_id": "fixture", "start_elapsed_ns": 100,
-            "start_wall_ms": 1000, "mode": "STANDALONE", "depth_requested": "RAW", "max_bytes": 100000,
+            "start_wall_ms": 1000, "mode": "STANDALONE", "depth_requested": "RAW", "streams": ["poses", "wifi", "depth"],
         }))
         # Same simple fixture and payload as the Kotlin writer test.
         write_rows(d / "poses.csv", POSE_FIELDS, [
@@ -50,7 +50,7 @@ class CaptureReaderTest(unittest.TestCase):
 
     def complete(self):
         (self.directory / "complete.json").write_text(json.dumps({
-            "end_elapsed_ns": 150, "pose_count": 2, "wifi_count": 2,
+            "end_elapsed_ns": 150, "reason": "STOPPED", "pose_count": 2, "wifi_count": 2,
             "depth_count": 2, "dropped_poses": 1, "dropped_wifi": 0, "dropped_depth": 2,
         }))
 
@@ -66,7 +66,7 @@ class CaptureReaderTest(unittest.TestCase):
         summary = read_capture(self.directory)
         self.assertEqual(summary, {"complete": True, "pose_count": 2, "wifi_count": 2,
                                   "depth_count": 2, "unindexed_depth_bytes": 0,
-                                  "dropped_poses": 1, "dropped_wifi": 0, "dropped_depth": 2})
+                                  "dropped_poses": 1, "dropped_wifi": 0, "dropped_depth": 2, "reason": "STOPPED"})
         output = self.directory / "frame.ply"
         write_frame_ply(self.directory, 0, output)
         text = output.read_text()
@@ -79,6 +79,20 @@ class CaptureReaderTest(unittest.TestCase):
         write_frame_ply(self.directory, 0, world, "world")
         self.assertIn("0.5 2.25 2 255", world.read_text())
         self.assertEqual(list(camera_points(b"\xe8\x03", b"\x00", 1, 1, 1, 1, 0, 0)), [])
+
+    def test_unknown_stream_and_storage_full_marker(self):
+        manifest = self.directory / "manifest.json"
+        data = json.loads(manifest.read_text())
+        data["streams"].append("future_sensor")
+        manifest.write_text(json.dumps(data))
+        complete = self.directory / "complete.json"
+        final = json.loads(complete.read_text())
+        final["reason"] = "STORAGE_FULL"
+        complete.write_text(json.dumps(final))
+        result = read_capture(self.directory)
+        self.assertEqual(result["unrecognized_streams"], ["future_sensor"])
+        self.assertEqual(result["reason"], "STORAGE_FULL")
+        self.assertTrue(result["complete"])
 
     def test_truncated_payload_recover_only_complete_prefix(self):
         d = self.directory
@@ -139,7 +153,7 @@ class CaptureReaderTest(unittest.TestCase):
         p = d / "depth.csv"
         valid = p.read_text()
         p.write_text(valid.replace(",RAW,2,1,", ",RAW,100000000,1,"))
-        with self.assertRaisesRegex(ValueError, "Invalid depth dimensions"):
+        with self.assertRaisesRegex(ValueError, "Invalid depth length"):
             read_capture(d)
         p.write_text(valid.replace(",110,50,49,0,", ",110,51,49,0,"))
         with self.assertRaisesRegex(ValueError, "associated pose frame differ"):

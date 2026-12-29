@@ -4,6 +4,8 @@ import java.io.Closeable
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -18,7 +20,7 @@ private const val WIFI_HEADER =
 private const val DEPTH_HEADER =
     "id,elapsed_ns,frame_ns,depth_ns,pose_id,kind,width,height,fx,fy,cx,cy,offset,depth_bytes,confidence_bytes\n"
 private const val TRANSFORM_FIELDS = 7
-private const val COMPLETION_RESERVE = 512L
+private const val COMPLETION_RESERVE = 65_536L // Space for final marker and filesystem overhead.
 internal const val RECENT_POSE_LINKS = 4096
 
 /**
@@ -28,11 +30,9 @@ internal class CaptureWriter
 private constructor(
     private val directory: File,
     private val info: CaptureInfo,
-    private val maxBytes: Long,
     private val sinks: CaptureSinks,
-    initialBytes: Long,
+    private val availableSpace: () -> Long,
 ) : Closeable {
-    private var bytes = initialBytes
     private var poseCount = 0L
     private var wifiCount = 0L
     private var depthCount = 0L
@@ -47,16 +47,17 @@ private constructor(
         fun create(
             directory: File,
             info: CaptureInfo,
-            maxBytes: Long = MAX_CAPTURE_BYTES,
+            availableSpace: () -> Long = { directory.usableSpace },
         ): CaptureWriter {
-            require(maxBytes in 1..MAX_CAPTURE_BYTES)
-            val metadata = captureManifest(info, maxBytes).encodeToByteArray()
+            val metadata = captureManifest(info).encodeToByteArray()
             val initial =
                 metadata.size.toLong() +
                     POSE_HEADER.length +
                     WIFI_HEADER.length +
                     DEPTH_HEADER.length
-            require(initial + COMPLETION_RESERVE <= maxBytes)
+            require((directory.parentFile?.usableSpace ?: 0L) >= initial + COMPLETION_RESERVE) {
+                "Insufficient space to create capture"
+            }
             require(directory.mkdir()) { "Capture directory must be new" }
             val sinks = CaptureSinks.open(directory)
             var opened = false
@@ -68,7 +69,7 @@ private constructor(
                     it.write(metadata)
                     it.fd.sync()
                 }
-                val writer = CaptureWriter(directory, info, maxBytes, sinks, initial)
+                val writer = CaptureWriter(directory, info, sinks, availableSpace)
                 opened = true
                 return writer
             } finally {
@@ -79,7 +80,6 @@ private constructor(
 
     fun pose(event: CapturePose): Long {
         require(event.elapsedNs >= info.startElapsedNs)
-        if (poseCount >= MAX_CAPTURE_POSES) throw IOException("Capture pose limit reached")
         val fields =
             listOf(poseCount, event.elapsedNs, event.frameNs, event.segment, event.tracking) +
                 transformFields(event.camera) +
@@ -137,10 +137,11 @@ private constructor(
     /**
      * Only an atomic final marker indicates completion. Closing without this leaves a partial run.
      */
-    fun finish(endElapsedNs: Long, drops: CaptureDrops) {
+    fun finish(endElapsedNs: Long, drops: CaptureDrops, reason: CaptureEnd = CaptureEnd.STOPPED) {
         require(endElapsedNs >= latestElapsedNs)
         val marker = buildJsonObject {
             put("end_elapsed_ns", endElapsedNs)
+            put("reason", reason.name)
             put("pose_count", poseCount)
             put("wifi_count", wifiCount)
             put("depth_count", depthCount)
@@ -185,17 +186,18 @@ private constructor(
     private inline fun writing(size: Long, final: Boolean = false, action: () -> Unit) {
         check(!closed && !failed)
         val reserve = if (final) 0 else COMPLETION_RESERVE
-        if (size > maxBytes - bytes - reserve) throw IOException("Capture size limit reached")
+        if (size > availableSpace() - reserve) throw CaptureStorageFullException()
         var success = false
         try {
             action()
-            bytes += size
             success = true
         } finally {
             if (!success) failed = true
         }
     }
 }
+
+internal class CaptureStorageFullException : IOException("Not enough storage to continue recording")
 
 private data class PoseLink(
     val id: Long,
@@ -206,7 +208,7 @@ private data class PoseLink(
 
 private fun poseSlot(id: Long) = (id % RECENT_POSE_LINKS).toInt()
 
-private fun captureManifest(info: CaptureInfo, maxBytes: Long) = buildJsonObject {
+private fun captureManifest(info: CaptureInfo) = buildJsonObject {
     put("schema_version", CAPTURE_VERSION)
     put("run_id", info.runId)
     put("start_elapsed_ns", info.startElapsedNs)
@@ -216,7 +218,14 @@ private fun captureManifest(info: CaptureInfo, maxBytes: Long) = buildJsonObject
     put("android_version", info.androidVersion)
     put("mode", info.mode.name)
     put("depth_requested", info.depthRequested.name)
-    put("max_bytes", maxBytes)
+    put(
+        "streams",
+        buildJsonArray {
+            add("poses")
+            add("wifi")
+            add("depth")
+        },
+    )
     info.poseIntervalNs?.let { put("pose_interval_ns", it) }
     info.depthIntervalNs?.let { put("depth_interval_ns", it) }
     info.arcoreVersion?.let { put("arcore_version", it) }

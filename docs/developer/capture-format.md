@@ -1,6 +1,6 @@
 # Experimental multimodal capture format v1
 
-This is the recording foundation for [#151](https://github.com/datapagan1/wifi-heatmap/issues/151), not a live capture UI or physical-device validation. A normal survey still stores its existing readings and bounded derived geometry. A capture run is a separate, local acquisition dataset: Wi-Fi observations, recorded depth frames from which point clouds can be reconstructed, and observed localization poses. There is no RGB/video stream, AP identifier, cloud upload or background collection. An exported recording contains sensitive geometry, times and device metadata and is **not encrypted** by this format.
+This is the recording foundation for [#151](https://github.com/datapagan1/wifi-heatmap/issues/151), not a live capture UI or physical-device validation. A normal survey still stores its existing readings and bounded derived geometry. A capture run is a separate, local acquisition dataset: Wi-Fi observations, recorded depth frames from which point clouds can be reconstructed, and observed localization poses. This first version implements Wi-Fi, depth and poses only; the manifest is extensible for additional separately defined streams. No upload or background collection. An exported recording contains sensitive geometry, times and device metadata and is **not encrypted** by this format.
 
 ## Run layout
 
@@ -8,12 +8,12 @@ A newly created directory contains the following files. The writer is called ser
 
 | File | Contents |
 | --- | --- |
-| `manifest.json` | Immutable run metadata and schema version; start clock pair, mode, requested depth source(s), optional pose/depth intervals, versions/model, maximum recording size. |
+| `manifest.json` | Immutable run metadata and schema version; start clock pair, mode, requested depth source(s), optional pose/depth intervals, versions/model, list of streams. Unknown future stream names are reported, not parsed. |
 | `poses.csv` | Sequential localization records, including non-tracking states. |
 | `wifi.csv` | Sequential measurement records and optional pose association. |
 | `depth.bin` | Packed raw or smoothed depth payloads and optional raw confidence. |
 | `depth.csv` | Sequential index of depth payload offsets, lengths, calibration and corresponding pose. |
-| `complete.json` | Written only after successful finalization; end elapsed time, exact stream counts and final dropped counts. Missing means incomplete. |
+| `complete.json` | Written only after successful finalization; end elapsed time, stop reason (STOPPED or STORAGE_FULL), exact stream counts and final dropped counts. Missing means incomplete. |
 
 CSV uses UTF-8, comma separators, fixed headers and LF-terminated complete records. All values are finite decimal numbers, booleans or named enum values; blank is unavailable, not zero. IDs are zero-based, contiguous **within each stream**, and are not globally ordered across streams. Time uses nanoseconds (`elapsedRealtimeNanos`) and milliseconds (Unix epoch); AR native frame/image nanoseconds remain separate. The start elapsed/wall pair is a mapping reference, not a claim that AR's native clock shares its origin. Preserve source observation timestamps even when events arrive in a different order.
 
@@ -47,11 +47,11 @@ z_camera = -z
 
 Apply the camera pose to obtain the observed world frame, or additionally inverse anchor pose for valid anchor-relative coordinates. Do not combine world frames across anchor drift or relocalization; metadata/segments and physical validation are essential. Existing survey PLY is a separate fused/downsampled product, not this source stream. See [ARCore Raw Depth guidance](https://developers.google.com/ar/develop/java/depth/raw-depth) and [Pose](https://developers.google.com/ar/reference/java/com/google/ar/core/Pose).
 
-## Bounds and interruption
+## Storage and interruption
 
-- The writer exclusively creates a directory, limits total emitted bytes to at most 1 GiB (caller may choose less), a depth image to 4,194,304 pixels, and pose count to 2,000,000. It reserves bytes for the completion marker. Cap hits reject the next whole record, not a partial frame. Storage free-space checks, user-selected rates, queue prioritization and drop accounting belong to the live feed.
+- The writer exclusively creates a new directory. No fixed total bytes, pose-count or pixel-count limits are imposed by the format. The writer checks available storage before each record and reserves filesystem space for its completion marker. On low space it refuses the next whole record before writing; live integration should finish the prefix with STORAGE_FULL and show the user why. If available space changes during a write, an I/O failure leaves an incomplete but recoverable prefix. Queue prioritization and dropped-event accounting belong to the live feed; never silently skip data. The reader checks actual payload lengths and uses a compact pose index and bounded reconstruction buffers, rather than assuming a maximum scan size.
 - Append payload first, then its index; checkpoint syncs pose/Wi-Fi files and depth payload before depth index. A write failure poisons the writer rather than letting it append again after an uncertain partial write. Closing without successful atomic final marker leaves an incomplete run. Process interruption may lose uncheckpointed writes; no power-loss guarantee.
-- The reader validates known lengths, bounds and contiguous IDs, frame references/pose ages and final counts. In an incomplete run a torn last CSV row, final incomplete depth payload/index suffix, or first reference to a missing pose after a cross-file interruption ends the valid prefix of that stream. It reports remaining unindexed depth bytes and incomplete status, never invents missing frames or drop counts. A completed recording rejects torn rows, unmatched payload or inconsistent counts. This is format validation, not authenticated integrity; future transport/export should checksum actual files.
+- The reader validates actual file lengths, bounded metadata and contiguous IDs, frame references/pose ages and final counts. In an incomplete run a torn last CSV row, final incomplete depth payload/index suffix, or first reference to a missing pose after a cross-file interruption ends the valid prefix of that stream. It reports remaining unindexed depth bytes and incomplete status, never invents missing frames or drop counts. A completed recording rejects torn rows, unmatched payload or inconsistent counts. This is format validation, not authenticated integrity; future transport/export should checksum actual files.
 - There is no existing floor mutation in this foundation. Live capture is opt-in; save/cancel/recovery and export privacy must be independently tested on real phones.
 
 ## Host reader
