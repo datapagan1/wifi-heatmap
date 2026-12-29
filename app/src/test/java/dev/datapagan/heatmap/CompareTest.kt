@@ -1,13 +1,17 @@
 package dev.datapagan.heatmap
 
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.ViewModelProvider
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -144,7 +148,14 @@ class CompareUiTest {
         gone(MARKER_HINT)
         press("#1")
         shown(COMPARE_HINT)
-        selectCenter()
+        val plan = ui.onNodeWithContentDescription("Floor plan", substring = true)
+        plan.assert(
+            hasStateDescription("Estimated comparison. Individual readings cannot be selected.")
+        )
+        val config = plan.fetchSemanticsNode().config
+        assertFalse(config.contains(SemanticsActions.OnClick))
+        assertFalse(config.contains(SemanticsActions.CustomActions))
+        plan.performTouchInput { click(center) }
         shown(COMPARE_HINT)
 
         shown("Estimated change from survey #1 to #2")

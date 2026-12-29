@@ -362,9 +362,11 @@ fun Workspace(
                                         "Door" -> "Tap a wall to add a door."
                                         "Erase" -> "Tap a wall or door to remove it."
                                         else -> "Tap the start and end of a wall."
-                                    } + if (selected != null) " First point set." else ""
+                                    } + if (selected != null) " First point set." else "",
+                                    modifier =
+                                        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                                 )
-                                Row {
+                                FlowRow {
                                     TextButton(
                                         {
                                             redo.add(f.walls)
@@ -418,8 +420,9 @@ fun Workspace(
                         markers && before == null,
                         layer,
                         reset,
-                        gaps.firstOrNull(),
-                        { tap(it) },
+                        gap = gaps.firstOrNull(),
+                        comparison = before != null,
+                        tap = { tap(it) },
                     )
                     if (before != null && raster?.blank == true)
                         Surface(

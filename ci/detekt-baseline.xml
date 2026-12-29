@@ -7,7 +7,7 @@
     <ID>CyclomaticComplexMethod:MainActivity.kt$@Composable fun App(vm: Maps, prefs: Prefs)</ID>
     <ID>CyclomaticComplexMethod:MainActivity.kt$@Composable private fun Create( vm: Maps, floors: List&lt;Floor&gt;, back: () -&gt; Unit, finish: (Floor, String) -&gt; Unit, )</ID>
     <ID>CyclomaticComplexMethod:Model.kt$Field$fun at(p: Pt): Float?</ID>
-    <ID>CyclomaticComplexMethod:PlanCanvas.kt$@Composable fun PlanCanvas( modifier: Modifier, f: Floor, s: Survey, bitmap: Bitmap?, raster: Raster?, opacity: Float, selected: Pt?, grid: Boolean, markers: Boolean, layer: Layer, reset: Int, gap: Wall? = null, tap: (Pt) -&gt; Unit, )</ID>
+    <ID>CyclomaticComplexMethod:PlanCanvas.kt$@Composable fun PlanCanvas( modifier: Modifier, f: Floor, s: Survey, bitmap: Bitmap?, raster: Raster?, opacity: Float, selected: Pt?, grid: Boolean, markers: Boolean, layer: Layer, reset: Int, gap: Wall? = null, comparison: Boolean = false, tap: (Pt) -&gt; Unit, )</ID>
     <ID>CyclomaticComplexMethod:Walk.kt$Walk$override fun onDrawFrame(gl: GL10?)</ID>
     <ID>CyclomaticComplexMethod:WalkScreen.kt$@Composable fun WalkScreen( vm: Maps, f: Floor, prefs: Prefs, diag: Diagnostics, landmarks: Wall?, exit: () -&gt; Unit, message: (String) -&gt; Unit, )</ID>
     <ID>CyclomaticComplexMethod:Workspace.kt$@Composable fun Workspace( vm: Maps, f: Floor, prefs: Prefs, diag: Diagnostics, draw: Boolean, home: () -&gt; Unit, settings: () -&gt; Unit, message: (String) -&gt; Unit, scan: (Wall?) -&gt; Unit, request: (() -&gt; Unit) -&gt; Unit, snackbar: SnackbarHostState, )</ID>
@@ -24,7 +24,7 @@
     <ID>FunctionNaming:MainActivity.kt$@Composable private fun Settings(p: Prefs, save: (Prefs) -&gt; Unit, back: () -&gt; Unit)</ID>
     <ID>FunctionNaming:MainActivity.kt$@OptIn(ExperimentalMaterial3ExpressiveApi::class) @Composable fun HeatTheme(p: Prefs, content: @Composable () -&gt; Unit)</ID>
     <ID>FunctionNaming:PlanCanvas.kt$@Composable fun Legend(layer: Layer, samples: List&lt;Sample&gt;)</ID>
-    <ID>FunctionNaming:PlanCanvas.kt$@Composable fun PlanCanvas( modifier: Modifier, f: Floor, s: Survey, bitmap: Bitmap?, raster: Raster?, opacity: Float, selected: Pt?, grid: Boolean, markers: Boolean, layer: Layer, reset: Int, gap: Wall? = null, tap: (Pt) -&gt; Unit, )</ID>
+    <ID>FunctionNaming:PlanCanvas.kt$@Composable fun PlanCanvas( modifier: Modifier, f: Floor, s: Survey, bitmap: Bitmap?, raster: Raster?, opacity: Float, selected: Pt?, grid: Boolean, markers: Boolean, layer: Layer, reset: Int, gap: Wall? = null, comparison: Boolean = false, tap: (Pt) -&gt; Unit, )</ID>
     <ID>FunctionNaming:WalkScreen.kt$@Composable fun WalkScreen( vm: Maps, f: Floor, prefs: Prefs, diag: Diagnostics, landmarks: Wall?, exit: () -&gt; Unit, message: (String) -&gt; Unit, )</ID>
     <ID>FunctionNaming:Workspace.kt$@Composable fun Workspace( vm: Maps, f: Floor, prefs: Prefs, diag: Diagnostics, draw: Boolean, home: () -&gt; Unit, settings: () -&gt; Unit, message: (String) -&gt; Unit, scan: (Wall?) -&gt; Unit, request: (() -&gt; Unit) -&gt; Unit, snackbar: SnackbarHostState, )</ID>
     <ID>FunctionNaming:Workspace.kt$@Composable private fun Details( vm: Maps, f: Floor, s: Survey, prefs: Prefs, bitmap: Bitmap?, layer: Layer, alpha: Float, band: String?, select: (Int) -&gt; Unit, )</ID>
@@ -32,13 +32,13 @@
     <ID>LongMethod:MainActivity.kt$@Composable internal fun Home( floors: List&lt;Floor&gt;, create: () -&gt; Unit, settings: () -&gt; Unit, open: (Floor) -&gt; Unit, unreadable: Int = 0, )</ID>
     <ID>LongMethod:MainActivity.kt$@Composable private fun Create( vm: Maps, floors: List&lt;Floor&gt;, back: () -&gt; Unit, finish: (Floor, String) -&gt; Unit, )</ID>
     <ID>LongMethod:MainActivity.kt$@Composable private fun Settings(p: Prefs, save: (Prefs) -&gt; Unit, back: () -&gt; Unit)</ID>
-    <ID>LongMethod:PlanCanvas.kt$@Composable fun PlanCanvas( modifier: Modifier, f: Floor, s: Survey, bitmap: Bitmap?, raster: Raster?, opacity: Float, selected: Pt?, grid: Boolean, markers: Boolean, layer: Layer, reset: Int, gap: Wall? = null, tap: (Pt) -&gt; Unit, )</ID>
+    <ID>LongMethod:PlanCanvas.kt$@Composable fun PlanCanvas( modifier: Modifier, f: Floor, s: Survey, bitmap: Bitmap?, raster: Raster?, opacity: Float, selected: Pt?, grid: Boolean, markers: Boolean, layer: Layer, reset: Int, gap: Wall? = null, comparison: Boolean = false, tap: (Pt) -&gt; Unit, )</ID>
     <ID>LongMethod:Walk.kt$Walk$override fun onDrawFrame(gl: GL10?)</ID>
     <ID>LongMethod:WalkScreen.kt$@Composable fun WalkScreen( vm: Maps, f: Floor, prefs: Prefs, diag: Diagnostics, landmarks: Wall?, exit: () -&gt; Unit, message: (String) -&gt; Unit, )</ID>
     <ID>LongMethod:Workspace.kt$@Composable fun Workspace( vm: Maps, f: Floor, prefs: Prefs, diag: Diagnostics, draw: Boolean, home: () -&gt; Unit, settings: () -&gt; Unit, message: (String) -&gt; Unit, scan: (Wall?) -&gt; Unit, request: (() -&gt; Unit) -&gt; Unit, snackbar: SnackbarHostState, )</ID>
     <ID>LongMethod:Workspace.kt$@Composable fun controls(modifier: Modifier)</ID>
     <ID>LongMethod:Workspace.kt$@Composable private fun Details( vm: Maps, f: Floor, s: Survey, prefs: Prefs, bitmap: Bitmap?, layer: Layer, alpha: Float, band: String?, select: (Int) -&gt; Unit, )</ID>
-    <ID>LongParameterList:PlanCanvas.kt$( modifier: Modifier, f: Floor, s: Survey, bitmap: Bitmap?, raster: Raster?, opacity: Float, selected: Pt?, grid: Boolean, markers: Boolean, layer: Layer, reset: Int, gap: Wall? = null, tap: (Pt) -&gt; Unit, )</ID>
+    <ID>LongParameterList:PlanCanvas.kt$( modifier: Modifier, f: Floor, s: Survey, bitmap: Bitmap?, raster: Raster?, opacity: Float, selected: Pt?, grid: Boolean, markers: Boolean, layer: Layer, reset: Int, gap: Wall? = null, comparison: Boolean = false, tap: (Pt) -&gt; Unit, )</ID>
     <ID>LongParameterList:Raster.kt$( f: Floor, s: Survey, plan: Bitmap?, layer: Layer, radius: Float, alpha: Float, out: OutputStream, band: String? = null, )</ID>
     <ID>LongParameterList:WalkScreen.kt$( vm: Maps, f: Floor, prefs: Prefs, diag: Diagnostics, landmarks: Wall?, exit: () -&gt; Unit, message: (String) -&gt; Unit, )</ID>
     <ID>LongParameterList:Workspace.kt$( vm: Maps, f: Floor, prefs: Prefs, diag: Diagnostics, draw: Boolean, home: () -&gt; Unit, settings: () -&gt; Unit, message: (String) -&gt; Unit, scan: (Wall?) -&gt; Unit, request: (() -&gt; Unit) -&gt; Unit, snackbar: SnackbarHostState, )</ID>
