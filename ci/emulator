@@ -68,6 +68,12 @@ until prepare_device; do
   fi
   sleep 3
 done
+# The manual fallback must work on standard images without Play services or ARCore.
+packages=$(timeout 10 adb shell pm list packages | tr -d '\r')
+if grep -Eq '^package:com\.google\.(android\.gms|ar\.core)$' <<< "$packages"; then
+  echo "Android $1 unexpectedly has Google Play services or the AR runtime"
+  exit 1
+fi
 timeout 240 adb shell am instrument -w dev.datapagan.heatmap.test/androidx.test.runner.AndroidJUnitRunner |
   tee app/build/device/results.txt
 # am instrument can return zero after an assertion failure or an empty run.
