@@ -11,6 +11,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -251,6 +252,11 @@ fun WalkScreen(
                     }
                 } else {
                     val walls = lastGood.walls
+                    val ends =
+                        remember(walls, landmarks) {
+                            if (landmarks == null) candidateWallEnds(walls) else emptyList()
+                        }
+                    val endInk = MaterialTheme.colorScheme.tertiary
                     val ink = MaterialTheme.colorScheme.onSurface
                     Canvas(Modifier.fillMaxWidth().height(100.dp)) {
                         val pos = state.position?.p ?: path.lastOrNull() ?: return@Canvas
@@ -270,9 +276,24 @@ fun WalkScreen(
                                     point(r.p),
                                 )
                             }
+                            ends.forEach {
+                                drawCircle(
+                                    endInk,
+                                    radius = 5.dp.toPx(),
+                                    center = point(it),
+                                    style = Stroke(width = 2.dp.toPx()),
+                                )
+                            }
                             drawCircle(ink, 8f, center)
                         }
                     }
+                    if (landmarks == null)
+                        Text(
+                            if (ends.isNotEmpty())
+                                "${ends.size} open wall ends (rings). May be doorways."
+                            else "Live plane preview only. Check the saved wall estimates.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
                     Text(
                         "Move slowly. Watch your surroundings.",
                         style = MaterialTheme.typography.bodySmall,
