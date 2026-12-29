@@ -75,7 +75,13 @@ private val key = stringPreferencesKey("prefs")
 @HiltViewModel
 class Maps @Inject constructor(val app: Application) : ViewModel() {
     private val db = Room.databaseBuilder(app, MapsDb::class.java, "homes.db").build()
-    private val pending = Channel<Floor>(Channel.UNLIMITED)
+
+    private data class SaveRequest(
+        val floor: Floor,
+        val result: CompletableDeferred<Boolean>? = null,
+    )
+
+    private val pending = Channel<SaveRequest>(Channel.UNLIMITED)
     val floors = MutableStateFlow<List<Floor>?>(null)
     val error = MutableStateFlow<String?>(null)
     val prefs =
@@ -92,23 +98,39 @@ class Maps @Inject constructor(val app: Application) : ViewModel() {
             } catch (e: Exception) {
                 error.value = "Could not open saved surveys. Restart to retry."
             }
-            for (floor in pending) {
-                try {
-                    val parts =
-                        Json.encodeToString(floor).chunked(120000).mapIndexed { i, text ->
-                            Part(floor.id, i, text)
-                        }
-                    db.plans().replace(floor.id, parts)
-                } catch (e: Exception) {
-                    error.value = "Could not save ${floor.name}. Check free storage."
-                }
+            for (request in pending) {
+                val floor = request.floor
+                val saved =
+                    try {
+                        val parts =
+                            Json.encodeToString(floor).chunked(120000).mapIndexed { i, text ->
+                                Part(floor.id, i, text)
+                            }
+                        db.plans().replace(floor.id, parts)
+                        true
+                    } catch (e: Exception) {
+                        error.value = "Could not save ${floor.name}. Check free storage."
+                        false
+                    }
+                request.result?.complete(saved)
             }
         }
     }
 
     fun save(floor: Floor) {
         floors.update { list -> list?.filterNot { it.id == floor.id }?.plus(floor) }
-        pending.trySend(floor)
+        pending.trySend(SaveRequest(floor))
+    }
+
+    fun checkpoint(floor: Floor) {
+        pending.trySend(SaveRequest(floor))
+    }
+
+    suspend fun saveWalk(floor: Floor): Boolean {
+        val result = CompletableDeferred<Boolean>()
+        if (pending.trySend(SaveRequest(floor, result)).isFailure || !result.await()) return false
+        floors.update { list -> list?.filterNot { it.id == floor.id }?.plus(floor) }
+        return true
     }
 
     fun settings(p: Prefs) {

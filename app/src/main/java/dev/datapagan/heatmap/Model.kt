@@ -133,6 +133,7 @@ data class Floor(
     val walls: List<Wall> = emptyList(),
     val surveys: List<Survey> = listOf(Survey()),
     val origin: Pt = Pt(0f, 0f),
+    val walkDraft: WalkDraft? = null,
 ) {
     fun scaled(f: Float): Floor {
         require(f.isFinite() && width * f in .1f..1000f && height * f in .1f..1000f)
