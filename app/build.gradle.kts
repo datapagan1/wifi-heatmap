@@ -1,9 +1,13 @@
+import java.net.URI
+import org.jetbrains.dokka.gradle.engine.parameters.VisibilityModifier
+
 plugins {
     alias(libs.plugins.android)
     alias(libs.plugins.compose)
     alias(libs.plugins.serialization)
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
+    alias(libs.plugins.dokka)
 }
 
 android {
@@ -92,6 +96,29 @@ configurations.configureEach {
     resolutionStrategy.eachDependency {
         if (requested.group == "org.jetbrains.kotlin" && requested.name == "kotlin-metadata-jvm") {
             useVersion(libs.versions.kotlin.get())
+        }
+    }
+}
+
+// Documentation trial: internal app implementation, not a public library SDK.
+val docsRevision = providers.gradleProperty("docsRevision").orElse("main")
+dokka {
+    dokkaPublications.html {
+        moduleName.set("WiFi Heatmap")
+        moduleVersion.set(docsRevision)
+        outputDirectory.set(rootProject.layout.buildDirectory.dir("docs/kotlin-reference"))
+        includes.from(rootProject.file("docs/developer/reference-module.md"))
+        suppressInheritedMembers.set(true)
+        suppressObviousFunctions.set(true)
+    }
+    dokkaSourceSets.configureEach {
+        documentedVisibilities.set(setOf(VisibilityModifier.Public, VisibilityModifier.Internal))
+        sourceLink {
+            localDirectory.set(project.file("src/main/java"))
+            remoteUrl.set(docsRevision.map { revision ->
+                URI("https://github.com/datapagan1/wifi-heatmap/blob/$revision/app/src/main/java")
+            })
+            remoteLineSuffix.set("#L")
         }
     }
 }

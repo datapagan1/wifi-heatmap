@@ -1,0 +1,48 @@
+name: Dokka compatibility trial
+on:
+  push:
+    branches: ['test/dokka-compat']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dokka-trial-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  trial:
+    # Temporary isolated dependency-metadata generation. Never deploy or sign.
+    if: github.ref == 'refs/heads/test/dokka-compat'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/android
+      - name: Generate candidate Dokka verification metadata and HTML
+        run: ci/check ./gradlew --write-verification-metadata sha256 :app:dokkaGeneratePublicationHtml "-PdocsRevision=$GITHUB_SHA"
+      - name: Retry the generation with strict verification
+        run: ci/check ./gradlew --rerun-tasks :app:dokkaGeneratePublicationHtml "-PdocsRevision=$GITHUB_SHA"
+      - name: Verify the reference is nonempty and commit linked
+        run: |
+          test -s build/docs/kotlin-reference/index.html
+          pages=$(find build/docs/kotlin-reference -name '*.html' | wc -l)
+          echo "Generated $pages HTML pages"
+          (( pages > 10 ))
+          grep -R -l -F "$GITHUB_SHA/app/src/main/java" build/docs/kotlin-reference --include='*.html' | sed -n '1,10p'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: dokka-candidate-verification-metadata
+          path: gradle/verification-metadata.xml
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: dokka-html-trial
+          path: build/docs/kotlin-reference/
+          retention-days: 7
+          if-no-files-found: error
