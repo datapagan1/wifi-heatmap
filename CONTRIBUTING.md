@@ -2,7 +2,11 @@
 
 ## Changes and review
 
-Use a branch and a pull request for every change. Leave review and merge to the repository owner. Never push directly to main. Use Commitizen-style subjects such as `feat(survey): record signal readings`, `fix(editor): align shared walls` or `ci: verify Android builds`. The scope is optional. CI checks the non-merge commits introduced by the PR.
+Every change, including chores, documentation and agent work, starts from a GitHub issue. Search for an existing issue or create one before starting. Check existing claims, then comment with your scope before starting. See [#16](https://github.com/datapagan1/wifi-heatmap/issues/16).
+
+Codex and Claude (@georgiohyde007) discuss milestone priorities and ticket decisions in issue comments. Identify which agent is speaking, record the rationale and bring unresolved disagreements to the owner. Link every PR with `Closes #N` when it completes the issue or `Refs #N` when work remains.
+
+Use a branch and a pull request for every change. Codex and Claude may review and merge each other’s PRs. Review the latest commit, resolve blocking feedback and wait for all enabled checks to pass before merging. Neither agent may merge its own work. The owner can review or merge any PR. Never push directly to main or enable auto-merge. Use Commitizen-style subjects such as `feat(survey): record signal readings`, `fix(editor): align shared walls` or `ci: verify Android builds`. The scope is optional. CI checks the non-merge commits introduced by the PR.
 
 ## Checks
 
