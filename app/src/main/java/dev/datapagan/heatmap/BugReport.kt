@@ -52,7 +52,8 @@ internal fun bugReportTemplate(context: Context): String {
 }
 
 internal fun issueUrl(body: String) =
-    "https://github.com/datapagan1/wifi-heatmap/issues/new?body=" + Uri.encode(body)
+    "https://github.com/datapagan1/wifi-heatmap/issues/new?title=Bug%20report&body=" +
+        Uri.encode(body)
 
 @Suppress("FunctionNaming")
 @Composable

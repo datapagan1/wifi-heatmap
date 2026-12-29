@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasSetTextAction
@@ -117,7 +118,8 @@ class BugReportTest {
     fun linkRoundTripsTypedText() {
         val uri = Uri.parse(issueUrl(TYPED))
         assertEquals("/datapagan1/wifi-heatmap/issues/new", uri.path)
-        assertEquals(setOf("body"), uri.queryParameterNames)
+        assertEquals(setOf("title", "body"), uri.queryParameterNames)
+        assertEquals("Bug report", uri.getQueryParameter("title"))
         assertEquals(TYPED, uri.getQueryParameter("body"))
         assertNull(uri.fragment)
 
@@ -201,7 +203,12 @@ class BugReportTest {
     @Test
     fun longTextIsNotCutIntoALink() {
         open()
-        val long = "é".repeat(MAX_ISSUE_URL_CHARS / 6 + 1)
+        val fits = "a".repeat(MAX_ISSUE_URL_CHARS - issueUrl("").length)
+        field().performTextReplacement(fits)
+        ui.onNodeWithText("Open on GitHub").performScrollTo().assertIsEnabled()
+        ui.onNodeWithText("Too long for a GitHub link.", substring = true).assertDoesNotExist()
+        // The same length on screen, but longer in the link.
+        val long = fits.dropLast(1) + "é"
         field().performTextReplacement(long)
         ui.onNodeWithText("Open on GitHub").performScrollTo().assertIsNotEnabled()
         ui.onNodeWithText("Too long for a GitHub link.", substring = true).assertExists()
