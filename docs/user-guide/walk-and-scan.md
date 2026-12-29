@@ -14,6 +14,8 @@ Stand-alone Walk & Scan estimates wall lines in the AR frame and samples the con
 - If the connection changes to another known SSID, sampling pauses. Roaming between APs on the same SSID is supported, though AP identity may be unavailable.
 - Use Pause/Resume as needed. Check live status and reading count. To keep existing readings before switching to manual, finish the walk instead of discarding it.
 
+The optional [live AR signal view](../ar-overlay.md) overlays color-coded measured RSSI points at tracked positions while walking. Use the Dots on/off chip to toggle it. Dots are actual samples; hollow marks may be stale. This first overlay does not claim depth occlusion and it cannot show what a directional RF camera sees.
+
 ## Finish, check, and correct
 
 Tap **Finish** to save. Inspect the orange estimated walls in Edit, compare actual room shape and doorway widths, and correct errors manually. Corner joining and straightening can resolve nearby wall ends but do not guarantee closed rooms or real dimensional accuracy. In Edit, a proposed straight gap is dashed on the plan: choose Add wall, Add opening or Leave gap; use Undo if needed. The app does not automatically recognize actual openings, and missing corners or other geometry may still need manual editing. Existing floor plans (drawn, imported or already scanned) are not changed by wall estimation on a subsequent aligned walk. A depth scan locks the floor's physical scale; avoid overriding a measured depth model using arbitrary plan scaling.

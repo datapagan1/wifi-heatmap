@@ -69,9 +69,25 @@ class ExportTest {
     fun overlappingExportsKeepTheirOwnFormat() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val vm = Maps(app)
-        val s = Survey(samples = listOf(Sample(Pt(1f, 2f), rssi = -65)))
+        val s =
+            Survey(
+                samples =
+                    listOf(
+                        Sample(Pt(1f, 2f), rssi = -65, frequency = 2412),
+                        Sample(Pt(2f, 1f), rssi = -80, frequency = 5180),
+                    )
+            )
         val request =
-            ExportRequest("CSV", Floor("Home", "Test"), s, null, Layer.Signal, Prefs(), 1f)
+            ExportRequest(
+                "CSV",
+                Floor("Home", "Test"),
+                s,
+                null,
+                Layer.Signal,
+                Prefs(),
+                1f,
+                band = "5 GHz",
+            )
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)
         val closed = CountDownLatch(2)
@@ -104,6 +120,9 @@ class ExportTest {
         assertTrue(closed.await(10, TimeUnit.SECONDS))
         assertTrue(first.toString().startsWith("time_ms,"))
         assertTrue(second.toString().startsWith("ply\n"))
+        // Raw exports preserve both bands even when the map is filtered.
+        assertEquals(3, parse(first.toString()).size)
+        assertTrue(second.toString().contains("element vertex 2\n"))
     }
 
     @Test

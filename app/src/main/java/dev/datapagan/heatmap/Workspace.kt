@@ -41,6 +41,10 @@ private fun Sample.summary() = buildList {
 }
     .joinToString("  ·  ")
 
+private fun Survey.readingCount(band: String?) =
+    "${samples.size} ${if (samples.size == 1) "reading" else "readings"}" +
+        (band?.let { " · $it" } ?: "")
+
 @Composable
 fun Workspace(
     vm: Maps,
@@ -57,6 +61,10 @@ fun Workspace(
 ) {
     var index by rememberSaveable(f.id) { mutableIntStateOf(f.surveys.lastIndex) }
     val s = f.surveys[index.coerceIn(f.surveys.indices)]
+    var band by rememberSaveable(s.id) { mutableStateOf<String?>(null) }
+    val availableBands = remember(s) { s.availableBands() }
+    val activeBand = band?.takeIf { it in availableBands }
+    val visible = remember(s, activeBand) { s.filteredByBand(activeBand) }
     val bitmap by
         produceState<Bitmap?>(null, f.id) {
             if (f.image)
@@ -75,6 +83,14 @@ fun Workspace(
     var consent by remember { mutableStateOf(false) }
     var job by remember { mutableStateOf<Job?>(null) }
     var measurementError by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(s.id, band, availableBands) {
+        if (band != null && activeBand == null) {
+            band = null
+            selected = null
+            inspection = null
+            removing = null
+        }
+    }
     val haptic = LocalHapticFeedback.current
     val undo = retain(f.id) { mutableStateListOf<List<Wall>>() }
     val redo = retain(f.id) { mutableStateListOf<List<Wall>>() }
@@ -84,10 +100,10 @@ fun Workspace(
         else emptyList()
     val scope = rememberCoroutineScope()
     val raster by
-        produceState<Raster?>(null, f, s, layer, prefs.radius, mode) {
+        produceState<Raster?>(null, f, visible, layer, prefs.radius, mode) {
             value = null
-            if (mode != "Edit" && mode != "Align" && s.samples.any { layer.read(it) != null })
-                value = heat(f, s, layer, prefs.radius, 240)
+            if (mode != "Edit" && mode != "Align" && visible.samples.any { layer.read(it) != null })
+                value = heat(f, visible, layer, prefs.radius, 240)
         }
     fun edit(walls: List<Wall>) {
         if (walls == f.walls) return
@@ -130,6 +146,7 @@ fun Workspace(
                     )
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     selected = null
+                    if (activeBand != null && r.bandLabel() != activeBand) band = null
                     inspection = r
                     if (!speed && r.pingOutcome == PingOutcome.ConnectionChanged)
                         message("Signal saved. Ping discarded because Wi-Fi identity changed.")
@@ -187,12 +204,12 @@ fun Workspace(
                 } else message("Choose points at least 75 cm apart.")
             else -> {
                 val near =
-                    s.samples
+                    visible.samples
                         .minByOrNull { (it.p - p).length() }
                         ?.takeIf { (it.p - p).length() < .32f }
                 // Tapping a spot again steps through the readings stacked there.
                 val r = near?.let {
-                    val here = s.samples.filter { it.p == near.p }
+                    val here = visible.samples.filter { it.p == near.p }
                     here[(here.indexOf(inspection) + 1) % here.size]
                 }
                 selected = r?.p ?: p
@@ -230,6 +247,7 @@ fun Workspace(
                                     else "Tap landmark B. You’ll walk between these spots."
                                 )
                             "Survey" -> {
+                                if (activeBand != null) Text("Band filter · $activeBand")
                                 Text(
                                     measurementError
                                         ?: inspection?.summary()
@@ -268,17 +286,28 @@ fun Workspace(
                                             Text("Remove reading")
                                         }
                                 }
-                                Legend(layer, s.samples)
+                                Legend(layer, visible.samples)
                             }
                             "Layers" -> {
+                                Choices(
+                                    listOf("All bands") + availableBands,
+                                    activeBand ?: "All bands",
+                                ) {
+                                    band = it.takeUnless { label -> label == "All bands" }
+                                    selected = null
+                                    inspection = null
+                                    removing = null
+                                }
+                                Text(visible.readingCount(activeBand))
                                 Choices(Layer.entries.map { it.title }, layer.title) { label ->
                                     layer = Layer.entries.first { it.title == label }
                                 }
-                                Legend(layer, s.samples)
+                                Legend(layer, visible.samples)
                                 Text(
                                     inspection?.summary()
-                                        ?: if (s.samples.none { layer.read(it) != null })
-                                            "No readings on this layer yet."
+                                        ?: if (visible.samples.none { layer.read(it) != null })
+                                            activeBand?.let { "No $it readings on this layer yet." }
+                                                ?: "No readings on this layer yet."
                                         else
                                             "Tap a marker to inspect. Blank areas have no estimate."
                                 )
@@ -345,7 +374,7 @@ fun Workspace(
                                     )
                             }
                             "Details" ->
-                                Details(vm, f, s, prefs, bitmap, layer, alpha) {
+                                Details(vm, f, s, prefs, bitmap, layer, alpha, activeBand) {
                                     index = it
                                     change("Survey")
                                 }
@@ -360,7 +389,7 @@ fun Workspace(
                     PlanCanvas(
                         Modifier.fillMaxSize(),
                         f,
-                        s,
+                        visible,
                         bitmap,
                         raster,
                         alpha,
@@ -422,9 +451,9 @@ fun Workspace(
         )
     }
     removing
-        ?.takeIf { it in s.samples }
+        ?.takeIf { it in visible.samples }
         ?.let { reading ->
-            val here = s.samples.filter { it.p == reading.p }
+            val here = visible.samples.filter { it.p == reading.p }
             AlertDialog(
                 onDismissRequest = { removing = null },
                 title = { Text("Remove this reading?") },
@@ -531,13 +560,18 @@ private fun Details(
     bitmap: Bitmap?,
     layer: Layer,
     alpha: Float,
+    band: String?,
     select: (Int) -> Unit,
 ) {
+    val visible = remember(s, band) { s.filteredByBand(band) }
     var format by rememberSaveable { mutableStateOf("") }
     val pick =
         rememberLauncherForActivityResult(CreateDocument("*/*")) { uri ->
             if (uri != null)
-                vm.export(uri, ExportRequest(format, f, s, bitmap, layer, prefs, alpha))
+                vm.export(
+                    uri,
+                    ExportRequest(format, f, s, bitmap, layer, prefs, alpha, band = band),
+                )
         }
     Text(
         "Android may cache RSSI. Readings unchanged for 5 seconds during frequent polling " +
@@ -549,7 +583,7 @@ private fun Details(
         select(it.drop(1).toInt() - 1)
     }
     Text(
-        "${DateFormat.getDateTimeInstance().format(Date(s.started))}  ·  ${s.samples.size} readings"
+        "${DateFormat.getDateTimeInstance().format(Date(s.started))}  ·  ${visible.readingCount(band)}"
     )
     OutlinedButton({
         vm.save(f.copy(surveys = f.surveys + Survey()))
@@ -558,15 +592,17 @@ private fun Details(
         Text("New survey on this floor")
     }
     Layer.entries.forEach { l ->
-        val values = s.samples.mapNotNull { l.read(it) }
+        val values = visible.samples.mapNotNull { l.read(it) }
         if (values.isNotEmpty())
             Text("${l.title} · %.1f ${l.unit} average".format(values.average()))
     }
-    val possibleStale = s.samples.count { it.rssiPossiblyStale }
+    val possibleStale = visible.samples.count { it.rssiPossiblyStale }
     if (possibleStale > 0) Text("$possibleStale readings have possibly stale RSSI")
-    val changes = s.samples.mapNotNull { it.bssid }.zipWithNext().count { it.first != it.second }
+    val changes =
+        visible.samples.mapNotNull { it.bssid }.zipWithNext().count { it.first != it.second }
     if (changes > 0) Text("$changes access point changes")
     Text("Export", style = MaterialTheme.typography.titleMedium)
+    if (band != null) Text("CSV and PLY exports include all bands. PNG uses the $band filter.")
     if (prefs.identifiers)
         Text(
             "CSV files will include access point IDs and test destinations. These can reveal " +
@@ -594,7 +630,7 @@ private fun Details(
         }
         BackupButton(vm, f)
     }
-    s.samples.asReversed().take(50).forEach {
+    visible.samples.asReversed().take(50).forEach {
         Text(
             "${DateFormat.getTimeInstance().format(Date(it.time))} · ${it.summary()}",
             style = MaterialTheme.typography.bodySmall,
