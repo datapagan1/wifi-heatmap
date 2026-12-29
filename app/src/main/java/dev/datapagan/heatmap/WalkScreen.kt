@@ -238,7 +238,12 @@ fun WalkScreen(
                                 )
                                 return@Button
                             }
-                            if (!state.continuesAlignment(alignmentFrame)) resetAlignment()
+                            if (!state.continuesAlignment(alignmentFrame)) {
+                                // This tap may have been intended for B. Require a deliberate new
+                                // A.
+                                resetAlignment()
+                                return@Button
+                            }
                             val first = landmarkProgress.first
                             if (first == null) landmarkProgress = landmarkProgress.markFirst(p)
                             else {
