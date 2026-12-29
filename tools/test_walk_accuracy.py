@@ -24,6 +24,20 @@ class WalkAccuracyTest(unittest.TestCase):
         self.assertAlmostEqual(.4, report["worst_error_m"])
         self.assertAlmostEqual(.4, report["loop_drift_m"])
 
+    def test_right_turn_uses_positive_y_not_a_mirrored_frame(self):
+        # A -> B is +X; the next stop to the right is +Y.
+        references = [0j, 3+0j, 3+2j, 0j]
+        stops = [Stop(p, i * 100, i * 100 + 50)
+                 for i, p in enumerate(references)]
+        observed = [4+5j, 4+8j, 2+8j, 4+5j]
+        report = evaluate(self.samples(observed), stops)
+        self.assertAlmostEqual(0, report["worst_error_m"])
+        # A mirrored route has identical anchors and loop closure but is not a rotation.
+        mirrored = [4+5j, 4+8j, 6+8j, 4+5j]
+        report = evaluate(self.samples(mirrored), stops)
+        self.assertAlmostEqual(0, report["anchor_distance_error_m"])
+        self.assertAlmostEqual(4, report["worst_error_m"])
+
     def test_no_scale_fit_can_hide_metric_error(self):
         points = [0j, 1+0j, 1+1j, 0j]
         report = evaluate(self.samples(points), self.stops)
