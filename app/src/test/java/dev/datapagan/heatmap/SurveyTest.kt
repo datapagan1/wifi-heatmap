@@ -82,7 +82,7 @@ class SurveyTest {
         csv(survey, false, out)
         val rows = out.toString().trim().lines()
         assertEquals(3, rows.size)
-        assertTrue(rows.all { it.split(',').size == 12 })
+        assertTrue(rows.all { it.split(',').size == 13 })
         assertFalse(out.toString().contains("01:23"))
         assertFalse(out.toString().contains("router"))
         csv(survey, true, out)

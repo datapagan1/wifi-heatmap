@@ -2,6 +2,6 @@ Use a feature branch and a pull request for every change. The repository owner r
 
 Use Commitizen-style commit subjects, for example `fix(editor): align shared walls`. Follow the checks in [CONTRIBUTING.md](CONTRIBUTING.md).
 
-When committing for the repository owner, verify that `gh api user --jq .login` returns `datapagan1`. Use the owner's GitHub no-reply address for that account in the local checkout. Check both `git var GIT_AUTHOR_IDENT` and `git var GIT_COMMITTER_IDENT` before committing. Never rely on an unrelated machine identity.
+Before committing, verify that `gh api user --jq .login` returns `datapagan1` (the repository owner) or `georgiohyde007` (the account connected to Claude). Use the GitHub no-reply address of the account it returns in the local checkout. Never commit as one account while signed in as the other. Check both `git var GIT_AUTHOR_IDENT` and `git var GIT_COMMITTER_IDENT` before committing. Never rely on an unrelated machine identity.
 
 Keep manual surveys and emulator tests independent of Google Play services. Only the optional AR walk uses the separate ARCore runtime.

@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.net.*
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.SystemClock
 import java.net.Inet4Address
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.*
@@ -16,6 +17,7 @@ import org.json.JSONObject
 class Diagnostics(private val app: Application) {
     private val cm = app.getSystemService(ConnectivityManager::class.java)
     private val wifi = app.getSystemService(WifiManager::class.java)
+    private val rssiTracker = RssiTracker()
 
     private fun network(): Network {
         val n = cm.activeNetwork
@@ -31,18 +33,23 @@ class Diagnostics(private val app: Application) {
 
     @Suppress("DEPRECATION")
     fun read(p: Pt, height: Float? = null, auto: Boolean = false): Sample {
-        network()
+        val n = network()
         // The system may redact BSSID without precise location. Never persist its placeholder.
         val w = wifi.connectionInfo
         check(w.rssi in -126..-1 && w.frequency > 0) { "Waiting for a valid Wi-Fi reading" }
-        return Sample(
-            p,
-            height = height,
-            rssi = w.rssi,
-            frequency = w.frequency,
-            link = w.linkSpeed.takeIf { it > 0 },
-            automatic = auto,
-            bssid = w.bssid?.takeUnless { it == "02:00:00:00:00:00" },
+        val sample =
+            Sample(
+                p,
+                height = height,
+                rssi = w.rssi,
+                frequency = w.frequency,
+                link = w.linkSpeed.takeIf { it > 0 },
+                automatic = auto,
+                bssid = w.bssid?.takeUnless { it == "02:00:00:00:00:00" },
+            )
+        return sample.copy(
+            rssiUnchangedMs =
+                rssiTracker.observe(n.networkHandle, sample, SystemClock.elapsedRealtime())
         )
     }
 

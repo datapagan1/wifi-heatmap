@@ -87,7 +87,8 @@ fun WalkScreen(
                         }
                     val i = samples.size
                     samples.add(raw)
-                    signal = "${raw.rssi} dBm"
+                    signal =
+                        "${raw.rssi} dBm" + if (raw.rssiPossiblyStale) " · possibly stale" else ""
                     launch {
                         val result = runCatching { diag.ping(raw, prefs) }.getOrNull()
                         if (isActive && result != null) samples[i] = result
