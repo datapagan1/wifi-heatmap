@@ -139,6 +139,8 @@ class ManualSurveyTest {
         assertTrue(measured.surveys.single().networkNotVerified)
 
         assertDurable(measured)
+        // A bad reading can be removed straight after it is taken.
+        ui.onNodeWithText("Remove reading").performScrollTo().assertIsDisplayed()
 
         ui.onNodeWithContentDescription("Back").performClick()
         ui.onNodeWithText(floor.name).performScrollTo().performClick()
