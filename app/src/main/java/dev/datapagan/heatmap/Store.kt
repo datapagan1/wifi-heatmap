@@ -44,6 +44,19 @@ abstract class Plans {
 
     @Insert abstract suspend fun put(data: List<Part>)
 
+    // The readable floors, and how many records could not be read.
+    suspend fun floors(): Pair<List<Floor>, Int> {
+        val records = all().groupBy { it.floorId }.values
+        val floors = records.mapNotNull {
+            try {
+                decodeFloor(it)
+            } catch (_: Exception) {
+                null
+            }
+        }
+        return floors to records.size - floors.size
+    }
+
     @Transaction
     open suspend fun replace(id: String, parts: List<Part>) {
         delete(id)
@@ -159,15 +172,22 @@ private fun finishDelete(file: File, used: Set<File>) = runCatching {
 // Returns what to tell the user, if anything.
 // After a fresh start, the older database cannot refer to these files: floors and surveys get new
 // random ids. A future restore must do the same.
-private fun Maps.finishDeletion(doomed: List<File>, used: Set<File>): String? {
+private fun Maps.finishDeletion(doomed: List<File>, stored: Pair<List<Floor>, Int>?): String? {
+    val (saved, skipped) = stored ?: (null to 0)
+    val failure =
+        "Deleted, but some files could not be removed." +
+            if (cleansAtStart && skipped == 0) " The app will try again when it next starts."
+            else ""
+    // Without the saved records no file is known to be unused. The markers stay.
+    if (saved == null) return failure.takeIf { doomed.isNotEmpty() }
+    // floors also holds changes that are not saved yet.
+    val used = used(saved + floors.value.orEmpty())
     // An unreadable floor may refer to any depth scan. Its marker leaves it for a later launch.
     val kept =
-        if (unreadable.value == 0) emptySet()
+        if (skipped == 0) emptySet()
         else doomed.filter { it.extension == "xyz" && it !in used }.toSet()
     return when {
-        !(doomed - kept).map { finishDelete(it, used) }.all { it } ->
-            "Deleted, but some files could not be removed." +
-                if (cleansAtStart) " The app will try again when it next starts." else ""
+        !(doomed - kept).map { finishDelete(it, used) }.all { it } -> failure
         kept.isNotEmpty() ->
             "Deleted. Depth scans were kept because an unreadable floor may still need them."
         else -> null
@@ -221,22 +241,17 @@ class Maps @Inject constructor(val app: Application) : ViewModel() {
                         Room.databaseBuilder(app, MapsDb::class.java, name)
                             .openHelperFactory(keepDamagedFactory)
                             .build()
-                    val records = db.plans().all().groupBy { it.floorId }.values
-                    val loaded = records.mapNotNull {
-                        try {
-                            decodeFloor(it)
-                        } catch (e: Exception) {
-                            unreadable.value++
-                            null
-                        }
-                    }
+                    val (loaded, skipped) = db.plans().floors()
+                    unreadable.value = skipped
                     // Unreadable or older kept data may still need a marked file.
-                    cleansAtStart = name == "homes.db" && loaded.size == records.size
+                    cleansAtStart = name == "homes.db" && skipped == 0
                     if (cleansAtStart) {
                         val used = used(loaded)
                         app.filesDir
                             .listFiles()
-                            ?.filter { it.name.endsWith(".deleted") }
+                            ?.filter {
+                                it.name.endsWith(".png.deleted") || it.name.endsWith(".xyz.deleted")
+                            }
                             ?.forEach { finishDelete(File(it.path.removeSuffix(".deleted")), used) }
                     }
                     floors.value = loaded
@@ -290,9 +305,9 @@ class Maps @Inject constructor(val app: Application) : ViewModel() {
                         if (left != null) publish(left)
                         else floors.update { list -> list?.filterNot { it.id == floor.id } }
                         request.write?.let { completeWrite(it, true) }
-                        finishDeletion(doomed, used(floors.value.orEmpty()))?.let {
-                            error.value = it
-                        }
+                        // Another instance may have saved a floor that uses one of these files.
+                        val stored = runCatching { db.plans().floors() }.getOrNull()
+                        finishDeletion(doomed, stored)?.let { error.value = it }
                     } else if (removal != null) {
                         doomed.forEach { marker(it).delete() }
                         error.value = "Could not delete. Nothing was removed."

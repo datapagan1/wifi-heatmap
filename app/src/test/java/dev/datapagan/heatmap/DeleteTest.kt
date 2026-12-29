@@ -213,19 +213,18 @@ class DeleteTest {
 
     @Test
     fun depthScansAreKeptWhileAFloorIsUnreadable() {
-        ready()
+        val vm = ready()
+        seed(vm, floor)
         val db = Room.databaseBuilder(ui.activity, MapsDb::class.java, "homes.db").build()
+        val scans = floor.surveys.map { vm.cloud(it) }
         try {
+            // Unreadable only after this instance loaded.
             runBlocking { db.plans().put(listOf(Part("bad", 0, "{"))) }
-            val vm = Maps(ui.activity.application)
-            ui.waitUntil(5000) { vm.floors.value != null }
-            seed(vm, floor)
             delete(vm, floor)
             assertEquals(
                 "Deleted. Depth scans were kept because an unreadable floor may still need them.",
                 vm.error.value,
             )
-            val scans = floor.surveys.map { vm.cloud(it) }
             assertTrue(!vm.image(floor).exists() && scans.all { it.exists() })
             assertEquals(scans.map(::marker).toSet(), markers().toSet())
             runBlocking { db.plans().delete("bad") }
@@ -233,17 +232,68 @@ class DeleteTest {
             db.close()
         }
         assertEquals(emptyList<Floor>(), reload())
-        assertTrue(ui.activity.filesDir.listFiles()!!.none { it.extension == "xyz" })
+        assertTrue(scans.none { it.exists() })
         assertTrue(markers().isEmpty())
+    }
+
+    @Test
+    fun filesAreKeptWhenTheRecordsCannotBeReadAgain() {
+        val vm = ready()
+        seed(vm, floor)
+        val db = Room.databaseBuilder(ui.activity, MapsDb::class.java, "homes.db").build()
+        fun sql(statement: String) =
+            runBlocking(Dispatchers.IO) { db.openHelper.writableDatabase.execSQL(statement) }
+        try {
+            // A row too large for a cursor window makes the read after the delete fail.
+            sql(
+                "CREATE TRIGGER huge AFTER DELETE ON Part BEGIN " +
+                    "INSERT INTO Part VALUES ('huge', 0, hex(zeroblob(4000000))); END"
+            )
+            delete(vm, floor)
+            assertEquals(
+                "Deleted, but some files could not be removed. " +
+                    "The app will try again when it next starts.",
+                vm.error.value,
+            )
+            assertEquals(emptyList<Floor>(), vm.floors.value)
+            assertTrue(files(floor, vm).all { it.exists() && marker(it).exists() })
+            sql("DROP TRIGGER huge")
+            sql("DELETE FROM Part")
+        } finally {
+            db.close()
+        }
+        reload()
+        assertTrue(files(floor, vm).none { it.exists() })
     }
 
     @Test
     fun aFileStillInUseSurvivesDeletion() {
         val vm = ready()
-        val sharer = other.copy(surveys = listOf(second), walkDraft = WalkDraft(first))
-        seed(vm, floor, sharer)
-        delete(vm, floor)
-        assertTrue(!vm.image(floor).exists() && files(sharer, vm).all { it.exists() })
+        val third = Survey()
+        val doomed = floor.copy(surveys = listOf(first, second, third))
+        seed(vm, doomed)
+        // Saved by another instance, so this one has never seen it.
+        val elsewhere = Maps(ui.activity.application)
+        ui.waitUntil(5000) { elsewhere.floors.value != null }
+        seed(elsewhere, other.copy(walkDraft = WalkDraft(first)))
+        // An edit of this instance that could not be saved.
+        val unsaved = Floor("Home", "Unsaved", surveys = listOf(second))
+        val db = Room.databaseBuilder(ui.activity, MapsDb::class.java, "homes.db").build()
+        try {
+            runBlocking(Dispatchers.IO) {
+                db.openHelper.writableDatabase.execSQL(
+                    "CREATE TRIGGER fail BEFORE INSERT ON Part WHEN NEW.floorId = '${unsaved.id}' " +
+                        "BEGIN SELECT RAISE(ABORT, 'fixture'); END"
+                )
+            }
+            ui.runOnIdle { vm.save(unsaved) }
+            ui.waitUntil(5000) { vm.writes.value[unsaved.id]?.failed == true }
+            delete(vm, doomed)
+        } finally {
+            db.close()
+        }
+        assertTrue(vm.cloud(first).exists() && vm.cloud(second).exists())
+        assertTrue(!vm.cloud(third).exists() && !vm.image(doomed).exists())
         assertTrue(markers().isEmpty())
     }
 
@@ -271,6 +321,9 @@ class DeleteTest {
         val unmarked = listOf(unused("png"), unused("xyz"))
         // Killed after the database change, before the file was removed.
         val dead = unused("xyz")
+        // Not a marker of ours.
+        val notes = File(ui.activity.filesDir, "notes").apply { writeText("x") }
+        assertTrue(marker(notes).createNewFile())
         // Killed before the database change.
         val used = files(saved, vm)
         (used + dead).forEach { assertTrue(marker(it).createNewFile()) }
@@ -285,7 +338,8 @@ class DeleteTest {
         }
         reload()
         assertTrue((used + unmarked).all { it.exists() })
-        assertTrue(!dead.exists() && markers().isEmpty())
+        assertTrue(!dead.exists() && notes.exists())
+        assertEquals(listOf(marker(notes)), markers())
 
         // After Start fresh, the older database may still refer to a marked file.
         assertTrue(ui.activity.getDatabasePath("homes-2.db").createNewFile())
