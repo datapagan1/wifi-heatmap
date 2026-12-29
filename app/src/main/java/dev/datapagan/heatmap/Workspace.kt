@@ -23,6 +23,7 @@ private fun Sample.summary() = buildList {
     Layer.entries.forEach { layer ->
         layer.read(this@summary)?.let { add("${layer.title} %.1f ${layer.unit}".format(it)) }
     }
+    if (rssiPossiblyStale) add("RSSI possibly stale")
     frequency?.let { add("$it MHz") }
     link?.let { add("$it Mbps link") }
     bssid?.let { add(it) }
@@ -444,7 +445,8 @@ private fun Details(
                 }
         }
     Text(
-        "RSSI is the latest reading supplied by Android and may be cached.",
+        "Android may cache RSSI. Readings unchanged for 5 seconds during frequent polling " +
+            "are flagged as possibly stale, but a steady signal can also stay unchanged.",
         style = MaterialTheme.typography.bodySmall,
     )
     Text("Surveys · ${f.property}", style = MaterialTheme.typography.titleMedium)
@@ -465,6 +467,8 @@ private fun Details(
         if (values.isNotEmpty())
             Text("${l.title} · %.1f ${l.unit} average".format(values.average()))
     }
+    val possibleStale = s.samples.count { it.rssiPossiblyStale }
+    if (possibleStale > 0) Text("$possibleStale readings have possibly stale RSSI")
     val changes = s.samples.mapNotNull { it.bssid }.zipWithNext().count { it.first != it.second }
     if (changes > 0) Text("$changes access point changes")
     Text("Export", style = MaterialTheme.typography.titleMedium)
