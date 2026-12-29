@@ -8,6 +8,18 @@ hilt() { sed -i 's/^hilt = "2.59.2"/hilt = "2.61"/' $T; }
 kotlin() { sed -i 's/^kotlin = "2.3.21"/kotlin = "2.5.0"/; s/serialization-json:1\.9\.0/serialization-json:1.13.0/' $T; }
 combined() { room; arcore; ksp; hilt; }
 kotlin_all() { kotlin; combined; }
+kotlin24() { sed -i 's/^kotlin = "2.3.21"/kotlin = "2.4.21"/; s/serialization-json:1\.9\.0/serialization-json:1.13.0/' $T; }
+kotlin25() {
+  kotlin
+  cat >> app/build.gradle.kts <<'K'
+
+configurations.configureEach {
+    resolutionStrategy.eachDependency {
+        if (requested.group == "org.jetbrains.kotlin" && requested.name == "kotlin-metadata-jvm") useVersion("2.5.0")
+    }
+}
+K
+}
 "$1"
 git diff --exit-code $T && { echo "no version change" >&2; exit 1; }
 # Cold cache, so parent POMs are resolved and recorded.
