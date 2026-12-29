@@ -1,0 +1,124 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  tag:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.name }}
+      code: ${{ steps.version.outputs.code }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: version
+        name: Require a semantic version on reviewed main history
+        run: |
+          git merge-base --is-ancestor HEAD origin/main
+          [[ $GITHUB_REF_NAME =~ ^v(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]?)\.(0|[1-9][0-9]?)$ ]]
+          code=$(( BASH_REMATCH[1]*10000 + BASH_REMATCH[2]*100 + BASH_REMATCH[3] ))
+          (( code > 1 ))
+          echo "name=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+  checks:
+    needs: tag
+    uses: ./.github/workflows/ci.yml
+  devices:
+    needs: tag
+    uses: ./.github/workflows/devices.yml
+  security:
+    needs: tag
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+    uses: ./.github/workflows/security.yml
+  build:
+    needs: [tag, checks, devices, security]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/android
+      - run: |
+          ./gradlew assembleRelease bundleRelease -PreleaseCode=${{ needs.tag.outputs.code }} -PreleaseName=${{ needs.tag.outputs.version }}
+          ci/permissions app/build/outputs/apk/release/app-release-unsigned.apk
+          mkdir unsigned
+          cp app/build/outputs/apk/release/app-release-unsigned.apk app/build/outputs/bundle/release/app-release.aab unsigned/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: unsigned
+          path: unsigned/
+          retention-days: 7
+          if-no-files-found: error
+  sign:
+    needs: build
+    if: vars.ENABLE_RELEASES == 'true'
+    runs-on: ubuntu-24.04
+    environment: release-signing
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "build-tools;36.0.0"'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: unsigned
+          path: unsigned
+      - run: ci/sign
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: signed
+          path: signed/
+          if-no-files-found: error
+  publish:
+    needs: sign
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: signed
+      - run: |
+          sha256sum --check SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes WiFi-Heatmap.apk WiFi-Heatmap.aab SHA256SUMS
+        env:
+          GH_TOKEN: ${{ github.token }}
+  internal:
+    needs: publish
+    if: vars.ENABLE_PLAY_INTERNAL == 'true'
+    runs-on: ubuntu-24.04
+    environment: play-internal
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: signed
+      - run: sha256sum --check SHA256SUMS
+      - uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: dev.datapagan.heatmap
+          releaseFiles: WiFi-Heatmap.aab
+          track: internal
+          status: completed

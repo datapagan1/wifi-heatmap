@@ -1,0 +1,88 @@
+plugins {
+    alias(libs.plugins.android)
+    alias(libs.plugins.compose)
+    alias(libs.plugins.serialization)
+    alias(libs.plugins.ksp)
+    alias(libs.plugins.hilt)
+}
+
+android {
+    namespace = "dev.datapagan.heatmap"
+    compileSdk = 37
+    ndkVersion = "29.0.14206865"
+    externalNativeBuild { ndkBuild { path = file("src/main/jni/Android.mk") } }
+    defaultConfig {
+        applicationId = "dev.datapagan.heatmap"
+        minSdk = 29
+        targetSdk = 37
+        externalNativeBuild { ndkBuild { arguments += "APP_STL=c++_static" } }
+        versionCode = providers.gradleProperty("releaseCode").orNull?.toInt() ?: 1
+        versionName = providers.gradleProperty("releaseName").getOrElse("0.1")
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+    val supportedAbis = listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+    buildTypes {
+        debug {
+            enableUnitTestCoverage = true
+            val emulatorOnly = providers.gradleProperty("emulatorOnly").orNull == "true"
+            ndk.abiFilters += if (emulatorOnly) listOf("x86_64") else supportedAbis
+        }
+        release { ndk.abiFilters += supportedAbis }
+    }
+    buildFeatures { compose = true }
+    testOptions { unitTests.isIncludeAndroidResources = true }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+dependencies {
+    implementation(platform(libs.compose.bom))
+    implementation(libs.material)
+    implementation(libs.icons)
+    implementation(libs.activity)
+    implementation(libs.lifecycle.compose)
+    implementation(libs.lifecycle.viewmodel)
+    implementation(libs.preferences)
+    implementation(libs.json)
+    implementation(libs.room.runtime)
+    ksp(libs.room.compiler)
+    implementation(libs.hilt.runtime)
+    ksp(libs.hilt.compiler)
+    implementation(libs.arcore)
+    implementation(libs.okhttp)
+    testImplementation(libs.junit)
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.tests)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.roborazzi)
+    androidTestImplementation(platform(libs.compose.bom))
+    androidTestImplementation(libs.compose.tests)
+    androidTestImplementation(libs.runner)
+    debugImplementation(libs.compose.testManifest)
+}
+
+// Screenshot updates are explicit. Verification must never replace a reviewed image.
+val recordScreens = providers.gradleProperty("recordScreens").orNull == "true"
+tasks.withType<Test>().configureEach {
+    systemProperty("roborazzi.test.record", recordScreens)
+    systemProperty("roborazzi.test.verify", !recordScreens)
+    systemProperty("roborazzi.test.compare", !recordScreens)
+    inputs.dir("src/test/screenshots")
+}
+
+// Export resolved runtime coordinates rather than guessing transitive versions from the catalog.
+tasks.register("runtimeCoordinates") {
+    val runtime = configurations.named("releaseRuntimeClasspath")
+    val output = layout.buildDirectory.file("security/runtime.txt")
+    doLast {
+        val modules = runtime.get().incoming.resolutionResult.allComponents
+            .mapNotNull { it.id as? ModuleComponentIdentifier }
+            .map { "${it.group}:${it.module}:${it.version}" }.sorted()
+        check(modules.isNotEmpty())
+        output.get().asFile.apply {
+            parentFile.mkdirs()
+            writeText(modules.joinToString("\n"))
+        }
+    }
+}

@@ -1,0 +1,194 @@
+package dev.datapagan.heatmap
+
+import android.graphics.Bitmap
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.*
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.unit.*
+import kotlin.math.*
+
+@Composable
+fun PlanCanvas(
+    modifier: Modifier,
+    f: Floor,
+    s: Survey,
+    bitmap: Bitmap?,
+    raster: Raster?,
+    opacity: Float,
+    selected: Pt?,
+    grid: Boolean,
+    markers: Boolean,
+    layer: Layer,
+    reset: Int,
+    tap: (Pt) -> Unit,
+) {
+    val (lo, hi) = remember(f, s) { f.bounds(s) }
+    var zoom by remember(reset) { mutableFloatStateOf(1f) }
+    var pan by remember(reset) { mutableStateOf(Offset.Zero) }
+    val mid = (lo + hi) * .5f
+    var cursor by remember(reset, mid) { mutableStateOf(mid.snap()) }
+    val currentTap by rememberUpdatedState(tap)
+    val color = MaterialTheme.colorScheme.onSurface
+    val accent = MaterialTheme.colorScheme.primary
+    fun scale(w: Float, h: Float) =
+        max(.01f, .87f * min(w / (hi.x - lo.x), h / (hi.y - lo.y)) * zoom)
+    Canvas(
+        modifier
+            .clip(RoundedCornerShape(26.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .semantics {
+                stateDescription = "Cursor at %.2f, %.2f meters".format(cursor.x, cursor.y)
+                onClick("Select cursor position") {
+                    currentTap(cursor)
+                    true
+                }
+                customActions =
+                    listOf(
+                            "Left" to Pt(-.25f, 0f),
+                            "Right" to Pt(.25f, 0f),
+                            "Up" to Pt(0f, -.25f),
+                            "Down" to Pt(0f, .25f),
+                        )
+                        .map { (direction, step) ->
+                            CustomAccessibilityAction("$direction 25 centimeters") {
+                                cursor += step
+                                true
+                            }
+                        }
+                contentDescription =
+                    "Floor plan, ${s.samples.size} readings. Pinch to zoom and drag to pan."
+            }
+            .pointerInput(reset) {
+                detectTransformGestures { centroid, delta, z, _ ->
+                    val next = (zoom * z).coerceIn(.35f, 20f)
+                    pan +=
+                        delta +
+                            (centroid - Offset(size.width / 2f, size.height / 2f) - pan) *
+                                (1 - next / zoom)
+                    zoom = next
+                }
+            }
+            .pointerInput(mid, lo, hi, reset) {
+                detectTapGestures {
+                    val pos = it - Offset(size.width / 2f, size.height / 2f) - pan
+                    currentTap(
+                        mid +
+                            Pt(pos.x, pos.y) *
+                                (1f / scale(size.width.toFloat(), size.height.toFloat()))
+                    )
+                }
+            }
+    ) {
+        val k = scale(size.width, size.height)
+        fun screen(p: Pt) = center + pan + Offset((p.x - mid.x) * k, (p.y - mid.y) * k)
+        fun tile(b: Bitmap, origin: Pt, w: Float, h: Float, alpha: Float) {
+            val a = screen(origin)
+            drawImage(
+                b.asImageBitmap(),
+                dstOffset = IntOffset(a.x.roundToInt(), a.y.roundToInt()),
+                dstSize = IntSize(max(1, (w * k).roundToInt()), max(1, (h * k).roundToInt())),
+                alpha = alpha,
+            )
+        }
+        if (bitmap != null) tile(bitmap, f.origin, f.width, f.height, 1f)
+        if (grid) {
+            val step =
+                when {
+                    k > 70 -> .25f
+                    k > 15 -> 1f
+                    else -> ceil(16 / k)
+                }
+            val gap = step * k
+            val zero = screen(Pt(0f, 0f))
+            var x = zero.x % gap
+            while (x < size.width) {
+                drawLine(color.copy(.14f), Offset(x, 0f), Offset(x, size.height), 1f)
+                x += gap
+            }
+            var y = zero.y % gap
+            while (y < size.height) {
+                drawLine(color.copy(.14f), Offset(0f, y), Offset(size.width, y), 1f)
+                y += gap
+            }
+        }
+        if (raster != null)
+            tile(
+                raster.image,
+                raster.lo,
+                raster.hi.x - raster.lo.x,
+                raster.hi.y - raster.lo.y,
+                opacity,
+            )
+        if (bitmap == null)
+            drawRect(
+                color.copy(.22f),
+                screen(f.origin),
+                Size(f.width * k, f.height * k),
+                style = Stroke(1.dp.toPx()),
+            )
+        f.walls.forEach { wall ->
+            val a = screen(wall.a)
+            val b = screen(wall.b)
+            val ink = if (bitmap != null) Color(0xff162534) else color
+            if (wall.door) {
+                val d = b - a
+                drawLine(accent, a, a + Offset(-d.y, d.x), 2.dp.toPx())
+                drawLine(accent.copy(.55f), a, b, 1.dp.toPx())
+            } else {
+                drawLine(
+                    if (wall.estimated) Color(0xffe18935) else ink,
+                    a,
+                    b,
+                    3.dp.toPx(),
+                    StrokeCap.Round,
+                )
+            }
+        }
+        if (markers)
+            s.samples.forEach { r ->
+                val v = layer.read(r) ?: return@forEach
+                drawCircle(Color.White, 5.dp.toPx(), screen(r.p))
+                drawCircle(Color(0xff000000.toInt() or layer.rgb(v)), 3.5.dp.toPx(), screen(r.p))
+            }
+        if (selected != null) {
+            drawCircle(Color.White, 10.dp.toPx(), screen(selected), style = Stroke(4.dp.toPx()))
+            drawCircle(accent, 10.dp.toPx(), screen(selected), style = Stroke(2.dp.toPx()))
+            drawCircle(accent, 3.dp.toPx(), screen(selected))
+        }
+    }
+}
+
+@Composable
+fun Legend(layer: Layer) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text("${layer.poor.toInt()} ${layer.unit}", style = MaterialTheme.typography.labelMedium)
+        Canvas(Modifier.weight(1f).height(10.dp)) {
+            drawRoundRect(
+                Brush.horizontalGradient(
+                    (0..4).map {
+                        Color(
+                            0xff000000.toInt() or
+                                layer.rgb(layer.poor + (layer.good - layer.poor) * it / 4)
+                        )
+                    }
+                ),
+                cornerRadius = CornerRadius(30f),
+            )
+        }
+        Text("${layer.good.toInt()} ${layer.unit}", style = MaterialTheme.typography.labelMedium)
+    }
+}

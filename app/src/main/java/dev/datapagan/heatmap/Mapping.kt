@@ -1,0 +1,90 @@
+package dev.datapagan.heatmap
+
+import kotlin.math.*
+
+// ARCore is Y-up. The floor uses (X,Z) and an independent vertical coordinate.
+class Registration(val from: Pt, val to: Pt, val cosine: Float, val sine: Float) {
+    fun map(p: Pt): Pt {
+        val d = p - from
+        return to + Pt(cosine * d.x - sine * d.y, sine * d.x + cosine * d.y)
+    }
+
+    companion object {
+        val identity = Registration(Pt(0f, 0f), Pt(0f, 0f), 1f, 0f)
+
+        fun between(ar: Wall, plan: Wall): Registration {
+            val a = ar.b - ar.a
+            val b = plan.b - plan.a
+            require(a.length() >= .75f && b.length() >= .75f) {
+                "Choose landmarks at least 75 cm apart."
+            }
+            require(a.length() / b.length() in .75f..1.25f) {
+                "Distance mismatch. Check plan scale and try again."
+            }
+            val scale = a.length() * b.length()
+            return Registration(ar.a, plan.a, a.dot(b) / scale, a.cross(b) / scale)
+        }
+    }
+}
+
+// Merge overlapping projections, preserving door-sized gaps and parallel walls.
+fun mergeWalls(lines: List<Wall>): List<Wall> {
+    val result = mutableListOf<Wall>()
+    for (line in lines) {
+        if ((line.a - line.b).length() < .35f) continue
+        var next = line
+        val iter = result.iterator()
+        while (iter.hasNext()) {
+            val old = iter.next()
+            val length = (old.b - old.a).length()
+            val u = (old.b - old.a) * (1f / length)
+            val a = next.a - old.a
+            val b = next.b - old.a
+            if (max(abs(u.cross(a)), abs(u.cross(b))) > .12f) continue
+            val lo = min(a.dot(u), b.dot(u))
+            val hi = max(a.dot(u), b.dot(u))
+            if (lo > length + .2f || hi < -.2f) continue
+            next = Wall(old.a + u * min(0f, lo), old.a + u * max(length, hi), estimated = true)
+            iter.remove()
+        }
+        result += next
+    }
+    return result
+}
+
+class Voxels {
+    private val map = HashMap<Long, Point3>()
+
+    fun add(p: Point3) {
+        if (map.size >= 180000) return
+        fun cell(v: Float) = floor(v * 16).toLong() and 0x1fffff
+        val key = (cell(p.p.x) shl 42) or (cell(p.p.y) shl 21) or cell(p.z)
+        map.putIfAbsent(key, p)
+    }
+
+    val size
+        get() = map.size
+
+    fun project(alignment: Registration, floor: Float) =
+        map.values.map { Point3(alignment.map(it.p), it.z - floor) }
+}
+
+object DepthWalls {
+    init {
+        System.loadLibrary("walls")
+    }
+
+    private external fun fit(data: FloatArray): FloatArray
+
+    fun extract(points: List<Point3>): List<Wall> {
+        val xyz = FloatArray(points.size * 3)
+        points.forEachIndexed { i, point ->
+            xyz[i * 3] = point.p.x
+            xyz[i * 3 + 1] = point.p.y
+            xyz[i * 3 + 2] = point.z
+        }
+        return fit(xyz).asList().chunked(4).map { (x, y, u, v) ->
+            Wall(Pt(x, y), Pt(u, v), estimated = true)
+        }
+    }
+}

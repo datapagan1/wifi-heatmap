@@ -1,0 +1,264 @@
+package dev.datapagan.heatmap
+
+import android.Manifest
+import android.app.Application
+import android.content.pm.PackageManager
+import android.net.*
+import android.net.wifi.WifiManager
+import android.os.Build
+import java.net.Inet4Address
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.*
+import okhttp3.*
+import okio.ByteString.Companion.toByteString
+import org.json.JSONObject
+
+class Diagnostics(private val app: Application) {
+    private val cm = app.getSystemService(ConnectivityManager::class.java)
+    private val wifi = app.getSystemService(WifiManager::class.java)
+
+    private fun network(): Network {
+        val n = cm.activeNetwork
+        check(
+            n != null &&
+                cm.getNetworkCapabilities(n)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ==
+                    true
+        ) {
+            "Connect to Wi-Fi before measuring."
+        }
+        return n
+    }
+
+    @Suppress("DEPRECATION")
+    fun read(p: Pt, height: Float? = null, auto: Boolean = false): Sample {
+        network()
+        // The system may redact BSSID without precise location. Never persist its placeholder.
+        val w = wifi.connectionInfo
+        check(w.rssi in -126..-1 && w.frequency > 0) { "Waiting for a valid Wi-Fi reading" }
+        return Sample(
+            p,
+            height = height,
+            rssi = w.rssi,
+            frequency = w.frequency,
+            link = w.linkSpeed.takeIf { it > 0 },
+            automatic = auto,
+            bssid = w.bssid?.takeUnless { it == "02:00:00:00:00:00" },
+        )
+    }
+
+    suspend fun ping(sample: Sample, prefs: Prefs): Sample =
+        withContext(Dispatchers.IO) {
+            if (
+                !prefs.probe ||
+                    (Build.VERSION.SDK_INT >= 37 &&
+                        app.checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) !=
+                            PackageManager.PERMISSION_GRANTED)
+            )
+                return@withContext sample
+            val n = network()
+            val props = cm.getLinkProperties(n) ?: return@withContext sample
+            val gateway =
+                props.routes
+                    .firstOrNull { it.isDefaultRoute && it.gateway is Inet4Address }
+                    ?.gateway
+                    ?.hostAddress
+            val host = prefs.host.ifBlank { gateway ?: return@withContext sample }
+            if (!host.matches(Regex("[a-zA-Z0-9][a-zA-Z0-9.-]{0,252}"))) return@withContext sample
+            val address =
+                runCatching {
+                    n.getAllByName(host).filterIsInstance<Inet4Address>().first().hostAddress
+                }
+                    .getOrNull() ?: return@withContext sample
+            val local =
+                props.linkAddresses.firstOrNull { it.address is Inet4Address }?.address?.hostAddress
+                    ?: return@withContext sample
+            val result =
+                runCatching {
+                    val process =
+                        ProcessBuilder(
+                                "/system/bin/ping",
+                                "-n",
+                                "-I",
+                                local,
+                                "-c",
+                                "3",
+                                "-i",
+                                "0.25",
+                                "-W",
+                                "1",
+                                "-w",
+                                "2",
+                                address,
+                            )
+                            .redirectErrorStream(true)
+                            .start()
+                    try {
+                        if (!process.waitFor(3, TimeUnit.SECONDS)) return@runCatching null
+                        process.inputStream.bufferedReader().use { it.readText() }
+                    } finally {
+                        process.destroy()
+                    }
+                }
+                    .getOrNull() ?: return@withContext sample
+            ensureActive()
+            if (cm.activeNetwork != n || !result.contains("packets transmitted"))
+                return@withContext sample
+            parsePing(result, sample, host.takeIf { prefs.identifiers })
+        }
+
+    suspend fun speed(p: Pt, prefs: Prefs): Sample =
+        withContext(Dispatchers.IO) {
+            val n = network()
+            val sample = read(p)
+            val client =
+                OkHttpClient.Builder()
+                    .socketFactory(n.socketFactory)
+                    .dns(
+                        object : Dns {
+                            override fun lookup(hostname: String) =
+                                n.getAllByName(hostname).toList()
+                        }
+                    )
+                    .callTimeout(15, TimeUnit.SECONDS)
+                    .build()
+            try {
+                val urls =
+                    if (prefs.server.isEmpty()) {
+                        val req =
+                            Request.Builder()
+                                .url("https://locate.measurementlab.net/v2/nearest/ndt/ndt7")
+                                .header("User-Agent", "WifiHeatmap/0.1")
+                                .build()
+                        val json =
+                            client.newCall(req).execute().use {
+                                check(it.isSuccessful) { "M-Lab discovery failed (${it.code})" }
+                                JSONObject(it.body!!.string())
+                            }
+                        json.getJSONArray("results").getJSONObject(0).getJSONObject("urls")
+                    } else null
+                suspend fun test(direction: String): Float {
+                    ensureActive()
+                    val path = "/ndt/v7/$direction"
+                    val url = urls?.getString("wss://$path") ?: "wss://${prefs.server}$path"
+                    require(url.startsWith("wss://"))
+                    val req =
+                        Request.Builder()
+                            .url(url)
+                            .header("User-Agent", "WifiHeatmap/0.1")
+                            .header("Sec-WebSocket-Protocol", "net.measurementlab.ndt.v7")
+                            .build()
+                    return withTimeout(20000) {
+                        transfer(client, req, direction == "upload", prefs.cap * 1_000_000L)
+                    }
+                }
+                val down = test("download")
+                val up = test("upload")
+                check(n == network()) { "Wi-Fi changed during test" }
+                sample.copy(down = down, up = up, target = prefs.server.ifEmpty { "M-Lab" })
+            } finally {
+                client.dispatcher.cancelAll()
+                client.connectionPool.evictAll()
+            }
+        }
+}
+
+// Use server-reported received bytes for upload. Queued bytes are not throughput.
+private suspend fun transfer(
+    client: OkHttpClient,
+    req: Request,
+    upload: Boolean,
+    cap: Long,
+): Float = coroutineScope {
+    val result = CompletableDeferred<Float>()
+    var rate = 0f
+    var start = 0L
+    var received = 0L
+    val socket =
+        client.newWebSocket(
+            req,
+            object : WebSocketListener() {
+                override fun onOpen(webSocket: WebSocket, response: Response) {
+                    start = System.nanoTime()
+                    if (upload)
+                        launch(Dispatchers.IO) {
+                            val block = kotlin.random.Random.nextBytes(65536).toByteString()
+                            var sent = 0L
+                            while (
+                                isActive &&
+                                    !result.isCompleted &&
+                                    sent < cap &&
+                                    System.nanoTime() - start < 10_000_000_000L
+                            ) {
+                                if (webSocket.queueSize() > 512 * 1024) {
+                                    delay(2)
+                                    continue
+                                }
+                                val size = minOf(cap - sent, block.size.toLong()).toInt()
+                                if (!webSocket.send(block.substring(0, size))) break
+                                sent += size
+                            }
+                        }
+                }
+
+                override fun onMessage(webSocket: WebSocket, bytes: okio.ByteString) {
+                    if (upload) return
+                    received += bytes.size
+                    val elapsed = System.nanoTime() - start
+                    if (elapsed > 0) rate = received * 8000f / elapsed
+                    if (received >= cap) finish()
+                }
+
+                override fun onMessage(webSocket: WebSocket, text: String) {
+                    if (!upload) return
+                    val info =
+                        runCatching { JSONObject(text).getJSONObject("AppInfo") }.getOrNull()
+                            ?: return
+                    val us = info.optLong("ElapsedTime")
+                    val bytes = info.optLong("NumBytes")
+                    if (us > 0 && bytes > 0) rate = bytes * 8f / us
+                    if (bytes >= cap) finish()
+                }
+
+                private fun finish() {
+                    if (rate > 0f) result.complete(rate)
+                    else result.completeExceptionally(IllegalStateException("No throughput data"))
+                }
+
+                override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                    if (code == 1000) finish()
+                    else
+                        result.completeExceptionally(
+                            IllegalStateException("Speed test interrupted")
+                        )
+                }
+
+                override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                    result.completeExceptionally(
+                        IllegalStateException("Speed test connection failed")
+                    )
+                }
+            },
+        )
+    try {
+        result.await()
+    } finally {
+        socket.cancel()
+    }
+}
+
+internal fun parsePing(result: String, sample: Sample, host: String?): Sample {
+    // An OS permission failure provides no information about packet loss.
+    if ("packets transmitted" !in result) return sample
+    val replies =
+        Regex("""time[=<]([0-9.]+)""")
+            .findAll(result)
+            .mapNotNull { it.groupValues[1].toFloatOrNull() }
+            .toList()
+    val loss =
+        Regex("""([0-9.]+)% packet loss""").find(result)?.groupValues?.get(1)?.toFloatOrNull()
+    return sample.copy(
+        ping = replies.takeIf { it.isNotEmpty() }?.average()?.toFloat(),
+        loss = loss,
+        target = host,
+    )
+}

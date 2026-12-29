@@ -1,0 +1,189 @@
+package dev.datapagan.heatmap
+
+import java.util.UUID
+import kotlin.math.*
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class Pt(val x: Float, val y: Float) {
+    operator fun plus(p: Pt) = Pt(x + p.x, y + p.y)
+
+    operator fun minus(p: Pt) = Pt(x - p.x, y - p.y)
+
+    operator fun times(f: Float) = Pt(x * f, y * f)
+
+    fun length() = hypot(x, y)
+
+    fun snap() = Pt(round(x * 4) / 4, round(y * 4) / 4)
+
+    fun cross(p: Pt) = x * p.y - y * p.x
+
+    fun dot(p: Pt) = x * p.x + y * p.y
+}
+
+@Serializable
+data class Wall(val a: Pt, val b: Pt, val door: Boolean = false, val estimated: Boolean = false) {
+    fun distance(p: Pt): Float {
+        val d = b - a
+        val t = ((p - a).dot(d) / d.dot(d).coerceAtLeast(1e-8f)).coerceIn(0f, 1f)
+        return (a + d * t - p).length()
+    }
+
+    fun blocks(p: Pt, q: Pt): Boolean {
+        val d = b - a
+        val e = q - p
+        return !door && d.cross(p - a) * d.cross(q - a) < 0 && e.cross(a - p) * e.cross(b - p) < 0
+    }
+}
+
+fun room(a: Pt, b: Pt): List<Wall> {
+    if (a.x == b.x || a.y == b.y) return emptyList()
+    return listOf(a, Pt(a.x, b.y), b, Pt(b.x, a.y), a).zipWithNext { p, q -> Wall(p, q) }
+}
+
+// A door cuts a real opening so interpolation can pass through it.
+fun List<Wall>.insertDoor(p: Pt, width: Float = .9f): List<Wall> {
+    val wall = filter { !it.door }.minByOrNull { it.distance(p) } ?: return this
+    if (wall.distance(p) > .4f) return this
+    val length = (wall.b - wall.a).length()
+    if (length < width) return this
+    val u = (wall.b - wall.a) * (1f / length)
+    val mid = (p - wall.a).dot(u).coerceIn(width / 2, length - width / 2)
+    val a = wall.a + u * (mid - width / 2)
+    val b = a + u * width
+    return this - wall +
+        listOf(Wall(wall.a, a), Wall(a, b, true), Wall(b, wall.b)).filter {
+            (it.a - it.b).length() > .001f
+        }
+}
+
+@Serializable
+data class Sample(
+    val p: Pt,
+    val time: Long = System.currentTimeMillis(),
+    val height: Float? = null,
+    val rssi: Int? = null,
+    val frequency: Int? = null,
+    val link: Int? = null,
+    val bssid: String? = null,
+    val ping: Float? = null,
+    val loss: Float? = null,
+    val down: Float? = null,
+    val up: Float? = null,
+    val target: String? = null,
+    val automatic: Boolean = false,
+)
+
+@Serializable
+data class Survey(
+    val id: String = UUID.randomUUID().toString(),
+    val started: Long = System.currentTimeMillis(),
+    val samples: List<Sample> = emptyList(),
+    val geometry: Boolean = false,
+)
+
+@Serializable
+data class Floor(
+    val property: String,
+    val name: String,
+    val id: String = UUID.randomUUID().toString(),
+    val width: Float = 12f,
+    val height: Float = 9f,
+    val image: Boolean = false,
+    val walls: List<Wall> = emptyList(),
+    val surveys: List<Survey> = listOf(Survey()),
+    val origin: Pt = Pt(0f, 0f),
+) {
+    fun scaled(f: Float): Floor {
+        require(f.isFinite() && width * f in .1f..1000f && height * f in .1f..1000f)
+        require(surveys.none { it.geometry }) // locked to physical meters after depth capture
+        return copy(
+            width = width * f,
+            height = height * f,
+            origin = origin * f,
+            walls = walls.map { it.copy(a = it.a * f, b = it.b * f) },
+            surveys =
+                surveys.map { s -> s.copy(samples = s.samples.map { it.copy(p = it.p * f) }) },
+        )
+    }
+
+    fun bounds(s: Survey): Pair<Pt, Pt> {
+        val points =
+            walls.flatMap { listOf(it.a, it.b) } +
+                s.samples.map { it.p } +
+                listOf(origin, origin + Pt(width, height))
+        return Pt(points.minOf { it.x }, points.minOf { it.y }) to
+            Pt(points.maxOf { it.x }, points.maxOf { it.y })
+    }
+}
+
+enum class Layer(val title: String, val unit: String, val poor: Float, val good: Float) {
+    Signal("Signal", "dBm", -90f, -40f),
+    Ping("Ping", "ms", 100f, 0f),
+    Loss("Loss", "%", 30f, 0f),
+    Download("Download", "Mbps", 0f, 100f),
+    Upload("Upload", "Mbps", 0f, 50f);
+
+    fun read(s: Sample): Float? =
+        when (this) {
+            Signal -> s.rssi?.toFloat()
+            Ping -> s.ping
+            Loss -> s.loss
+            Download -> s.down
+            Upload -> s.up
+        }
+
+    // Perceptually ordered blue to yellow, independent of UI theme.
+    fun rgb(v: Float): Int {
+        val t = ((v - poor) / (good - poor)).coerceIn(0f, 1f) * 4
+        val i = min(3, t.toInt())
+        var result = 0
+        for (shift in 0..16 step 8) {
+            val a = ramp[i] shr shift and 255
+            val b = ramp[i + 1] shr shift and 255
+            result = result or ((a + (b - a) * (t - i)).roundToInt() shl shift)
+        }
+        return result
+    }
+
+    companion object {
+        private val ramp = intArrayOf(0x392475, 0x2454ac, 0x11858b, 0x6bbd61, 0xffe252)
+    }
+}
+
+class Field(layer: Layer, samples: List<Sample>, private val walls: List<Wall>, val radius: Float) {
+    private val cells =
+        samples.mapNotNull { s -> layer.read(s)?.let { s.p to it } }.groupBy { cell(it.first) }
+
+    private fun cell(p: Pt) = floor(p.x / radius).toInt() to floor(p.y / radius).toInt()
+
+    fun at(p: Pt): Float? {
+        val (x, y) = cell(p)
+        var weights = 0.0
+        var sum = 0.0
+        var exact = 0f
+        var count = 0
+        for (i in x - 1..x + 1) for (j in y - 1..y + 1) {
+            val bucket = cells[i to j] ?: continue
+            for ((q, v) in bucket) {
+                val d = p - q
+                val d2 = d.dot(d)
+                if (d2 > radius * radius) continue
+                if (d2 < 1e-8f) {
+                    exact += v
+                    count++
+                    continue
+                }
+                if (walls.any { it.blocks(p, q) }) continue
+                val weight = 1.0 / d2
+                sum += weight * v
+                weights += weight
+            }
+        }
+        return when {
+            count > 0 -> exact / count
+            weights > 0 -> (sum / weights).toFloat()
+            else -> null
+        }
+    }
+}

@@ -1,0 +1,123 @@
+package dev.datapagan.heatmap
+
+import android.app.Application
+import android.content.Context
+import androidx.datastore.preferences.core.*
+import androidx.datastore.preferences.preferencesDataStore
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.room.*
+import dagger.hilt.android.HiltAndroidApp
+import dagger.hilt.android.lifecycle.HiltViewModel
+import java.io.File
+import javax.inject.Inject
+import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.*
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+@HiltAndroidApp class HeatApp : Application()
+
+// Keep individual cursor rows below the Android CursorWindow size for long walks.
+@Entity(primaryKeys = ["floorId", "position"])
+data class Part(val floorId: String, val position: Int, val payload: String)
+
+@Dao
+abstract class Plans {
+    @Query("SELECT * FROM Part ORDER BY floorId,position") abstract suspend fun all(): List<Part>
+
+    @Query("DELETE FROM Part WHERE floorId = :id") abstract suspend fun delete(id: String)
+
+    @Insert abstract suspend fun put(data: List<Part>)
+
+    @Transaction
+    open suspend fun replace(id: String, parts: List<Part>) {
+        delete(id)
+        put(parts)
+    }
+}
+
+@Database(entities = [Part::class], version = 1, exportSchema = false)
+abstract class MapsDb : RoomDatabase() {
+    abstract fun plans(): Plans
+}
+
+@Serializable
+data class Prefs(
+    val theme: String = "System",
+    val feet: Boolean = false,
+    val radius: Float = 3f,
+    val host: String = "",
+    val server: String = "",
+    val identifiers: Boolean = false,
+    val dynamic: Boolean = true,
+    val probe: Boolean = true,
+    val cap: Int = 50,
+) {
+    val unit
+        get() = if (feet) "ft" else "m"
+
+    val conversion
+        get() = if (feet) 3.28084f else 1f
+
+    fun distance(meters: Float) = "%.2f %s".format(meters * conversion, unit)
+}
+
+private val Context.settings by preferencesDataStore("options")
+private val key = stringPreferencesKey("prefs")
+
+@HiltViewModel
+class Maps @Inject constructor(val app: Application) : ViewModel() {
+    private val db = Room.databaseBuilder(app, MapsDb::class.java, "homes.db").build()
+    private val pending = Channel<Floor>(Channel.UNLIMITED)
+    val floors = MutableStateFlow<List<Floor>?>(null)
+    val error = MutableStateFlow<String?>(null)
+    val prefs =
+        app.settings.data
+            .map {
+                it[key]?.let { value -> Json.decodeFromString<Prefs>(value) } ?: Prefs()
+            }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, Prefs())
+
+    init {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                floors.value =
+                    db.plans()
+                        .all()
+                        .groupBy { it.floorId }
+                        .values
+                        .map { parts ->
+                            Json.decodeFromString<Floor>(parts.joinToString("") { it.payload })
+                        }
+            } catch (e: Exception) {
+                error.value = "Could not open saved surveys. Restart to retry."
+            }
+            for (floor in pending) {
+                try {
+                    val parts =
+                        Json.encodeToString(floor).chunked(120000).mapIndexed { i, text ->
+                            Part(floor.id, i, text)
+                        }
+                    db.plans().replace(floor.id, parts)
+                } catch (e: Exception) {
+                    error.value = "Could not save ${floor.name}. Check free storage."
+                }
+            }
+        }
+    }
+
+    fun save(floor: Floor) {
+        floors.update { list -> list?.filterNot { it.id == floor.id }?.plus(floor) }
+        pending.trySend(floor)
+    }
+
+    fun settings(p: Prefs) {
+        viewModelScope.launch { app.settings.edit { it[key] = Json.encodeToString(p) } }
+    }
+
+    fun image(f: Floor) = File(app.filesDir, "${f.id}.png")
+
+    fun cloud(s: Survey) = File(app.filesDir, "${s.id}.xyz")
+}

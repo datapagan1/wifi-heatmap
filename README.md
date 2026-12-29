@@ -1,1 +1,52 @@
-# wifi-heatmap
+# WiFi Heatmap
+
+[![Android CI](https://github.com/datapagan1/wifi-heatmap/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/datapagan1/wifi-heatmap/actions/workflows/ci.yml)
+[![Android devices](https://github.com/datapagan1/wifi-heatmap/actions/workflows/devices.yml/badge.svg)](https://github.com/datapagan1/wifi-heatmap/actions/workflows/devices.yml)
+[![Security](https://github.com/datapagan1/wifi-heatmap/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/datapagan1/wifi-heatmap/actions/workflows/security.yml)
+![Android 10 and newer](https://img.shields.io/badge/Android-10%2B-26734D)
+[![LGPL 2.1](https://img.shields.io/badge/license-LGPL_2.1-blue)](LICENSE)
+
+Find out where your home Wi-Fi gets weak. Map your current connection on a floor plan, move your router, then repeat the survey to see what changed.
+
+**Early prototype for Android 10 and newer.** Manual surveys work without a camera or Google Play services. Experimental **Walk & Scan** requires an ARCore-compatible phone and the separate Google Play Services for AR runtime. Android may prompt you to install or update it when you start a walk. Room geometry export also requires ARCore Depth and a detected floor.
+
+![Example signal heatmap with a wall between two areas](app/src/test/screenshots/landscape-map.png)
+
+*Example with simulated readings. Dots mark measurements. Colors between dots are estimates. Yellow means stronger signal, purple means weaker signal and blank areas have no estimate.*
+
+## Map your first floor
+
+1. Tap **New survey**, name your home and floor, then choose a starting mode.
+
+   | Mode | How it works |
+   | --- | --- |
+   | **Draw** | Tap opposite corners for a room or two endpoints for a wall. Tap a wall to add a door. The grid snaps every 25 cm. |
+   | **Import** | Pick a PNG, JPEG or PDF page. Use **Edit → Scale** to mark a known distance. Trace walls so the heatmap can account for them. |
+   | **Walk & Scan** | Aim the camera at a textured floor and walk slowly. Watch your surroundings. Tap **Finish** to save. Check the estimated orange walls and redraw any mistakes. |
+
+2. For a manual reading, open **Survey**, tap your position, then tap **Measure**. Stand still until it finishes. To walk an existing plan, mark two landmarks at least 75 cm apart and stand at each in order.
+3. Switch between signal strength, ping, packet loss, download and upload in **Layers**. Tap a dot to inspect a reading. Pinch to zoom or tap **Fit** to recenter.
+4. Use **Details** to export a PNG, a CSV of readings or a PLY point cloud. Start another survey there to reuse the floor plan.
+
+Prefer a black background? Choose **Settings → OLED Black**. The map legend keeps the same colors in every theme.
+
+## What to keep in mind
+
+- Android can repeat cached signal readings. A router may ignore ping even when Wi-Fi works. A speed test measures the entire internet path, including your provider.
+- AR estimates can drift or mistake furniture for walls. Closing the app before finishing can lose a walk. On hand-drawn plans, overlapping walls between adjacent rooms can still block a doorway. Scale changes apply to all surveys on the floor and are locked after a depth scan.
+- Plans and measurements stay in the app's private storage until you export them. Uninstalling clears that storage. Network IDs are off by default. Camera footage isn't saved.
+- Ping uses the local router unless you set another host. Speed tests require consent. The default provider, [M-Lab](https://www.measurementlab.net/privacy/), publishes and retains test results indefinitely, including your public IP address and test time. Data limits apply separately to each direction and exclude overhead and traffic already in flight.
+
+## Build and test
+
+Use JDK 21, Android SDK Platform 37.0, Build Tools 36.0.0, platform-tools and NDK 29.0.14206865. Set `ANDROID_HOME` or open the project in Android Studio.
+
+```sh
+./gradlew assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+./gradlew testDebugUnitTest lintDebug
+```
+
+You can also download the **debug-apk** artifact from a successful [Android CI run](https://github.com/datapagan1/wifi-heatmap/actions/workflows/ci.yml).
+
+See [Contributing](CONTRIBUTING.md) for pull requests, testing, dependency updates and releases.
