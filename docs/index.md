@@ -8,7 +8,7 @@ WiFi Heatmap is an Android app for surveying the Wi-Fi connection inside a build
 - [Camera mapping](user-guide/walk-and-scan.md): Walk & Scan, alignment, walls and tracking.
 - [Manual and imported plans](user-guide/manual-and-import.md): draw, calibrate, edit and measure.
 - [Read a heatmap](user-guide/metrics.md): signal, bands, latency, throughput and uncertainty.
-- [Privacy, storage and recovery](user-guide/privacy-and-recovery.md): permissions, exports and recovery.
+- [Privacy, storage and recovery](user-guide/privacy-and-recovery.md): permissions, exports, backup and recovery.
 
 ## Develop or contribute
 

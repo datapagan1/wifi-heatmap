@@ -171,7 +171,7 @@ private fun finishDelete(file: File, used: Set<File>) = runCatching {
 
 // Returns what to tell the user, if anything.
 // After a fresh start, the older database cannot refer to these files: floors and surveys get new
-// random ids. A future restore must do the same.
+// random ids. Restore gives new ids too.
 private fun Maps.finishDeletion(doomed: List<File>, stored: Pair<List<Floor>, Int>?): String? {
     val (saved, skipped) = stored ?: (null to 0)
     val failure =
@@ -224,6 +224,8 @@ class Maps @Inject constructor(val app: Application) : ViewModel() {
     internal val writes = _writes.asStateFlow()
     private val _walkSaving = MutableStateFlow(false)
     val walkSaving = _walkSaving.asStateFlow()
+    // A backup or restore is running.
+    internal val archiving = MutableStateFlow(false)
     val prefs =
         app.settings.data
             .map {
@@ -280,15 +282,7 @@ class Maps @Inject constructor(val app: Application) : ViewModel() {
                     try {
                         doomed.forEach { check(marker(it).run { createNewFile() || isFile }) }
                         if (left == null) db.plans().delete(floor.id)
-                        else
-                            db.plans()
-                                .replace(
-                                    floor.id,
-                                    Json.encodeToString(left).chunked(120000).mapIndexed { i, text
-                                        ->
-                                        Part(floor.id, i, text)
-                                    },
-                                )
+                        else db.plans().replace(floor.id, left.parts())
                         true
                     } catch (e: CancellationException) {
                         throw e
@@ -323,6 +317,12 @@ class Maps @Inject constructor(val app: Application) : ViewModel() {
                 }
             }
         }
+    }
+
+    // Adds a floor without queueing it: it is not listed, and nothing retries, unless stored.
+    internal suspend fun insert(floor: Floor) {
+        db.plans().replace(floor.id, floor.parts())
+        publish(floor)
     }
 
     private fun publish(floor: Floor) {

@@ -5,6 +5,7 @@ import kotlin.math.*
 import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 
 @Serializable
 data class Pt(val x: Float, val y: Float) {
@@ -173,6 +174,12 @@ data class Floor(
             Pt(points.maxOf { it.x }, points.maxOf { it.y })
     }
 }
+
+private const val PART_CHARS = 120_000
+
+// The database records of a floor; see Part.
+internal fun Floor.parts() =
+    Json.encodeToString(this).chunked(PART_CHARS).mapIndexed { i, text -> Part(id, i, text) }
 
 enum class Layer(val title: String, val unit: String, val poor: Float, val good: Float) {
     Signal("Signal", "dBm", -90f, -40f),

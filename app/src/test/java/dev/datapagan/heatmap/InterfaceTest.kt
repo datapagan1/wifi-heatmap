@@ -172,6 +172,44 @@ class InterfaceTest {
         }
     }
 
+    @Test
+    fun backsUpFromDetailsAndRestoresFromHomeAcrossRecreation() {
+        ui.waitUntil(15000) {
+            ui.onAllNodesWithText("New survey").fetchSemanticsNodes().isNotEmpty()
+        }
+        val vm = ViewModelProvider(ui.activity)[Maps::class.java]
+        // A fresh install offers restore before there is any floor.
+        ui.onNodeWithText("Restore floor from backup").assertIsDisplayed().assertIsEnabled()
+        ui.runOnIdle { vm.save(Floor("Test home", "Ground")) }
+        val uri = Uri.fromFile(java.io.File(ui.activity.cacheDir, "floor.zip"))
+        // The picker answers an activity that was recreated behind it.
+        fun picked() {
+            val request = shadowOf(ui.activity).nextStartedActivityForResult.intent
+            ui.activityRule.scenario.recreate()
+            ui.waitForIdle()
+            ui.runOnIdle {
+                shadowOf(ui.activity)
+                    .receiveResult(request, Activity.RESULT_OK, Intent().setData(uri))
+            }
+        }
+        ui.onNodeWithText("Ground").performScrollTo().performClick()
+        ui.onNodeWithText("Details").performClick()
+        ui.onNodeWithText("Back up floor").performScrollTo().performClick()
+        ui.onNodeWithText("The file is not encrypted.", substring = true).assertIsDisplayed()
+        ui.onNodeWithText("Choose location").performClick()
+        picked()
+        shown("Backup saved.")
+        ui.onNodeWithContentDescription("Back").performClick()
+        // The message covers the bottom of the screen until it goes.
+        ui.waitUntil(15000) {
+            ui.onAllNodesWithText("Backup saved.").fetchSemanticsNodes().isEmpty()
+        }
+        ui.onNodeWithText("Restore floor from backup").performClick()
+        picked()
+        shown("Restored Ground (restored).")
+        ui.onNodeWithText("Ground (restored)").performScrollTo().assertIsDisplayed()
+    }
+
     @Test fun exportFailureIsReportedAfterRecreation() = exportAcrossRecreation(fail = true)
 
     @Test fun exportSuccessIsReportedAfterRecreation() = exportAcrossRecreation(fail = false)

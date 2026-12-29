@@ -47,7 +47,11 @@ internal fun Maps.export(uri: Uri, request: ExportRequest) = viewModelScope.laun
     } catch (_: Exception) {
         outcome = "Could not save the ${request.label} export. The file may be incomplete."
     }
-    // Wait for the UI to clear the previous message instead of overwriting it.
+    report(outcome)
+}
+
+// Waits for the UI to clear the previous message instead of overwriting it.
+internal suspend fun Maps.report(outcome: String) {
     while (!error.compareAndSet(null, outcome)) error.first { it == null }
 }
 
