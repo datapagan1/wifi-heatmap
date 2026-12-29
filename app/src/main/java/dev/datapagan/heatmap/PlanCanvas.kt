@@ -22,7 +22,7 @@ import kotlin.math.*
 
 private const val MAX_DOOR_METERS = 1.2f // a wider opening has no door to swing
 
-// Imported plans are assumed light in every theme.
+// On an imported plan of any shade: dark lines, each on a white edge.
 private val PLAN_INK = Color(0xff162534)
 private const val PLAN_ACCENT = 0xff00503f
 // At least 3:1 on the light, dark and black canvases and on a white plan.
@@ -53,7 +53,8 @@ fun PlanCanvas(
     var showCursor by remember(reset, s.id, mid, comparison) { mutableStateOf(false) }
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
     val currentTap by rememberUpdatedState(tap)
-    val color = if (bitmap != null) PLAN_INK else MaterialTheme.colorScheme.onSurface
+    val theme = MaterialTheme.colorScheme.onSurface
+    val color = if (bitmap != null) PLAN_INK else theme
     val accent = if (bitmap != null) Color(PLAN_ACCENT) else MaterialTheme.colorScheme.primary
     val margin = with(LocalDensity.current) { 24.dp.toPx() }
     val readings =
@@ -177,8 +178,7 @@ fun PlanCanvas(
                 alpha = alpha,
             )
         }
-        if (bitmap != null) tile(bitmap, f.origin, f.width, f.height, 1f)
-        if (grid) {
+        fun lines(ink: Color) {
             val step =
                 when {
                     k > 70 -> .25f
@@ -189,14 +189,28 @@ fun PlanCanvas(
             val zero = screen(Pt(0f, 0f))
             var x = zero.x % gap
             while (x < size.width) {
-                drawLine(color.copy(.14f), Offset(x, 0f), Offset(x, size.height), 1f)
+                drawLine(ink.copy(.14f), Offset(x, 0f), Offset(x, size.height), 1f)
                 x += gap
             }
             var y = zero.y % gap
             while (y < size.height) {
-                drawLine(color.copy(.14f), Offset(0f, y), Offset(size.width, y), 1f)
+                drawLine(ink.copy(.14f), Offset(0f, y), Offset(size.width, y), 1f)
                 y += gap
             }
+        }
+        if (grid) lines(theme)
+        if (bitmap != null) {
+            tile(bitmap, f.origin, f.width, f.height, 1f)
+            val from = screen(f.origin)
+            if (grid)
+                clipRect(from.x, from.y, from.x + f.width * k, from.y + f.height * k) {
+                    lines(PLAN_INK)
+                }
+        }
+        fun mark(ink: Color, a: Offset, b: Offset, width: Dp, pattern: PathEffect? = null) {
+            val cap = if (pattern == null) StrokeCap.Round else StrokeCap.Butt
+            if (bitmap != null) drawLine(Color.White, a, b, (width + 2.dp).toPx(), cap)
+            drawLine(ink, a, b, width.toPx(), cap, pattern)
         }
         if (raster != null)
             tile(
@@ -221,26 +235,23 @@ fun PlanCanvas(
             if (wall.door) {
                 val d = b - a
                 if ((wall.b - wall.a).length() <= MAX_DOOR_METERS)
-                    drawLine(accent, a, a + Offset(-d.y, d.x), 2.dp.toPx())
-                drawLine(accent, a, b, 1.dp.toPx())
+                    mark(accent, a, a + Offset(-d.y, d.x), 2.dp)
+                mark(accent, a, b, 1.dp)
             } else {
                 // The thin line keeps an estimate visible over any heatmap colour.
-                if (wall.estimated) drawLine(color, a, b, 1.dp.toPx())
-                drawLine(
-                    if (wall.estimated) Color(ESTIMATED_INK) else color,
-                    a,
-                    b,
-                    3.dp.toPx(),
-                    StrokeCap.Round,
-                    pathEffect = dots.takeIf { wall.estimated },
-                )
+                if (wall.estimated) {
+                    mark(color, a, b, 1.dp)
+                    drawLine(Color(ESTIMATED_INK), a, b, 3.dp.toPx(), StrokeCap.Round, dots)
+                } else mark(color, a, b, 3.dp)
             }
         }
         // Dashes and end rings, so the gap in question does not rely on colour.
         val dashes = PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(), 6.dp.toPx()))
         gap.forEach { wall ->
-            drawLine(accent, screen(wall.a), screen(wall.b), 4.dp.toPx(), pathEffect = dashes)
+            mark(accent, screen(wall.a), screen(wall.b), 4.dp, dashes)
             listOf(wall.a, wall.b).forEach {
+                if (bitmap != null)
+                    drawCircle(Color.White, 6.dp.toPx(), screen(it), style = Stroke(4.dp.toPx()))
                 drawCircle(accent, 6.dp.toPx(), screen(it), style = Stroke(2.dp.toPx()))
             }
         }

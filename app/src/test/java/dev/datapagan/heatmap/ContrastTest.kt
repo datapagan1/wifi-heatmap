@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.ColorUtils
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -25,13 +26,16 @@ class ContrastTest {
     @get:Rule val ui = createComposeRule()
 
     // The strongest contrast with the canvas found within a few pixels of a point on the plan.
-    private fun Bitmap.contrast(x: Float, y: Float): Double {
+    private fun Bitmap.contrast(x: Float, y: Float, bare: Pair<Float, Float> = 100f to 5f): Double {
         // The plan is 10 by 10 meters, centered at 87% of the 200 pixel canvas.
         val cx = (100 + (x - 5) * 17.4f).toInt()
         val cy = (100 + (y - 5) * 17.4f).toInt()
         return (-7..7).maxOf { dx ->
             (-7..7).maxOf { dy ->
-                ColorUtils.calculateContrast(getPixel(cx + dx, cy + dy), getPixel(100, 5))
+                ColorUtils.calculateContrast(
+                    getPixel(cx + dx, cy + dy),
+                    getPixel(bare.first.toInt(), bare.second.toInt()),
+                )
             }
         }
     }
@@ -83,5 +87,49 @@ class ContrastTest {
                 }
         }
         assertEquals(emptyList<String>(), faint)
+    }
+
+    @Test
+    fun marksStandOutOnBothSidesOfAnImportedPlan() {
+        // White on the left. The black right half also stands for the OLED canvas around a plan.
+        val plan = Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888)
+        plan.eraseColor(android.graphics.Color.WHITE)
+        for (x in 50..99) for (y in 0..99) plan.setPixel(x, y, android.graphics.Color.BLACK)
+        fun row(y: Float) = listOf(1f, 6f).map { Wall(Pt(it, y), Pt(it + 3, y)) }
+        val walls =
+            row(2f) +
+                row(4f).map { it.copy(door = true) } +
+                row(6f).map { it.copy(estimated = true) }
+        val floor = Floor("Home", "Ground", width = 10f, height = 10f, walls = walls)
+        ui.setContent {
+            HeatTheme(Prefs(theme = "OLED Black", dynamic = false)) {
+                PlanCanvas(
+                    Modifier.size(200.dp),
+                    floor,
+                    Survey(),
+                    plan,
+                    null,
+                    1f,
+                    null,
+                    true,
+                    true,
+                    Layer.Signal,
+                    0,
+                    gap = row(8f),
+                ) {}
+            }
+        }
+        val image = ui.onRoot().captureToImage().asAndroidBitmap()
+        val faint =
+            listOf("wall" to 2f, "door" to 4f, "estimate" to 6f, "gap" to 8f).flatMap { (what, y) ->
+                listOf("white" to 2.5f, "black" to 7.5f).mapNotNull { (side, x) ->
+                    // Halfway between two rows there is no mark.
+                    val ratio = image.contrast(x, y, 100 + (x - 5) * 17.4f to 100 + (y - 4) * 17.4f)
+                    "$what on $side %.2f".format(ratio).takeIf { ratio < 3 }
+                }
+            }
+        assertEquals(emptyList<String>(), faint)
+        val grid = (20..180).maxOf { ColorUtils.calculateLuminance(image.getPixel(5, it)) }
+        assertTrue("The grid should show around the plan", grid > .005)
     }
 }
