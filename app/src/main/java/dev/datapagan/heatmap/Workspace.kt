@@ -10,6 +10,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -63,7 +64,7 @@ fun Workspace(
         }
     var mode by rememberSaveable { mutableStateOf(if (draw) "Edit" else "Survey") }
     var tool by rememberSaveable { mutableStateOf(if (f.image) "Scale" else "Room") }
-    var selected by remember { mutableStateOf<Pt?>(null) }
+    var selected by retain(f.id) { mutableStateOf<Pt?>(null) }
     var inspection by remember { mutableStateOf<Sample?>(null) }
     var removing by remember(s.id) { mutableStateOf<Sample?>(null) }
     var layer by rememberSaveable { mutableStateOf(Layer.Signal) }
@@ -75,8 +76,8 @@ fun Workspace(
     var job by remember { mutableStateOf<Job?>(null) }
     var measurementError by remember { mutableStateOf<String?>(null) }
     val haptic = LocalHapticFeedback.current
-    val undo = remember { mutableStateListOf<List<Wall>>() }
-    val redo = remember { mutableStateListOf<List<Wall>>() }
+    val undo = retain(f.id) { mutableStateListOf<List<Wall>>() }
+    val redo = retain(f.id) { mutableStateListOf<List<Wall>>() }
     val scope = rememberCoroutineScope()
     val raster by
         produceState<Raster?>(null, f, s, layer, prefs.radius, mode) {
