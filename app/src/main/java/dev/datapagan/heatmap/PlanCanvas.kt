@@ -14,6 +14,8 @@ import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
 import kotlin.math.*
@@ -37,21 +39,54 @@ fun PlanCanvas(
     tap: (Pt) -> Unit,
 ) {
     val (lo, hi) = remember(f, s) { f.bounds(s) }
+    val mid = (lo + hi) * .5f
     var zoom by remember(reset) { mutableFloatStateOf(1f) }
     var pan by remember(reset) { mutableStateOf(Offset.Zero) }
-    val mid = (lo + hi) * .5f
-    var cursor by remember(reset, mid) { mutableStateOf(mid.snap()) }
+    var cursor by remember(reset, s.id, mid) { mutableStateOf(mid.snap()) }
+    var showCursor by remember(reset, s.id, mid) { mutableStateOf(false) }
+    var canvasSize by remember { mutableStateOf(IntSize.Zero) }
     val currentTap by rememberUpdatedState(tap)
     val color = MaterialTheme.colorScheme.onSurface
     val accent = MaterialTheme.colorScheme.primary
+    val margin = with(LocalDensity.current) { 24.dp.toPx() }
+    val readings =
+        remember(s, layer) { s.samples.filter { layer.read(it) != null }.map { it.p }.distinct() }
     fun scale(w: Float, h: Float) =
         max(.01f, .87f * min(w / (hi.x - lo.x), h / (hi.y - lo.y)) * zoom)
+    fun moveCursorTo(point: Pt) {
+        cursor = point
+        showCursor = true
+        if (canvasSize.width > 0 && canvasSize.height > 0) {
+            val k = scale(canvasSize.width.toFloat(), canvasSize.height.toFloat())
+            val delta = Offset((point.x - mid.x) * k, (point.y - mid.y) * k)
+            val at = pan + delta
+            if (
+                abs(at.x) + margin > canvasSize.width / 2f ||
+                    abs(at.y) + margin > canvasSize.height / 2f
+            )
+                pan = -delta
+        }
+    }
+    val values =
+        remember(s, cursor, layer) {
+            s.samples.filter { it.p == cursor }.mapNotNull { layer.read(it) }
+        }
+    val cursorDescription =
+        "Cursor at %.2f meters, %.2f meters.".format(cursor.x, cursor.y) +
+            when (values.size) {
+                0 -> " No ${layer.title} reading at this point."
+                1 -> " ${layer.title} %.1f ${layer.unit}.".format(values.first())
+                else ->
+                    " ${layer.title} average %.1f ${layer.unit} across ${values.size} readings."
+                        .format(values.average())
+            }
     Canvas(
         modifier
             .clip(RoundedCornerShape(26.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .onSizeChanged { canvasSize = it }
             .semantics {
-                stateDescription = "Cursor at %.2f, %.2f meters".format(cursor.x, cursor.y)
+                stateDescription = cursorDescription
                 onClick("Select cursor position") {
                     currentTap(cursor)
                     true
@@ -65,10 +100,30 @@ fun PlanCanvas(
                         )
                         .map { (direction, step) ->
                             CustomAccessibilityAction("$direction 25 centimeters") {
-                                cursor += step
+                                moveCursorTo(cursor + step)
                                 true
                             }
-                        }
+                        } +
+                        if (readings.isEmpty()) emptyList()
+                        else
+                            listOf(
+                                CustomAccessibilityAction("Previous reading") {
+                                    val index = readings.indexOf(cursor)
+                                    moveCursorTo(
+                                        readings[
+                                            if (index < 0) readings.lastIndex
+                                            else (index - 1 + readings.size) % readings.size]
+                                    )
+                                    true
+                                },
+                                CustomAccessibilityAction("Next reading") {
+                                    val index = readings.indexOf(cursor)
+                                    moveCursorTo(
+                                        readings[if (index < 0) 0 else (index + 1) % readings.size]
+                                    )
+                                    true
+                                },
+                            )
                 contentDescription =
                     "Floor plan, ${s.samples.size} readings. Pinch to zoom and drag to pan."
             }
@@ -84,6 +139,7 @@ fun PlanCanvas(
             }
             .pointerInput(mid, lo, hi, reset) {
                 detectTapGestures {
+                    showCursor = false
                     val pos = it - Offset(size.width / 2f, size.height / 2f) - pan
                     currentTap(
                         mid +
@@ -177,6 +233,11 @@ fun PlanCanvas(
             drawCircle(Color.White, 10.dp.toPx(), screen(selected), style = Stroke(4.dp.toPx()))
             drawCircle(accent, 10.dp.toPx(), screen(selected), style = Stroke(2.dp.toPx()))
             drawCircle(accent, 3.dp.toPx(), screen(selected))
+        }
+        if (showCursor) {
+            val at = screen(cursor)
+            drawCircle(Color.Black, 16.dp.toPx(), at, style = Stroke(5.dp.toPx()))
+            drawCircle(Color.White, 10.dp.toPx(), at, style = Stroke(3.dp.toPx()))
         }
     }
 }

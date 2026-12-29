@@ -342,9 +342,11 @@ fun Workspace(
                                         "Door" -> "Tap a wall to add a door."
                                         "Erase" -> "Tap a wall or door to remove it."
                                         else -> "Tap the start and end of a wall."
-                                    } + if (selected != null) " First point set." else ""
+                                    } + if (selected != null) " First point set." else "",
+                                    modifier =
+                                        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                                 )
-                                Row {
+                                FlowRow {
                                     TextButton(
                                         {
                                             redo.add(f.walls)
