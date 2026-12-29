@@ -135,6 +135,7 @@ enum class Page {
     Home,
     Create,
     Settings,
+    Notices,
     Map,
     Walk,
 }
@@ -186,6 +187,7 @@ fun App(vm: Maps, prefs: Prefs) {
     }
     fun back() {
         when (page) {
+            Page.Notices -> page = Page.Settings
             Page.Settings -> page = settingsBack
             Page.Walk -> page = Page.Map
             else -> home()
@@ -324,7 +326,8 @@ fun App(vm: Maps, prefs: Prefs) {
                             page = Page.Map
                             if (mode == "Walk & Scan") scan(null)
                         }
-                    Page.Settings -> Settings(prefs, vm::settings, ::back)
+                    Page.Settings -> Settings(prefs, vm::settings, ::back) { page = Page.Notices }
+                    Page.Notices -> NoticesPage(::back)
                     Page.Map ->
                         if (f != null)
                             Workspace(
@@ -736,18 +739,14 @@ fun Choices(items: List<String>, current: String, select: (String) -> Unit) {
     }
 }
 
+@Suppress("FunctionNaming")
 @Composable
-private fun Settings(p: Prefs, save: (Prefs) -> Unit, back: () -> Unit) {
+private fun Settings(p: Prefs, save: (Prefs) -> Unit, back: () -> Unit, notices: () -> Unit) {
     var host by rememberSaveable { mutableStateOf(p.host) }
     var server by rememberSaveable { mutableStateOf(p.server) }
     PageColumn {
         Header("Settings", back)
-        Text("Appearance", style = MaterialTheme.typography.titleLarge)
-        Choices(listOf("System", "Light", "Dark", "OLED Black"), p.theme) {
-            save(p.copy(theme = it))
-        }
-        if (Build.VERSION.SDK_INT >= 31)
-            Toggle("Wallpaper colors", p.dynamic) { save(p.copy(dynamic = it)) }
+        SettingsAppearance(p, save)
         Text("Measurements", style = MaterialTheme.typography.titleLarge)
         Choices(listOf("Meters", "Feet"), if (p.feet) "Feet" else "Meters") {
             save(p.copy(feet = it == "Feet"))
@@ -795,19 +794,7 @@ private fun Settings(p: Prefs, save: (Prefs) -> Unit, back: () -> Unit) {
         Choices(listOf("10 MB", "50 MB", "100 MB"), "${p.cap} MB") {
             save(p.copy(cap = it.substringBefore(" ").toInt()))
         }
-        Text("Privacy", style = MaterialTheme.typography.titleLarge)
-        Toggle("Record and export access point IDs and test destinations", p.identifiers) {
-            save(p.copy(identifiers = it))
-        }
-        Text(
-            "Location permission is optional. Android may hide the Wi-Fi name without it; readings " +
-                "still work and the survey is marked network not verified. If available, the name is " +
-                "stored privately to distinguish networks, not exported. The app does not collect " +
-                "Android location coordinates. Enabling this option also saves access point IDs " +
-                "and test destinations and includes them in CSV."
-        )
-        Text("Camera mapping privacy", style = MaterialTheme.typography.titleMedium)
-        ArPrivacyNotice()
+        SettingsPrivacy(p, save, notices)
     }
 }
 

@@ -22,6 +22,7 @@ jobs:
       - uses: ./.github/actions/android
       - run: ci/check ./gradlew :app:runtimeCoordinates
       - run: python3 ci/sbom.py
+      - run: python3 tools/check_runtime_notices.py
       - run: ci/check ci/tool osv-scanner scan source -L app/build/security/runtime.cdx.json
       - name: Scan documentation build dependencies
         run: ci/check ci/tool osv-scanner scan source -L portal/package-lock.json
