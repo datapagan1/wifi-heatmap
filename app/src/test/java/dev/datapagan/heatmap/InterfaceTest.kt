@@ -7,6 +7,7 @@ import android.net.Uri
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.room.Room
 import java.io.ByteArrayOutputStream
@@ -51,6 +52,32 @@ class InterfaceTest {
             android.graphics.Color.BLACK,
             image.getPixel(image.width / 2, image.height - 4),
         )
+    }
+
+    @Test
+    @Config(qualifiers = "w800dp-h1280dp")
+    fun uprightTabletKeepsThePlanWide() {
+        openEmptyFloor()
+        ui.onNodeWithContentDescription("Floor plan", substring = true).assertWidthIsAtLeast(700.dp)
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "w440dp-h400dp-mdpi")
+    fun smallWideWindowSharesTheWidth() {
+        openEmptyFloor()
+        ui.onNodeWithContentDescription("Floor plan", substring = true).assertWidthIsAtLeast(180.dp)
+        ui.onNodeWithText("Walk & Scan").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("Details").performScrollTo().performClick()
+        ui.onNodeWithText("Back up floor").performScrollTo().assertIsDisplayed()
+    }
+
+    private fun openEmptyFloor() {
+        ui.waitUntil(15000) {
+            ui.onAllNodesWithText("New survey").fetchSemanticsNodes().isNotEmpty()
+        }
+        ViewModelProvider(ui.activity)[Maps::class.java].save(Floor("Test home", "Ground"))
+        ui.waitUntil(5000) { ui.onAllNodesWithText("Ground").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithText("Ground").performScrollTo().performClick()
     }
 
     private fun seedDraft(vm: Maps, db: MapsDb, floor: Floor) {

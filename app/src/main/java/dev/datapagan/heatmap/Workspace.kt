@@ -238,7 +238,7 @@ fun Workspace(
             }
         }
         BoxWithConstraints(Modifier.weight(1f)) {
-            val wide = maxWidth > 700.dp || maxWidth > maxHeight * 1.35f
+            val wide = maxWidth > maxHeight
             @Composable
             fun controls(modifier: Modifier) {
                 // A new toolbar page or survey starts at its own controls, not the previous
@@ -450,7 +450,10 @@ fun Workspace(
             if (wide)
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     map(Modifier.weight(1f).fillMaxHeight())
-                    controls(Modifier.widthIn(max = 360.dp).fillMaxHeight())
+                    controls(
+                        Modifier.widthIn(max = minOf(360.dp, this@BoxWithConstraints.maxWidth / 2))
+                            .fillMaxHeight()
+                    )
                 }
             else
                 Column {
