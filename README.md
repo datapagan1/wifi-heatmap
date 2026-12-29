@@ -51,6 +51,8 @@ The [roadmap discussion](https://github.com/datapagan1/wifi-heatmap/issues/16) r
 | [04 · Plans and sharing](https://github.com/datapagan1/wifi-heatmap/milestone/4) | Improve editing, accessibility, OLED layouts, comparisons and exports. |
 | [05 · Beta and stable release](https://github.com/datapagan1/wifi-heatmap/milestone/5) | Review privacy, performance, upgrades and beta feedback before release. |
 
+Walk & Scan is optional and experimental. AR accuracy trials do not block beta. Automatic room reconstruction is deferred until after the first stable release.
+
 ## Build and test
 
 Use JDK 21, Android SDK Platform 37.0, Build Tools 36.0.0, platform-tools and NDK 29.0.14206865. Set `ANDROID_HOME` or open the project in Android Studio.
