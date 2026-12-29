@@ -23,6 +23,8 @@ jobs:
       - run: ci/check ./gradlew :app:runtimeCoordinates
       - run: python3 ci/sbom.py
       - run: ci/check ci/tool osv-scanner scan source -L app/build/security/runtime.cdx.json
+      - name: Scan documentation build dependencies
+        run: ci/check ci/tool osv-scanner scan source -L portal/package-lock.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
