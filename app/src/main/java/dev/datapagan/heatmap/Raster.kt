@@ -4,38 +4,82 @@ import android.content.ContentResolver
 import android.graphics.*
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
+import android.os.ParcelFileDescriptor
+import java.io.File
 import java.io.OutputStream
 import kotlin.math.*
 import kotlinx.coroutines.*
 
+private const val MAX_PLAN_EDGE = 2400
+
+internal fun loadPdf(fd: ParcelFileDescriptor, page: Int): Bitmap = fd.use {
+    PdfRenderer(it).use { doc ->
+        require(page in 1..doc.pageCount) { "Select a page between 1 and ${doc.pageCount}" }
+        doc.openPage(page - 1).use { pdfPage ->
+            val scale = MAX_PLAN_EDGE.toFloat() / max(pdfPage.width, pdfPage.height)
+            val b =
+                Bitmap.createBitmap(
+                    max(1, (scale * pdfPage.width).toInt()),
+                    max(1, (scale * pdfPage.height).toInt()),
+                    Bitmap.Config.ARGB_8888,
+                )
+            b.eraseColor(Color.WHITE)
+            pdfPage.render(b, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+            b
+        }
+    }
+}
+
 fun ContentResolver.load(uri: Uri, page: Int): Bitmap {
     if (getType(uri) == "application/pdf") {
-        openFileDescriptor(uri, "r")!!.use { fd ->
-            PdfRenderer(fd).use { doc ->
-                require(page in 1..doc.pageCount) { "Select a page between 1 and ${doc.pageCount}" }
-                doc.openPage(page - 1).use {
-                    val scale = 2400f / max(it.width, it.height)
-                    val b =
-                        Bitmap.createBitmap(
-                            max(1, (scale * it.width).toInt()),
-                            max(1, (scale * it.height).toInt()),
-                            Bitmap.Config.ARGB_8888,
-                        )
-                    b.eraseColor(Color.WHITE)
-                    it.render(b, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                    return b
-                }
-            }
-        }
+        val fd = checkNotNull(openFileDescriptor(uri, "r")) { "Could not open PDF." }
+        return loadPdf(fd, page)
     }
     return ImageDecoder.decodeBitmap(ImageDecoder.createSource(this, uri)) { decoder, info, _ ->
         decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
         val size = info.size
-        val scale = min(1f, 2400f / max(size.width, size.height))
+        val scale = min(1f, MAX_PLAN_EDGE.toFloat() / max(size.width, size.height))
         decoder.setTargetSize(
             max(1, (scale * size.width).toInt()),
             max(1, (scale * size.height).toInt()),
         )
+    }
+}
+
+// The floor is published only after the private PNG has been written successfully.
+internal suspend fun importPlan(
+    resolver: ContentResolver,
+    uri: Uri,
+    page: Int,
+    base: Floor,
+    destination: File,
+): Floor {
+    var created = false
+    var completed = false
+    try {
+        val plan =
+            withContext(Dispatchers.IO) {
+                val b = resolver.load(uri, page)
+                try {
+                    ensureActive()
+                    created = destination.createNewFile()
+                    check(created) { "Could not create the plan file." }
+                    destination.outputStream().use {
+                        check(b.compress(Bitmap.CompressFormat.PNG, 100, it)) {
+                            "Could not save plan."
+                        }
+                    }
+                    ensureActive()
+                    base.copy(image = true, height = base.width * b.height / b.width)
+                } finally {
+                    b.recycle()
+                }
+            }
+        completed = true
+        return plan
+    } finally {
+        if (created && !completed)
+            withContext(NonCancellable + Dispatchers.IO) { destination.delete() }
     }
 }
 

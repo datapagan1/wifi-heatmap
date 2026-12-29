@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.os.Build
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasSetTextAction
@@ -34,7 +35,10 @@ class ScaleInterfaceTest {
         // API 37's emulator gralloc aborts system_server on real task-preview readback.
         // This is test-only; the activity still renders normally and every UI assertion runs.
         if (Build.VERSION.SDK_INT >= 37) {
-            ui.activityRule.scenario.onActivity { it.setRecentsScreenshotEnabled(false) }
+            ui.activityRule.scenario.onActivity {
+                it.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                it.setRecentsScreenshotEnabled(false)
+            }
         }
     }
 

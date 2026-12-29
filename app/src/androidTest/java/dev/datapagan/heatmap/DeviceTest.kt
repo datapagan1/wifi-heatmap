@@ -3,6 +3,7 @@ package dev.datapagan.heatmap
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
+import android.view.WindowManager
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsSelected
@@ -27,7 +28,10 @@ class DeviceTest {
         // API 37's emulator gralloc aborts system_server on real task-preview readback.
         // This is test-only; the activity still renders normally and every UI assertion runs.
         if (Build.VERSION.SDK_INT >= 37) {
-            ui.activityRule.scenario.onActivity { it.setRecentsScreenshotEnabled(false) }
+            ui.activityRule.scenario.onActivity {
+                it.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                it.setRecentsScreenshotEnabled(false)
+            }
         }
     }
 
@@ -49,6 +53,7 @@ class DeviceTest {
         ui.onNodeWithText("Room").assertIsSelected()
         val canvas = ui.onNodeWithContentDescription("Floor plan", substring = true)
         canvas.performTouchInput { click(center * .5f) }
+        ui.onNodeWithText("First point set.", substring = true).assertExists()
         canvas.performTouchInput { click(center * 1.5f) }
         ui.onNodeWithText("Undo").performScrollTo().assertIsEnabled()
         ui.onNodeWithContentDescription("Back").performClick()

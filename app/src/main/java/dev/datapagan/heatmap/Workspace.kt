@@ -10,6 +10,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -63,7 +64,7 @@ fun Workspace(
         }
     var mode by rememberSaveable { mutableStateOf(if (draw) "Edit" else "Survey") }
     var tool by rememberSaveable { mutableStateOf(if (f.image) "Scale" else "Room") }
-    var selected by remember { mutableStateOf<Pt?>(null) }
+    var selected by retain(f.id) { mutableStateOf<Pt?>(null) }
     var inspection by remember { mutableStateOf<Sample?>(null) }
     var removing by remember(s.id) { mutableStateOf<Sample?>(null) }
     var layer by rememberSaveable { mutableStateOf(Layer.Signal) }
@@ -75,8 +76,8 @@ fun Workspace(
     var job by remember { mutableStateOf<Job?>(null) }
     var measurementError by remember { mutableStateOf<String?>(null) }
     val haptic = LocalHapticFeedback.current
-    val undo = remember { mutableStateListOf<List<Wall>>() }
-    val redo = remember { mutableStateListOf<List<Wall>>() }
+    val undo = retain(f.id) { mutableStateListOf<List<Wall>>() }
+    val redo = retain(f.id) { mutableStateListOf<List<Wall>>() }
     val scope = rememberCoroutineScope()
     val raster by
         produceState<Raster?>(null, f, s, layer, prefs.radius, mode) {
@@ -569,4 +570,51 @@ private fun Details(
             style = MaterialTheme.typography.bodySmall,
         )
     }
+    // The survey to delete, or the whole floor; null while no dialog is open.
+    var asking by remember { mutableStateOf<Removal?>(null) }
+    val red = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton({ asking = Removal(s) }, colors = red) { Text("Delete survey") }
+        TextButton({ asking = Removal(null) }, colors = red) { Text("Delete floor") }
+    }
+    val removal = asking ?: return
+    val survey = removal.survey
+    val what = if (survey == null) "floor" else "survey"
+    AlertDialog(
+        onDismissRequest = { asking = null },
+        title = { Text("Delete $what?") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("${f.property} · ${f.name}")
+                if (survey != null) {
+                    Text(
+                        "Survey #${f.surveys.indexOf(survey) + 1} · " +
+                            DateFormat.getDateTimeInstance().format(Date(survey.started))
+                    )
+                    Text("Readings: ${survey.samples.size}")
+                    if (survey.geometry) Text("Includes its depth scan.")
+                    if (f.surveys.size == 1) Text("The floor and plan stay.")
+                } else {
+                    Text("Surveys: ${f.surveys.size}")
+                    Text("Readings: ${f.surveys.sumOf { it.samples.size }}")
+                    if (f.image) Text("Includes the plan image.")
+                    val scans = f.surveys.count { it.geometry }
+                    if (scans > 0) Text("Depth scans: $scans")
+                }
+                Text("This cannot be undone.", Modifier.padding(top = 8.dp))
+            }
+        },
+        confirmButton = {
+            TextButton(
+                {
+                    vm.floors.value?.find { it.id == f.id }?.let { vm.delete(it, survey) }
+                    asking = null
+                },
+                colors = red,
+            ) {
+                Text("Delete")
+            }
+        },
+        dismissButton = { TextButton({ asking = null }) { Text("Cancel") } },
+    )
 }

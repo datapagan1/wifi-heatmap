@@ -13,15 +13,6 @@ import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 import kotlin.math.*
 
-data class Tracking(
-    val message: String,
-    val position: Point3? = null,
-    val floor: Float? = null,
-    val walls: List<Wall> = emptyList(),
-    val count: Int = 0,
-    val depth: Boolean = false,
-)
-
 private fun floats(vararg data: Float) =
     ByteBuffer.allocateDirect(data.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().apply {
         put(data)
@@ -95,10 +86,12 @@ class Walk(private val activity: Activity, val notify: (Tracking) -> Unit) :
     @Volatile private var session: Session? = null
     private var depth = false
     private var last = 0L
+    private var lastFrameTimestamp = 0L
     private var lastDepth = 0L
     private var floor: Float? = null
     private var walls = emptyList<Wall>()
     @Volatile private var running = false
+    @Volatile private var generation = 0L
     private var requested = false
     val cloud = Voxels()
     @Volatile var collecting = true
@@ -111,6 +104,8 @@ class Walk(private val activity: Activity, val notify: (Tracking) -> Unit) :
 
     fun start() {
         if (running) return
+        generation++
+        notify(Tracking("Starting camera…"))
         try {
             if (session == null) {
                 val status = ArCoreApk.getInstance().requestInstall(activity, !requested)
@@ -144,6 +139,7 @@ class Walk(private val activity: Activity, val notify: (Tracking) -> Unit) :
     fun stop() {
         if (!running) return
         running = false
+        generation++
         onPause()
         session?.pause()
     }
@@ -160,7 +156,12 @@ class Walk(private val activity: Activity, val notify: (Tracking) -> Unit) :
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) =
         glViewport(0, 0, width, height)
 
+    private fun postTracking(epoch: Long, state: Tracking) {
+        post { if (canDeliverTracking(epoch, generation, running)) notify(state) }
+    }
+
     override fun onDrawFrame(gl: GL10?) {
+        val epoch = generation
         val ar = session ?: return
         if (!running) return
         try {
@@ -174,9 +175,14 @@ class Walk(private val activity: Activity, val notify: (Tracking) -> Unit) :
             last = now
             val camera = frame.camera
             if (camera.trackingState != TrackingState.TRACKING) {
-                post { notify(Tracking("Tracking paused · face a textured area and move slowly")) }
+                postTracking(
+                    epoch,
+                    Tracking("Tracking paused · face a textured area and move slowly"),
+                )
                 return
             }
+            if (!isNewPoseFrame(frame.timestamp, lastFrameTimestamp)) return
+            lastFrameTimestamp = frame.timestamp
             val pose = camera.pose
             if (collecting) {
                 val planes =
@@ -216,12 +222,16 @@ class Walk(private val activity: Activity, val notify: (Tracking) -> Unit) :
                     walls,
                     cloud.size,
                     depth,
+                    observedAtMs = now,
                 )
-            post { notify(status) }
+            postTracking(epoch, status)
         } catch (_: Exception) {
             if (SystemClock.elapsedRealtime() - last > 500) {
                 last = SystemClock.elapsedRealtime()
-                post { notify(Tracking("Camera interrupted. Resume the app or switch to manual.")) }
+                postTracking(
+                    epoch,
+                    Tracking("Camera interrupted. Resume the app or switch to manual."),
+                )
             }
         }
     }

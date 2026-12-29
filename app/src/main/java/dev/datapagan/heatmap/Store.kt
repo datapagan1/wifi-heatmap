@@ -44,6 +44,19 @@ abstract class Plans {
 
     @Insert abstract suspend fun put(data: List<Part>)
 
+    // The readable floors, and how many records could not be read.
+    suspend fun floors(): Pair<List<Floor>, Int> {
+        val records = all().groupBy { it.floorId }.values
+        val floors = records.mapNotNull {
+            try {
+                decodeFloor(it)
+            } catch (_: Exception) {
+                null
+            }
+        }
+        return floors to records.size - floors.size
+    }
+
     @Transaction
     open suspend fun replace(id: String, parts: List<Part>) {
         delete(id)
@@ -124,17 +137,80 @@ data class Prefs(
     fun distance(meters: Float) = "%.2f %s".format(meters * conversion, unit)
 }
 
+internal fun Maps.image(f: Floor) = File(app.filesDir, "${f.id}.png")
+
+internal fun Maps.cloud(s: Survey) = File(app.filesDir, "${s.id}.xyz")
+
+// What a delete leaves of the floor, or null for nothing. A floor always keeps one survey.
+private fun Floor.without(removal: Removal) =
+    removal.survey?.let { gone ->
+        copy(surveys = surveys.filterNot { it.id == gone.id }.ifEmpty { listOf(Survey()) })
+    }
+
+private fun Maps.doomed(floor: Floor, removal: Removal): List<File> {
+    val surveys =
+        removal.survey?.let(::listOf) ?: (floor.surveys + listOfNotNull(floor.walkDraft?.survey))
+    return surveys.map(::cloud) + listOfNotNull(image(floor).takeIf { removal.survey == null })
+}
+
+private fun Maps.used(floors: List<Floor>) =
+    floors
+        .flatMap { f -> (f.surveys + listOfNotNull(f.walkDraft?.survey)).map(::cloud) + image(f) }
+        .toSet()
+
+// Beside a file that is about to be deleted, so an interrupted delete can be finished later.
+private fun marker(file: File) = File("${file.path}.deleted")
+
+// Run only after the database change. The marker stays for as long as an unused file does.
+private fun finishDelete(file: File, used: Set<File>) = runCatching {
+    val done = file in used || file.delete() || !file.exists()
+    if (done) marker(file).delete()
+    done
+}
+    .getOrDefault(false)
+
+// Returns what to tell the user, if anything.
+// After a fresh start, the older database cannot refer to these files: floors and surveys get new
+// random ids. A future restore must do the same.
+private fun Maps.finishDeletion(doomed: List<File>, stored: Pair<List<Floor>, Int>?): String? {
+    val (saved, skipped) = stored ?: (null to 0)
+    val failure =
+        "Deleted, but some files could not be removed." +
+            if (cleansAtStart && skipped == 0) " The app will try again when it next starts."
+            else ""
+    // Without the saved records no file is known to be unused. The markers stay.
+    if (saved == null) return failure.takeIf { doomed.isNotEmpty() }
+    // floors also holds changes that are not saved yet.
+    val used = used(saved + floors.value.orEmpty())
+    // An unreadable floor may refer to any depth scan. Its marker leaves it for a later launch.
+    val kept =
+        if (skipped == 0) emptySet()
+        else doomed.filter { it.extension == "xyz" && it !in used }.toSet()
+    return when {
+        !(doomed - kept).map { finishDelete(it, used) }.all { it } -> failure
+        kept.isNotEmpty() ->
+            "Deleted. Depth scans were kept because an unreadable floor may still need them."
+        else -> null
+    }
+}
+
 private val Context.settings by preferencesDataStore("options")
 private val key = stringPreferencesKey("prefs")
+
+// A null survey means the whole floor.
+internal class Removal(val survey: Survey?)
 
 @HiltViewModel
 class Maps @Inject constructor(val app: Application) : ViewModel() {
     private lateinit var db: MapsDb
+    internal var cleansAtStart = false
+        private set
 
     private data class SaveRequest(
         val floor: Floor,
         val result: CompletableDeferred<Boolean>? = null,
         val write: FloorWrite? = null,
+        val removal: Removal? = null,
     )
 
     private val pending = Channel<SaveRequest>(Channel.UNLIMITED)
@@ -160,19 +236,25 @@ class Maps @Inject constructor(val app: Application) : ViewModel() {
             // No write runs before a successful load: this loop precedes the only consumer.
             while (floors.value == null) {
                 try {
+                    val name = databaseFile(app).name
                     db =
-                        Room.databaseBuilder(app, MapsDb::class.java, databaseFile(app).name)
+                        Room.databaseBuilder(app, MapsDb::class.java, name)
                             .openHelperFactory(keepDamagedFactory)
                             .build()
-                    val records = db.plans().all().groupBy { it.floorId }.values
-                    floors.value = records.mapNotNull {
-                        try {
-                            decodeFloor(it)
-                        } catch (e: Exception) {
-                            unreadable.value++
-                            null
-                        }
+                    val (loaded, skipped) = db.plans().floors()
+                    unreadable.value = skipped
+                    // Unreadable or older kept data may still need a marked file.
+                    cleansAtStart = name == "homes.db" && skipped == 0
+                    if (cleansAtStart) {
+                        val used = used(loaded)
+                        app.filesDir
+                            .listFiles()
+                            ?.filter {
+                                it.name.endsWith(".png.deleted") || it.name.endsWith(".xyz.deleted")
+                            }
+                            ?.forEach { finishDelete(File(it.path.removeSuffix(".deleted")), used) }
                     }
+                    floors.value = loaded
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -191,13 +273,22 @@ class Maps @Inject constructor(val app: Application) : ViewModel() {
             }
             for (request in pending) {
                 val floor = request.floor
+                val removal = request.removal
+                val left = if (removal == null) floor else floor.without(removal)
+                val doomed = removal?.let { doomed(floor, it).filter(File::exists) }.orEmpty()
                 val saved =
                     try {
-                        val parts =
-                            Json.encodeToString(floor).chunked(120000).mapIndexed { i, text ->
-                                Part(floor.id, i, text)
-                            }
-                        db.plans().replace(floor.id, parts)
+                        doomed.forEach { check(marker(it).run { createNewFile() || isFile }) }
+                        if (left == null) db.plans().delete(floor.id)
+                        else
+                            db.plans()
+                                .replace(
+                                    floor.id,
+                                    Json.encodeToString(left).chunked(120000).mapIndexed { i, text
+                                        ->
+                                        Part(floor.id, i, text)
+                                    },
+                                )
                         true
                     } catch (e: CancellationException) {
                         throw e
@@ -211,8 +302,15 @@ class Maps @Inject constructor(val app: Application) : ViewModel() {
                     // The activity awaiting this result may have been recreated. Publish the
                     // durable resolution from the queue, not its potentially cancelled caller.
                     if (saved) {
-                        publish(floor)
+                        if (left != null) publish(left)
+                        else floors.update { list -> list?.filterNot { it.id == floor.id } }
                         request.write?.let { completeWrite(it, true) }
+                        // Another instance may have saved a floor that uses one of these files.
+                        val stored = runCatching { db.plans().floors() }.getOrNull()
+                        finishDeletion(doomed, stored)?.let { error.value = it }
+                    } else if (removal != null) {
+                        doomed.forEach { marker(it).delete() }
+                        error.value = "Could not delete. Nothing was removed."
                     } else {
                         // The caller may have been destroyed by activity recreation.
                         error.compareAndSet(
@@ -263,6 +361,14 @@ class Maps @Inject constructor(val app: Application) : ViewModel() {
         if (!_walkSaving.value) save(floor)
     }
 
+    // Deletes the whole floor, or one of its surveys, through the same gate and queue as a walk.
+    fun delete(floor: Floor, survey: Survey? = null) {
+        if (!_walkSaving.compareAndSet(false, true)) return
+        val previous = _writes.value[floor.id]
+        val request = SaveRequest(floor, CompletableDeferred(), previous, removal = Removal(survey))
+        if (pending.trySend(request).isFailure) _walkSaving.value = false
+    }
+
     suspend fun saveWalk(floor: Floor): Boolean {
         if (!_walkSaving.compareAndSet(false, true)) return false
         val result = CompletableDeferred<Boolean>()
@@ -278,8 +384,4 @@ class Maps @Inject constructor(val app: Application) : ViewModel() {
     fun settings(p: Prefs) {
         viewModelScope.launch { app.settings.edit { it[key] = Json.encodeToString(p) } }
     }
-
-    fun image(f: Floor) = File(app.filesDir, "${f.id}.png")
-
-    fun cloud(s: Survey) = File(app.filesDir, "${s.id}.xyz")
 }
