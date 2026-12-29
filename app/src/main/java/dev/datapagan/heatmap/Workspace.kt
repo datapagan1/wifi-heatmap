@@ -15,6 +15,7 @@ import androidx.compose.ui.*
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewModelScope
 import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.*
@@ -414,12 +415,11 @@ private fun Details(
     message: (String) -> Unit,
     select: (Int) -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
     var format by rememberSaveable { mutableStateOf("") }
     val pick =
         rememberLauncherForActivityResult(CreateDocument("*/*")) { uri ->
             if (uri != null)
-                scope.launch {
+                vm.viewModelScope.launch {
                     try {
                         withContext(Dispatchers.IO) {
                             vm.app.contentResolver.openOutputStream(uri, "wt")!!.use { out ->
@@ -440,7 +440,7 @@ private fun Details(
                         }
                         message("Export saved.")
                     } catch (_: Exception) {
-                        message("Could not save export.")
+                        message("Could not save export. The file may be incomplete.")
                     }
                 }
         }
@@ -472,6 +472,11 @@ private fun Details(
     val changes = s.samples.mapNotNull { it.bssid }.zipWithNext().count { it.first != it.second }
     if (changes > 0) Text("$changes access point changes")
     Text("Export", style = MaterialTheme.typography.titleMedium)
+    if (prefs.identifiers)
+        Text(
+            "CSV files will include access point IDs and test destinations. These can reveal " +
+                "your location. Turn this off in Settings."
+        )
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf("PNG", "CSV", "Wi-Fi", "Geometry").forEach { kind ->
             val cloud = kind == "Wi-Fi" || kind == "Geometry"

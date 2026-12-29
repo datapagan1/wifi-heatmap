@@ -2,6 +2,13 @@ package dev.datapagan.heatmap
 
 import java.io.*
 
+// Spreadsheets execute cells starting with these characters as formulas; ' keeps them as text.
+private fun text(v: String?): String {
+    var s = v.orEmpty()
+    if (s.isNotEmpty() && s[0] in "=+-@\t\r") s = "'$s"
+    return if (s.any { it in ",\"\r\n" }) "\"${s.replace("\"", "\"\"")}\"" else s
+}
+
 fun csv(s: Survey, ids: Boolean, out: Writer) {
     out.appendLine(
         "time_ms,x_m,y_m,height_m,rssi_dbm,frequency_mhz,link_mbps,ping_ms,loss_pct,download_mbps,upload_mbps,automatic" +
@@ -26,7 +33,7 @@ fun csv(s: Survey, ids: Boolean, out: Writer) {
             )
         out.appendLine(
             fields.joinToString(",") { v -> v?.toString().orEmpty() } +
-                (if (ids) ",${it.bssid.orEmpty()},${it.target.orEmpty()}" else "") +
+                (if (ids) ",${text(it.bssid)},${text(it.target)}" else "") +
                 ",${it.rssiUnchangedMs?.toString().orEmpty()}"
         )
     }
