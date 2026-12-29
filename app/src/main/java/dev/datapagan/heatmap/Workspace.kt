@@ -643,6 +643,11 @@ private fun Details(
             "CSV files will include access point IDs and test destinations. These can reveal " +
                 "your location. Turn this off in Settings."
         )
+    else
+        Text(
+            "CSV files omit access point IDs and test destinations. Exported survey positions " +
+                "and measurements can still be sensitive."
+        )
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf("PNG", "CSV", "Wi-Fi", "Geometry").forEach { kind ->
             val cloud = kind == "Wi-Fi" || kind == "Geometry"
