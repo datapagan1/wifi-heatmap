@@ -10,11 +10,9 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.printToString
 import androidx.lifecycle.ViewModelProvider
 import androidx.room.Room
 import kotlinx.coroutines.runBlocking
@@ -89,14 +87,10 @@ class ManualSurveyTest {
             assertEquals("Connect to Wi-Fi before measuring.", failure?.message)
         }
         ui.onNodeWithText("Measure").performScrollTo().performClick()
-        try {
-            ui.waitUntil(15000) {
-                ui.onAllNodesWithText("Connect to Wi-Fi before measuring.", useUnmergedTree = true)
-                    .fetchSemanticsNodes()
-                    .isNotEmpty()
-            }
-        } catch (e: Exception) {
-            throw AssertionError(ui.onRoot(useUnmergedTree = true).printToString(), e)
+        ui.waitUntil(15000) {
+            ui.onAllNodesWithText("Connect to Wi-Fi before measuring.")
+                .fetchSemanticsNodes()
+                .isNotEmpty()
         }
         ui.onNodeWithText("Connect to Wi-Fi before measuring.")
             .performScrollTo()
@@ -115,6 +109,9 @@ class ManualSurveyTest {
             shadowOf(cm).setActiveNetworkInfo(null)
         }
         openManualAfterDeniedCamera()
+        // The camera-denied snackbar overlaps the controls; wait for its dismissal.
+        ui.mainClock.advanceTimeBy(15000)
+        ui.waitForIdle()
         ui.onNodeWithText("Edit").performClick()
         ui.onNodeWithText("Room").assertIsSelected()
         val canvas = ui.onNodeWithContentDescription("Floor plan", substring = true)

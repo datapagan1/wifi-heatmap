@@ -14,6 +14,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.*
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import java.text.DateFormat
 import java.util.Date
@@ -213,6 +216,10 @@ fun Workspace(
                                         ?: if (selected == null)
                                             "Tap where you’re standing, or start a walk."
                                         else "Point selected · stay still while measuring.",
+                                    modifier =
+                                        Modifier.semantics {
+                                            liveRegion = LiveRegionMode.Polite
+                                        },
                                     color =
                                         if (measurementError == null) LocalContentColor.current
                                         else MaterialTheme.colorScheme.error,
