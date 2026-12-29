@@ -10,7 +10,7 @@ Use a branch and a pull request for every change. Leave review and merge to the 
 | --- | --- | --- |
 | [Android CI](.github/workflows/ci.yml) | PRs and main | Wrapper validation, ktfmt, Detekt, secret scan, C++ tests, Android lint, debug APK, simulations, visual checks and JaCoCo coverage |
 | [Android devices](.github/workflows/devices.yml) | Android-related PRs and nightly | JNI wall extraction and manual survey navigation on API 29, 31, 33, 35 and 37.0 |
-| [Security](.github/workflows/security.yml) | PRs, main and weekly | OSV checks resolved release dependencies. CodeQL needs GitHub Code Scanning and the repository variable `ENABLE_CODEQL=true`. |
+| [Security](.github/workflows/security.yml) | PRs, main and weekly | CI rejects Google Play services libraries in the resolved release dependencies and scans those dependencies with OSV. CodeQL needs GitHub Code Scanning and the repository variable `ENABLE_CODEQL=true`. |
 | [Release](.github/workflows/release.yml) | Version tags on main history | Repeats all checks and builds release APK and AAB files. Signing and distribution require separate setup. |
 
 Make the stable **quality** and **android** jobs required in main's branch rules. Avoid requiring path-filtered jobs on documentation-only PRs. Dependabot proposes Gradle and Actions updates weekly.
@@ -32,7 +32,7 @@ ci/tool osv-scanner scan source -L app/build/security/runtime.cdx.json
 - **Static analysis** — The Detekt baseline records existing findings. Fix new findings and remove resolved entries. Run `ci/tool ktfmt --kotlinlang-style path/to/File.kt` to format a file.
 - **Dependencies** — Verify any new checksums against trusted publisher sources before committing them. Use `./gradlew --write-verification-metadata sha256 assembleDebug assembleDebugAndroidTest lintDebug createDebugUnitTestCoverageReport` and a separate `./gradlew --write-verification-metadata sha256 assembleRelease bundleRelease` to generate the proposed changes. Review the diff, then run both commands without the metadata flags. The CI tool downloads have separate pinned hashes in `ci/tool`.
 - **Permissions** — Check why a permission was added before changing `ci/permissions.txt`. The check reads the packaged APK, including permissions from dependencies.
-- **Devices** — Use `./gradlew connectedDebugAndroidTest` on a fresh development device. Emulators do not verify Wi-Fi accuracy or AR tracking. Before distribution compare a scanned room with tape measurements, test tracking loss, permission denial, roaming and interrupted speed tests, then inspect both PLY exports together. PLY coordinates are meters with Z up. Unknown heights are projected to zero.
+- **Devices** — Use `./gradlew connectedDebugAndroidTest` on a fresh development device. CI uses standard Android images without Google Play services. For those x86_64 emulators, build both APKs with `./gradlew --build-cache -PemulatorOnly=true assembleDebug assembleDebugAndroidTest`. The device job can reuse Gradle build outputs on later commits to the same in-repository PR. Regular debug and release builds retain all four architectures. Emulators do not verify Wi-Fi accuracy or AR tracking. Before distribution compare a scanned room with tape measurements, test tracking loss, permission denial, roaming and interrupted speed tests, then inspect both PLY exports together. PLY coordinates are meters with Z up. Unknown heights are projected to zero.
 
 ## Releases
 

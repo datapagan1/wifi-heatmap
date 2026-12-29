@@ -8,7 +8,7 @@
 
 Find out where your home Wi-Fi gets weak. Map your current connection on a floor plan, move your router, then repeat the survey to see what changed.
 
-**Early prototype for Android 10 and newer.** Manual surveys work without a camera. Walk & Scan is experimental and needs a phone with ARCore. Room geometry export also requires ARCore Depth and a detected floor.
+**Early prototype for Android 10 and newer.** Manual surveys work without a camera or Google Play services. Experimental **Walk & Scan** requires an ARCore-compatible phone and the separate Google Play Services for AR runtime. Android may prompt you to install or update it when you start a walk. Room geometry export also requires ARCore Depth and a detected floor.
 
 ![Example signal heatmap with a wall between two areas](app/src/test/screenshots/landscape-map.png)
 
