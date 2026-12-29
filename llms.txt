@@ -10,6 +10,7 @@ Canonical documentation is plain Markdown reviewed in the repository. Links belo
 
 - [Documentation index](https://raw.githubusercontent.com/datapagan1/wifi-heatmap/main/docs/index.md)
 - [Getting started](https://raw.githubusercontent.com/datapagan1/wifi-heatmap/main/docs/user-guide/index.md)
+- [ARCore Depth-compatible devices and physical validation](https://raw.githubusercontent.com/datapagan1/wifi-heatmap/main/docs/user-guide/arcore-depth-devices.md)
 - [Walk & Scan](https://raw.githubusercontent.com/datapagan1/wifi-heatmap/main/docs/user-guide/walk-and-scan.md)
 - [Manual and imported plans](https://raw.githubusercontent.com/datapagan1/wifi-heatmap/main/docs/user-guide/manual-and-import.md)
 - [Metrics, bands and uncertainty](https://raw.githubusercontent.com/datapagan1/wifi-heatmap/main/docs/user-guide/metrics.md)

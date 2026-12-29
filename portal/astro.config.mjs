@@ -11,7 +11,7 @@ export default defineConfig({
     sidebar: [
       { label: 'User guide', items: [
         {label: 'Documentation overview', slug: 'overview'},
-        {label: 'Get started', slug: 'user-guide'}, {label: 'Walk & Scan', slug: 'user-guide/walk-and-scan'},
+        {label: 'Get started', slug: 'user-guide'}, {label: 'Depth-compatible devices', slug: 'user-guide/arcore-depth-devices'}, {label: 'Walk & Scan', slug: 'user-guide/walk-and-scan'},
         {label: 'Manual and imported plans', slug: 'user-guide/manual-and-import'},
         {label: 'Read a heatmap', slug: 'user-guide/metrics'}, {label: 'Privacy & recovery', slug: 'user-guide/privacy-and-recovery'},
         {label: 'AR signal view', slug: 'ar-overlay'}

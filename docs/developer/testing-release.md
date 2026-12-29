@@ -18,6 +18,8 @@ Synthetic model fixtures: [heatmap validation](../heatmap-validation.md). Physic
 
 ## Releases
 
+Before beta or stable distribution, complete the [privacy and distribution review](privacy-release-review.md), including the external-provider and runtime-license inventory.
+
 A normal PR/main Android CI run uploads `release-rehearsal-unsigned` containing an APK, AAB and SHA256SUMS at fixed rehearsal version 0.1.0/code 100. These files are not signed or intended for production installation or publication. Debug APKs are separate development artifacts.
 
 The existing tagged release workflow accepts semantic version tags on reviewed main history, repeats checks, builds the production artifacts with the actual tag code/name, and can sign via a protected release-signing environment. Publishing and Play upload are explicitly gated. Only the owner authorizes a release, tag and credential setup; do not expose private signing keys, enable release flags or upload to Google Play on a routine change. Signed clean-install/upgrade rehearsal remains [#38](https://github.com/datapagan1/wifi-heatmap/issues/38). Verify checksums and signing provenance for released artifacts.

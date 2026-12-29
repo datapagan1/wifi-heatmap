@@ -2,7 +2,7 @@
 
 ## Requirements and installation
 
-Android 10 (API 29) or newer. Connect to the Wi-Fi network you want to measure. Manual Draw and Import modes work without camera permission or Google Play services. Camera Walk & Scan requires supported ARCore hardware and Google Play Services for AR; it may request installation or an update. ARCore Depth support is device-dependent and needed for depth geometry export. Do not assume every phone supports the experimental workflow.
+Android 10 (API 29) or newer. Connect to the Wi-Fi network you want to measure. Manual Draw and Import modes work without camera permission or Google Play services. Camera Walk & Scan requires supported ARCore hardware and Google Play Services for AR; it may request installation or an update. ARCore Depth support is device-dependent and needed for depth geometry export. Do not assume every phone supports the experimental workflow. Check the [official Depth-compatible device snapshot and app test matrix](arcore-depth-devices.md).
 
 This project is an early prototype. Build a debug APK using the [contributor setup](../developer/index.md), or download the `debug-apk` artifact from a successful [Android CI run](https://github.com/datapagan1/wifi-heatmap/actions/workflows/ci.yml). The unsigned release rehearsal APK/AAB is not a distributable signed install. Use only a build from a trusted source; for debug installs follow the development instructions. There is no published stable release implied by a green build.
 
