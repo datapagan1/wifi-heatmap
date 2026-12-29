@@ -105,14 +105,24 @@ class SurveyTest {
         }
         val both = mergeScan(listOf(left, right), listOf(partial))
         assertNull(Field(Layer.Ping, data, both, 5f).at(Pt(4f, -3f)))
+        // Planes in the doorway that barely overlap the sides, touch neither, or touch one.
+        for (y in listOf(-.5f to .5f, -.3f to .3f, -.45f to .1f, .5f to -.5f)) {
+            val bridge = Wall(Pt(2.05f, y.first), Pt(2.05f, y.second))
+            assertEquals(listOf(left, right), mergeScan(listOf(left, right), listOf(bridge)))
+        }
         // Planes for other walls survive: parallel but apart, crossing, or further along.
         val others =
             listOf(
                 Wall(Pt(3f, -2f), Pt(3f, 2f)),
                 Wall(Pt(1f, 1f), Pt(3f, 1f)),
                 Wall(Pt(2f, 3f), Pt(2f, 4f)),
+                Wall(Pt(1.6f, 0f), Pt(2.4f, 0f)),
             )
-        assertEquals(5, mergeScan(listOf(left, right), others).size)
+        assertEquals(6, mergeScan(listOf(left, right), others).size)
+        // Too wide for a doorway: the plane is the only evidence of the missing wall.
+        val far = Wall(Pt(2f, 2.55f), Pt(2f, 4f))
+        val between = Wall(Pt(2f, -.5f), Pt(2f, 2.6f))
+        assertEquals(1, mergeScan(listOf(left, far), listOf(between)).size)
     }
 
     @Test

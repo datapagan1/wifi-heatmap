@@ -19,7 +19,8 @@ std::vector<float> extractWalls(const std::vector<float>& xyz) {
     std::map<std::pair<int,int>, Column> bins;
     for (size_t i = 0; i + 2 < xyz.size(); i += 3) {
         const float h = xyz[i+2];
-        if (h < 0.15f || h > 2.0f) continue;
+        // Written so that broken values, such as NaN, are skipped too.
+        if (!(h >= 0.15f && h <= 2.0f && std::abs(xyz[i]) < 1000 && std::abs(xyz[i+1]) < 1000)) continue;
         auto& bin = bins[{int(std::floor(xyz[i]/cell)), int(std::floor(xyz[i+1]/cell))}];
         bin.x += xyz[i];
         bin.y += xyz[i+1];
@@ -62,6 +63,7 @@ std::vector<float> extractWalls(const std::vector<float>& xyz) {
                 const float dx = p.x-anchor.x, dy = p.y-anchor.y;
                 ++n; x += dx; y += dy; xx += dx*dx; xy += dx*dy; yy += dy*dy;
             }
+            if (n < 2) break;
             const float angle = std::atan2(2*(xy-x*y/n),(xx-x*x/n)-(yy-y*y/n))/2;
             anchor = {anchor.x+x/n,anchor.y+y/n};
             axis = {std::cos(angle),std::sin(angle)};

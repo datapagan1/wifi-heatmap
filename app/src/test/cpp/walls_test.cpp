@@ -18,6 +18,10 @@ void straightWallWithDoorway() {
             vertical.insert(vertical.end(),{x,.05f,h*.2f});
     }
     assert(extractWalls(flat).empty());
+    // Broken depth points are ignored.
+    for (float bad : {NAN, INFINITY, 1e30f})
+        for (int i = 0; i < 3; ++i)
+            for (int k = 0; k < 3; ++k) vertical.push_back(k == i ? bad : 1.f);
     const auto walls = extractWalls(vertical);
     assert(walls.size()==8);
     for (int i : {0,4}) assert(std::abs(std::abs(walls[i]-walls[i+2])-1.9f)<.01f);
