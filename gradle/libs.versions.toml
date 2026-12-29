@@ -1,7 +1,7 @@
 [versions]
 kotlin = "2.3.21"
 hilt = "2.59.2"
-room = "2.8.4"
+room = "2.8.5"
 
 [plugins]
 android = { id = "com.android.application", version = "9.1.1" }
