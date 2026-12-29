@@ -1,8 +1,12 @@
 package dev.datapagan.heatmap
 
+import android.graphics.Color
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -10,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.ViewModelProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -42,6 +47,37 @@ class PlanAccessibilityTest {
     }
 
     private fun cursorIs(description: String) = canvas.assert(hasStateDescription(description))
+
+    private fun blackPixels(): Int {
+        val bitmap = canvas.captureToImage().asAndroidBitmap()
+        val pixels = IntArray(bitmap.width * bitmap.height)
+        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+        return pixels.count { it == Color.BLACK }
+    }
+
+    @Test
+    fun touchClearsCursorRingAfterSwitchingSurveysWithSameBounds() {
+        await("New survey")
+        val earlier = Survey(samples = listOf(Sample(Pt(2f, 1f), rssi = -70)))
+        val later = Survey(samples = listOf(Sample(Pt(1f, 1f), rssi = -50)))
+        val floor = Floor("Two surveys", "Ground", surveys = listOf(earlier, later))
+        val vm = ViewModelProvider(ui.activity)[Maps::class.java]
+        ui.runOnIdle { vm.save(floor) }
+        await(floor.name)
+        ui.onNodeWithText(floor.name).performScrollTo().performClick()
+        // Start the pointer handler before switching; otherwise the stale state is not captured.
+        canvas.performTouchInput { click(center) }
+        ui.onNodeWithText("Details").performScrollTo().performClick()
+        ui.onNodeWithText("#1").performScrollTo().performClick()
+        cursorIs("Cursor at 6.00 meters, 4.50 meters. No Signal reading at this point.")
+        val hidden = blackPixels()
+        move("Next reading")
+        cursorIs("Cursor at 2.00 meters, 1.00 meters. Signal -70.0 dBm.")
+        val visible = blackPixels()
+        assertTrue("The contrasting ring should be visible", visible > hidden)
+        canvas.performTouchInput { click(center) }
+        assertTrue("Touch must clear the ring on the new survey", blackPixels() < visible)
+    }
 
     @Test
     fun cursorActionsSelectAndCycleMeasuredPointsWithoutMeasuring() {

@@ -25,7 +25,7 @@ Use Details to create a fresh survey on the same floor to record a changed AP pl
 1. Open a drawn plan and select **Edit** and **Wall**. Move TalkBack focus to **Floor plan**. Listen for the cursor coordinates in metres.
 2. Double-tap to select the first endpoint. Listen for **First point set**. Open the TalkBack actions menu and choose **Right 25 centimeters** four times. Double-tap again to finish a one-metre wall. **Undo** and **Redo** let you check the edit.
 3. Choose **Survey**. Move the cursor with the directional actions, double-tap to select the spot, then choose **Measure**. Selecting a spot alone does not run a test.
-4. To inspect an existing reading, choose the metric in **Layers**. Focus the plan and use **Next reading** or **Previous reading**. These actions move between recorded positions on that layer. Double-tap to inspect a position. Repeat at the same spot to cycle through readings stored there.
+4. To inspect an existing reading, choose the metric in **Layers**. Focus the plan and use **Next reading** or **Previous reading**. These actions move between recorded positions on that layer and band. When comparing surveys, the plan announces an estimated comparison instead of offering individual reading actions. Double-tap to inspect a position. Repeat at the same spot to cycle through readings stored there.
 5. Choose **Fit** to reset the view and cursor.
 
 For a device check, repeat in portrait and landscape with the system font size at 200%. Check that you can reach each control in order, hear the coordinates and measurement units, and scroll to **Clear point**, **Undo** and **Redo** without losing the selected endpoint. Record the device, Android version and TalkBack version with any issues.

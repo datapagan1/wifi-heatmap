@@ -5,6 +5,7 @@ import kotlin.math.*
 import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 
 @Serializable
 data class Pt(val x: Float, val y: Float) {
@@ -68,9 +69,13 @@ private fun Wall.cutOpening(opening: Wall): List<Wall> {
 
 // Adjacent rooms often describe the same edge in opposite directions. A door takes
 // precedence over every overlapping edge, regardless of which room was drawn first.
-fun List<Wall>.resolveOpenings(): List<Wall> {
+// Each door can split every wall it overlaps, so the limit applies while cutting.
+fun List<Wall>.resolveOpenings(limit: Int = Int.MAX_VALUE): List<Wall> {
     val doors = filter(Wall::door)
-    val segments = doors.fold(this) { walls, opening -> walls.flatMap { it.cutOpening(opening) } }
+    val segments =
+        doors.fold(this) { walls, opening ->
+            walls.flatMap { it.cutOpening(opening) }.also { require(it.size <= limit) }
+        }
     return segments.distinctBy {
         if (it.a.x < it.b.x || (it.a.x == it.b.x && it.a.y <= it.b.y)) it
         else it.copy(a = it.b, b = it.a)
@@ -174,6 +179,12 @@ data class Floor(
     }
 }
 
+private const val PART_CHARS = 120_000
+
+// The database records of a floor; see Part.
+internal fun Floor.parts() =
+    Json.encodeToString(this).chunked(PART_CHARS).mapIndexed { i, text -> Part(id, i, text) }
+
 enum class Layer(val title: String, val unit: String, val poor: Float, val good: Float) {
     Signal("Signal", "dBm", -90f, -40f),
     Ping("Ping", "ms", 100f, 0f),
@@ -191,20 +202,31 @@ enum class Layer(val title: String, val unit: String, val poor: Float, val good:
         }
 
     // Perceptually ordered blue to yellow, independent of UI theme.
-    fun rgb(v: Float): Int {
-        val t = ((v - poor) / (good - poor)).coerceIn(0f, 1f) * 4
+    fun rgb(v: Float) = blend(ramp, (v - poor) / (good - poor))
+
+    // The change between surveys that saturates the scale. Its sign points towards better.
+    val fullChange: Float
+        get() = FULL_CHANGE * (good - poor)
+
+    // Colour-blind safe: orange-brown is worse, light neutral unchanged, blue better.
+    fun changeRgb(delta: Float) = blend(diverging, (delta / fullChange + 1) / 2)
+
+    private fun blend(colors: IntArray, at: Float): Int {
+        val t = at.coerceIn(0f, 1f) * 4
         val i = min(3, t.toInt())
         var result = 0
         for (shift in 0..16 step 8) {
-            val a = ramp[i] shr shift and 255
-            val b = ramp[i + 1] shr shift and 255
+            val a = colors[i] shr shift and 255
+            val b = colors[i + 1] shr shift and 255
             result = result or ((a + (b - a) * (t - i)).roundToInt() shl shift)
         }
         return result
     }
 
     companion object {
+        private const val FULL_CHANGE = .4f
         private val ramp = intArrayOf(0x392475, 0x2454ac, 0x11858b, 0x6bbd61, 0xffe252)
+        private val diverging = intArrayOf(0x9c4a06, 0xf1a340, 0xf7f7f7, 0x67a9cf, 0x2166ac)
     }
 }
 

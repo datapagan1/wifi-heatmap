@@ -36,21 +36,25 @@ fun PlanCanvas(
     layer: Layer,
     reset: Int,
     gap: Wall? = null,
+    comparison: Boolean = false,
     tap: (Pt) -> Unit,
 ) {
     val (lo, hi) = remember(f, s) { f.bounds(s) }
     val mid = (lo + hi) * .5f
     var zoom by remember(reset) { mutableFloatStateOf(1f) }
     var pan by remember(reset) { mutableStateOf(Offset.Zero) }
-    var cursor by remember(reset, s.id, mid) { mutableStateOf(mid.snap()) }
-    var showCursor by remember(reset, s.id, mid) { mutableStateOf(false) }
+    var cursor by remember(reset, s.id, mid, comparison) { mutableStateOf(mid.snap()) }
+    var showCursor by remember(reset, s.id, mid, comparison) { mutableStateOf(false) }
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
     val currentTap by rememberUpdatedState(tap)
     val color = MaterialTheme.colorScheme.onSurface
     val accent = MaterialTheme.colorScheme.primary
     val margin = with(LocalDensity.current) { 24.dp.toPx() }
     val readings =
-        remember(s, layer) { s.samples.filter { layer.read(it) != null }.map { it.p }.distinct() }
+        remember(s, layer, comparison) {
+            if (comparison) emptyList()
+            else s.samples.filter { layer.read(it) != null }.map { it.p }.distinct()
+        }
     fun scale(w: Float, h: Float) =
         max(.01f, .87f * min(w / (hi.x - lo.x), h / (hi.y - lo.y)) * zoom)
     fun moveCursorTo(point: Pt) {
@@ -68,18 +72,21 @@ fun PlanCanvas(
         }
     }
     val values =
-        remember(s, cursor, layer) {
-            s.samples.filter { it.p == cursor }.mapNotNull { layer.read(it) }
+        remember(s, cursor, layer, comparison) {
+            if (comparison) emptyList()
+            else s.samples.filter { it.p == cursor }.mapNotNull { layer.read(it) }
         }
     val cursorDescription =
-        "Cursor at %.2f meters, %.2f meters.".format(cursor.x, cursor.y) +
-            when (values.size) {
-                0 -> " No ${layer.title} reading at this point."
-                1 -> " ${layer.title} %.1f ${layer.unit}.".format(values.first())
-                else ->
-                    " ${layer.title} average %.1f ${layer.unit} across ${values.size} readings."
-                        .format(values.average())
-            }
+        if (comparison) "Estimated comparison. Individual readings cannot be selected."
+        else
+            "Cursor at %.2f meters, %.2f meters.".format(cursor.x, cursor.y) +
+                when (values.size) {
+                    0 -> " No ${layer.title} reading at this point."
+                    1 -> " ${layer.title} %.1f ${layer.unit}.".format(values.first())
+                    else ->
+                        " ${layer.title} average %.1f ${layer.unit} across ${values.size} readings."
+                            .format(values.average())
+                }
     Canvas(
         modifier
             .clip(RoundedCornerShape(26.dp))
@@ -87,45 +94,49 @@ fun PlanCanvas(
             .onSizeChanged { canvasSize = it }
             .semantics {
                 stateDescription = cursorDescription
-                onClick("Select cursor position") {
-                    currentTap(cursor)
-                    true
-                }
-                customActions =
-                    listOf(
-                            "Left" to Pt(-.25f, 0f),
-                            "Right" to Pt(.25f, 0f),
-                            "Up" to Pt(0f, -.25f),
-                            "Down" to Pt(0f, .25f),
-                        )
-                        .map { (direction, step) ->
-                            CustomAccessibilityAction("$direction 25 centimeters") {
-                                moveCursorTo(cursor + step)
-                                true
-                            }
-                        } +
-                        if (readings.isEmpty()) emptyList()
-                        else
-                            listOf(
-                                CustomAccessibilityAction("Previous reading") {
-                                    val index = readings.indexOf(cursor)
-                                    moveCursorTo(
-                                        readings[
-                                            if (index < 0) readings.lastIndex
-                                            else (index - 1 + readings.size) % readings.size]
-                                    )
-                                    true
-                                },
-                                CustomAccessibilityAction("Next reading") {
-                                    val index = readings.indexOf(cursor)
-                                    moveCursorTo(
-                                        readings[if (index < 0) 0 else (index + 1) % readings.size]
-                                    )
-                                    true
-                                },
+                if (!comparison) {
+                    onClick("Select cursor position") {
+                        currentTap(cursor)
+                        true
+                    }
+                    customActions =
+                        listOf(
+                                "Left" to Pt(-.25f, 0f),
+                                "Right" to Pt(.25f, 0f),
+                                "Up" to Pt(0f, -.25f),
+                                "Down" to Pt(0f, .25f),
                             )
+                            .map { (direction, step) ->
+                                CustomAccessibilityAction("$direction 25 centimeters") {
+                                    moveCursorTo(cursor + step)
+                                    true
+                                }
+                            } +
+                            if (readings.isEmpty()) emptyList()
+                            else
+                                listOf(
+                                    CustomAccessibilityAction("Previous reading") {
+                                        val index = readings.indexOf(cursor)
+                                        moveCursorTo(
+                                            readings[
+                                                if (index < 0) readings.lastIndex
+                                                else (index - 1 + readings.size) % readings.size]
+                                        )
+                                        true
+                                    },
+                                    CustomAccessibilityAction("Next reading") {
+                                        val index = readings.indexOf(cursor)
+                                        moveCursorTo(
+                                            readings[
+                                                if (index < 0) 0 else (index + 1) % readings.size]
+                                        )
+                                        true
+                                    },
+                                )
+                }
                 contentDescription =
-                    "Floor plan, ${s.samples.size} readings. Pinch to zoom and drag to pan."
+                    if (comparison) "Floor plan, survey comparison. Pinch to zoom and drag to pan."
+                    else "Floor plan, ${s.samples.size} readings. Pinch to zoom and drag to pan."
             }
             .pointerInput(reset) {
                 detectTransformGestures { centroid, delta, z, _ ->
@@ -137,7 +148,7 @@ fun PlanCanvas(
                     zoom = next
                 }
             }
-            .pointerInput(mid, lo, hi, reset) {
+            .pointerInput(mid, lo, hi, reset, s.id, comparison) {
                 detectTapGestures {
                     showCursor = false
                     val pos = it - Offset(size.width / 2f, size.height / 2f) - pan
@@ -265,4 +276,60 @@ fun Legend(layer: Layer, samples: List<Sample>) {
         Text("${layer.good.toInt()} ${layer.unit}", style = MaterialTheme.typography.labelMedium)
     }
     bandLabel(layer, samples)?.let { Text(it, style = MaterialTheme.typography.labelMedium) }
+}
+
+// Surveys are named by position, as in Details.
+private fun List<Survey>.number(s: Survey) = "#${indexOfFirst { it.id == s.id } + 1}"
+
+@Suppress("FunctionNaming") // Compose UI entry points use PascalCase.
+@Composable
+internal fun CompareWith(
+    surveys: List<Survey>,
+    open: Survey,
+    baseline: Survey?,
+    pick: (String?) -> Unit,
+) {
+    val others = surveys.filter { it.id != open.id }
+    if (others.isEmpty()) return
+    Text("Compare with", style = MaterialTheme.typography.labelMedium)
+    Choices(
+        listOf("None") + others.map { surveys.number(it) },
+        baseline?.let { surveys.number(it) } ?: "None",
+    ) { label ->
+        pick(others.find { surveys.number(it) == label }?.id)
+    }
+}
+
+@Suppress("FunctionNaming")
+@Composable
+internal fun ChangeLegend(layer: Layer, surveys: List<Survey>, after: Survey, before: Survey) {
+    val name = "survey ${surveys.number(before)}"
+    val full = layer.fullChange
+    val unit = if (layer == Layer.Signal) "dB" else layer.unit
+    val style = MaterialTheme.typography.labelMedium
+    Text("Estimated change from $name to ${surveys.number(after)}", style = style)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text("Worse %+.0f %s".format(-full, unit), style = style)
+        Text("No change", style = style)
+        Text("Better %+.0f %s".format(full, unit), style = style)
+    }
+    Canvas(Modifier.fillMaxWidth().height(10.dp)) {
+        drawRoundRect(
+            Brush.horizontalGradient(
+                listOf(-1f, -.5f, 0f, .5f, 1f).map {
+                    Color(0xff000000.toInt() or layer.changeRgb(full * it))
+                }
+            ),
+            cornerRadius = CornerRadius(30f),
+        )
+    }
+    val now = bandLabel(layer, after.samples)
+    val then = bandLabel(layer, before.samples)
+    if (now != null && then != null && now != then)
+        Text("Bands differ. This survey: $now. ${name.replaceFirstChar { it.uppercase() }}: $then.")
+    else now?.let { Text(it, style = style) }
+    if (after.ssid != null && before.ssid != null && after.ssid != before.ssid)
+        Text("These surveys are of different Wi-Fi networks.")
+    else if (after.networkNotVerified || before.networkNotVerified)
+        Text("Network not verified. These surveys may be of different Wi-Fi networks.")
 }

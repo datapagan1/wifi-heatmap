@@ -14,6 +14,7 @@
 - **Manual fallbacks:** draw rooms and doors or import a PNG, JPEG or PDF plan and calibrate its scale. Manual surveys do not require a camera or Google Play services.
 - **One network, multiple access points:** a survey maps a single Wi-Fi name (SSID); roaming across access points with the same SSID is supported. A different known SSID is not merged into that survey.
 - **Coverage and connection metrics:** visualize signal strength, latency, packet loss, download and upload throughput where measurements exist. Colored estimates between readings are not measurements; unsampled areas remain distinct.
+- **Before and after:** compare two surveys of the same floor on one map to see where a layer got better or worse.
 - **Local control:** saved plans and readings stay on the device until exported; CSV, PNG and PLY exports are available. Active speed tests require consent.
 
 **Early prototype for Android 10 and newer.** Walk & Scan requires an ARCore-compatible phone and the separate Google Play Services for AR runtime. Android may prompt you to install or update that runtime. Room geometry export requires ARCore Depth and a detected floor; camera-derived plans can be incomplete or inaccurate. The app maps the current Wi-Fi connection; it is not a scanner for every nearby network or an AP identity/security detector. Physical accuracy and release readiness are still under validation.
@@ -48,7 +49,7 @@ Prefer a black background? Choose **Settings → OLED Black**. The map legend ke
 - Walk & Scan saves a local draft after the first reading, about every five seconds as readings arrive, and when you pause. If the app closes, choose **Keep survey** or **Discard** on the next launch. Recovery keeps readings through the last successful save. It cannot restore live tracking or depth data.
 - AR estimates can drift or mistake furniture for walls. If tracking is lost or the camera pose stops updating, new readings pause until a fresh pose is available. If loss happens before both alignment landmarks are marked, start again at landmark A. Finish the current walk to keep prior readings before switching to manual mode. Scale changes apply to all surveys on the floor and are locked after a depth scan.
 - Plan edits and readings appear immediately. If a save fails, a persistent warning offers **Retry save** and stays visible until the retry succeeds. Ordinary pending writes do not resize the map. Unsaved changes exist only in memory until a successful write.
-- Plans and measurements stay in the app's private storage until you export them. Uninstalling clears that storage. Access point IDs and test destinations are off by default. When they are on, CSV text that looks like a spreadsheet formula starts with an apostrophe. Camera footage isn't saved.
+- Plans and measurements stay in the app's private storage until you export or back them up. Uninstalling clears that storage, so first use **Details → Back up floor**. The backup file is not encrypted. Access point IDs and test destinations are off by default. When they are on, CSV text that looks like a spreadsheet formula starts with an apostrophe. Camera footage isn't saved.
 - Ping uses the local router unless you set another host. Speed tests require consent. The default provider, [M-Lab](https://www.measurementlab.net/privacy/), publishes and retains test results indefinitely, including your public IP address and test time. Data limits apply separately to each direction and exclude overhead and traffic already in flight.
 
 ## Roadmap
@@ -63,7 +64,7 @@ The [roadmap discussion](https://github.com/datapagan1/wifi-heatmap/issues/16) r
 | [04 · Plans and sharing](https://github.com/datapagan1/wifi-heatmap/milestone/4) | Improve editing, accessibility, OLED layouts, comparisons and exports. |
 | [05 · Beta and stable release](https://github.com/datapagan1/wifi-heatmap/milestone/5) | Review privacy, performance, upgrades and beta feedback before release. |
 
-The experimental [live AR signal view](docs/ar-overlay.md) places measured RSSI points in the camera view. It is not a directional RF image; continuous floor interpolation remains future work.
+The experimental [live AR signal view](docs/ar-overlay.md) places measured RSSI points in the camera view. An optional translucent field estimates coverage only on the detected floor within a bounded local tile. It is not directional RF imaging, and physical validation remains pending.
 
 Camera mapping with Walk & Scan is the current priority, including [building complete rooms](https://github.com/datapagan1/wifi-heatmap/issues/69). It stays experimental until its accuracy is measured on real phones. Draw and Import remain available without it.
 

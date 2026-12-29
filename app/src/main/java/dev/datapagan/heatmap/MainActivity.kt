@@ -256,17 +256,22 @@ fun App(vm: Maps, prefs: Prefs) {
             else if (pendingDraft == null)
                 when (page) {
                     Page.Home ->
-                        Home(
-                            floors!!,
-                            { page = Page.Create },
-                            ::settings,
-                            {
-                                id = it.id
-                                draw = false
-                                page = Page.Map
-                            },
-                            unreadable,
-                        )
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Box(Modifier.weight(1f)) {
+                                Home(
+                                    floors!!,
+                                    { page = Page.Create },
+                                    ::settings,
+                                    {
+                                        id = it.id
+                                        draw = false
+                                        page = Page.Map
+                                    },
+                                    unreadable,
+                                )
+                            }
+                            RestoreButton(vm)
+                        }
                     Page.Create ->
                         Create(vm, floors!!, ::back) { floor, mode ->
                             vm.save(floor)

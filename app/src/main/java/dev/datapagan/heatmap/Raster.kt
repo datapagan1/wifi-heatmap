@@ -10,7 +10,7 @@ import java.io.OutputStream
 import kotlin.math.*
 import kotlinx.coroutines.*
 
-private const val MAX_PLAN_EDGE = 2400
+internal const val MAX_PLAN_EDGE = 2400
 private const val BAND_BASELINE = 55 // below the PNG legend
 
 internal fun loadPdf(fd: ParcelFileDescriptor, page: Int): Bitmap = fd.use {
@@ -84,26 +84,49 @@ internal suspend fun importPlan(
     }
 }
 
-data class Raster(val image: Bitmap, val lo: Pt, val hi: Pt)
+data class Raster(val image: Bitmap, val lo: Pt, val hi: Pt, val blank: Boolean)
 
 suspend fun heat(f: Floor, s: Survey, layer: Layer, radius: Float, res: Int): Raster =
     withContext(Dispatchers.Default) {
-        val (lo, hi) = f.bounds(s)
-        val d = hi - lo
-        val scale = res / max(d.x, d.y)
-        val w = max(1, (d.x * scale).roundToInt())
-        val h = max(1, (d.y * scale).roundToInt())
-        val pixels = IntArray(w * h)
         val field = Field(layer, s.samples, f.walls, radius)
-        for (y in 0 until h) {
-            ensureActive()
-            for (x in 0 until w) {
-                val p = lo + Pt((x + .5f) * d.x / w, (y + .5f) * d.y / h)
-                field.at(p)?.let { pixels[y * w + x] = Color.BLACK or layer.rgb(it) }
-            }
-        }
-        Raster(Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888), lo, hi)
+        shade(f, s, res) { p -> field.at(p)?.let { Color.BLACK or layer.rgb(it) } }
     }
+
+// Change from before to after, only where both surveys give an estimate.
+suspend fun Floor.compare(
+    after: Survey,
+    before: Survey,
+    layer: Layer,
+    radius: Float,
+    res: Int,
+): Raster =
+    withContext(Dispatchers.Default) {
+        val new = Field(layer, after.samples, walls, radius)
+        val old = Field(layer, before.samples, walls, radius)
+        shade(this@compare, after, res) { p ->
+            val a = new.at(p)
+            val b = old.at(p)
+            if (a == null || b == null) null else Color.BLACK or layer.changeRgb(a - b)
+        }
+    }
+
+private fun CoroutineScope.shade(f: Floor, s: Survey, res: Int, color: (Pt) -> Int?): Raster {
+    val (lo, hi) = f.bounds(s)
+    val d = hi - lo
+    val scale = res / max(d.x, d.y)
+    val w = max(1, (d.x * scale).roundToInt())
+    val h = max(1, (d.y * scale).roundToInt())
+    val pixels = IntArray(w * h)
+    for (y in 0 until h) {
+        ensureActive()
+        for (x in 0 until w) {
+            val p = lo + Pt((x + .5f) * d.x / w, (y + .5f) * d.y / h)
+            pixels[y * w + x] = color(p) ?: Color.TRANSPARENT
+        }
+    }
+    val image = Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
+    return Raster(image, lo, hi, pixels.all { it == Color.TRANSPARENT })
+}
 
 suspend fun png(
     f: Floor,

@@ -76,7 +76,13 @@ private class Preview {
             data.rewind()
             glVertexAttribPointer(attr, 2, GL_FLOAT, false, 0, data)
         }
-        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
+        try {
+            glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
+        } finally {
+            for (key in listOf("p", "t")) glDisableVertexAttribArray(
+                glGetAttribLocation(program, key)
+            )
+        }
     }
 }
 
@@ -84,6 +90,7 @@ class Walk(private val activity: Activity, val notify: (Tracking) -> Unit) :
     GLSurfaceView(activity), GLSurfaceView.Renderer {
     private val preview = Preview()
     internal val signalOverlay = SignalOverlay(activity.resources.displayMetrics.density)
+    internal val floorOverlay = ArFloorOverlay(signalOverlay)
     @Volatile private var session: Session? = null
     private var depth = false
     private var last = 0L
@@ -95,7 +102,13 @@ class Walk(private val activity: Activity, val notify: (Tracking) -> Unit) :
     @Volatile private var generation = 0L
     private var requested = false
     val cloud = Voxels()
-    @Volatile var collecting = true
+    @Volatile
+    var collecting = true
+        set(value) {
+            val changed = field != value
+            field = value
+            if (changed) floorOverlay.invalidate()
+        }
 
     init {
         setEGLContextClientVersion(2)
@@ -142,11 +155,13 @@ class Walk(private val activity: Activity, val notify: (Tracking) -> Unit) :
         running = false
         generation++
         onPause()
+        floorOverlay.invalidate()
         session?.pause()
     }
 
     fun release() {
         stop()
+        floorOverlay.release()
         signalOverlay.release()
         val old = session
         session = null
@@ -156,6 +171,7 @@ class Walk(private val activity: Activity, val notify: (Tracking) -> Unit) :
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         preview.create()
         signalOverlay.create()
+        floorOverlay.create()
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) =
@@ -173,10 +189,14 @@ class Walk(private val activity: Activity, val notify: (Tracking) -> Unit) :
             ar.setDisplayGeometry(display?.rotation ?: 0, width, height)
             ar.setCameraTextureName(preview.texture)
             val frame = ar.update()
-            if (frame.timestamp == 0L) return
+            if (frame.timestamp == 0L) {
+                floorOverlay.invalidate()
+                return
+            }
             preview.draw(frame)
-            signalOverlay.draw(frame.camera)
             val now = SystemClock.elapsedRealtime()
+            floorOverlay.draw(ar, frame, now, collecting)
+            signalOverlay.draw(frame.camera)
             if (now - last < 150) return
             last = now
             val camera = frame.camera
@@ -229,10 +249,18 @@ class Walk(private val activity: Activity, val notify: (Tracking) -> Unit) :
                     cloud.size,
                     depth,
                     observedAtMs = now,
-                    signalPosition = if (collecting) signalOverlay.capture(ar, pose) else null,
+                    signalPosition =
+                        if (collecting)
+                            signalOverlay.capture(
+                                ar,
+                                pose,
+                                floorOverlay.enabled && floorOverlay.available,
+                            )
+                        else null,
                 )
             postTracking(epoch, status)
         } catch (_: Exception) {
+            floorOverlay.invalidate()
             if (SystemClock.elapsedRealtime() - last > 500) {
                 last = SystemClock.elapsedRealtime()
                 postTracking(
