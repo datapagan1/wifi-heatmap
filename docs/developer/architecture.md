@@ -19,6 +19,10 @@ In text: Compose screens collect state from Maps, the persistence-oriented ViewM
 | Persistence | Store.kt, FloorWrite.kt, SaveStatus.kt | Room storage, immutable floor snapshots, ordered writes/retries, file ownership, durable recovery/deletion and UI save status. |
 | Exports | Export.kt, Raster.kt | CSV/PLY text and PNG layout using shared metric/geometry interpretation. |
 
+![Diagram contrasting visible in-memory survey edits, checkpoints, successful database writes, retry and explicit sharing.](../images/save-lifecycle.svg)
+
+*The latest visible snapshot is not necessarily durable. Recovery, export and backup are separate operations.*
+
 ## Important algorithm and lifecycle contracts
 
 **Measurements:** read the currently connected Wi-Fi transport; validate RSSI and frequency. Preserve the sample identity while awaiting a probe. Bind sockets, DNS and probes to the relevant network. If network/AP/frequency changes, do not attach results that can no longer be attributed to the sample. Unknown AP identity and stale RSSI are uncertainty indicators, not permission to invent a value.
