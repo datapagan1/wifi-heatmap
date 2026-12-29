@@ -1,7 +1,10 @@
 package dev.datapagan.heatmap
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -19,6 +22,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -41,8 +45,9 @@ class HeatmapPresentationTest {
             loss = 10f,
             down = 60f,
             up = 30f,
+            frequency = 2412,
         )
-    private val signalOnly = Sample(Pt(3.5f, 1.5f), rssi = -75)
+    private val signalOnly = Sample(Pt(3.5f, 1.5f), rssi = -75, frequency = 5180)
     private val survey = Survey(samples = listOf(allMetrics, signalOnly))
 
     @Test
@@ -65,9 +70,36 @@ class HeatmapPresentationTest {
             val legendRow = image.height - 105
             assertEquals(Color.BLACK or layer.rgb(layer.poor), image.getPixel(310, legendRow))
             assertEquals(Color.BLACK or layer.rgb(layer.good), image.getPixel(959, legendRow))
+            assertBandRow(image, bands(layer))
             image.recycle()
             raster.image.recycle()
         }
+    }
+
+    // Only the Signal layer includes the second, 5 GHz reading.
+    private fun bands(layer: Layer) =
+        if (layer == Layer.Signal) "Mixed bands: 2.4 and 5 GHz" else "2.4 GHz"
+
+    // The strip under the PNG legend holds exactly the label, or nothing.
+    private fun assertBandRow(image: Bitmap, label: String?) {
+        val expected = Bitmap.createBitmap(image.width, 90, Bitmap.Config.ARGB_8888)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        paint.textSize = 36f
+        val canvas = Canvas(expected)
+        canvas.drawColor(Color.WHITE)
+        label?.let { canvas.drawText(it, 80f, 55f, paint) }
+        assertTrue(
+            Bitmap.createBitmap(image, 0, image.height - 80, image.width, 80)
+                .sameAs(Bitmap.createBitmap(expected, 0, 10, image.width, 80))
+        )
+    }
+
+    @Test
+    fun emptyLayerPngHasNoBandLabel() = runBlocking {
+        val out = ByteArrayOutputStream()
+        png(floor, Survey(samples = listOf(signalOnly)), null, Layer.Upload, .6f, 1f, out)
+        val bytes = out.toByteArray()
+        assertBandRow(BitmapFactory.decodeByteArray(bytes, 0, bytes.size), null)
     }
 
     @Test
@@ -97,7 +129,7 @@ class HeatmapPresentationTest {
                         selected.value,
                         0,
                     ) {}
-                    Legend(selected.value)
+                    Legend(selected.value, survey.samples)
                 }
             }
         }
@@ -106,6 +138,7 @@ class HeatmapPresentationTest {
             val (poor, good) = labels.getValue(layer)
             ui.onNodeWithText(poor).assertIsDisplayed()
             ui.onNodeWithText(good).assertIsDisplayed()
+            ui.onNodeWithText(bands(layer)).assertIsDisplayed()
             val bitmap =
                 ui.onNodeWithContentDescription("Floor plan", substring = true)
                     .captureToImage()

@@ -63,9 +63,9 @@ class VisualTest {
     fun landscapeHeatmap() {
         val samples =
             listOf(
-                Sample(Pt(2f, 2f), rssi = -45),
-                Sample(Pt(4f, 3f), rssi = -65),
-                Sample(Pt(7f, 3f), rssi = -84),
+                Sample(Pt(2f, 2f), rssi = -45, frequency = 5180),
+                Sample(Pt(4f, 3f), rssi = -65, frequency = 2412),
+                Sample(Pt(7f, 3f), rssi = -84, frequency = 2412),
             )
         val s = Survey(samples = samples)
         val f =
@@ -94,7 +94,7 @@ class VisualTest {
                             Layer.Signal,
                             0,
                         ) {}
-                        Legend(Layer.Signal)
+                        Legend(Layer.Signal, s.samples)
                     }
                 }
             }

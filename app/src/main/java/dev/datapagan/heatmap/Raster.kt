@@ -11,6 +11,7 @@ import kotlin.math.*
 import kotlinx.coroutines.*
 
 private const val MAX_PLAN_EDGE = 2400
+private const val BAND_BASELINE = 55 // below the PNG legend
 
 internal fun loadPdf(fd: ParcelFileDescriptor, page: Int): Bitmap = fd.use {
     PdfRenderer(it).use { doc ->
@@ -158,5 +159,7 @@ suspend fun png(
         paint.color = Color.BLACK or layer.rgb(layer.poor + (layer.good - layer.poor) * i / 649f)
         canvas.drawRect(310f + i, bottom - 30, 311f + i, bottom, paint)
     }
+    paint.color = Color.BLACK
+    bandLabel(layer, s.samples)?.let { canvas.drawText(it, 80f, bottom + BAND_BASELINE, paint) }
     check(b.compress(Bitmap.CompressFormat.PNG, 100, out))
 }

@@ -170,7 +170,7 @@ fun PlanCanvas(
 }
 
 @Composable
-fun Legend(layer: Layer) {
+fun Legend(layer: Layer, samples: List<Sample>) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -191,4 +191,5 @@ fun Legend(layer: Layer) {
         }
         Text("${layer.good.toInt()} ${layer.unit}", style = MaterialTheme.typography.labelMedium)
     }
+    bandLabel(layer, samples)?.let { Text(it, style = MaterialTheme.typography.labelMedium) }
 }

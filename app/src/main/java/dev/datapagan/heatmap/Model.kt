@@ -208,6 +208,34 @@ enum class Layer(val title: String, val unit: String, val poor: Float, val good:
     }
 }
 
+// MHz ranges; anything else, including a missing frequency, is an unknown band.
+private val bandRanges =
+    mapOf(
+        "2.4" to IntRange(start = 2400, endInclusive = 2500),
+        "5" to IntRange(start = 5150, endInclusive = 5895),
+        "6" to IntRange(start = 5925, endInclusive = 7125),
+    )
+
+// The one wording for screen and PNG, from the readings that have a value on this layer.
+fun bandLabel(layer: Layer, samples: List<Sample>): String? {
+    val found =
+        samples
+            .filter { layer.read(it) != null }
+            .map { s -> bandRanges.keys.find { s.frequency in bandRanges.getValue(it) } }
+            .toSet()
+    val known = bandRanges.keys.filter { it in found }
+    val bands =
+        if (known.size < 2) "${known.firstOrNull()} GHz"
+        else "Mixed bands: ${known.dropLast(1).joinToString()} and ${known.last()} GHz"
+    return when {
+        found.isEmpty() -> null
+        known.isEmpty() -> "Band unknown"
+        null !in found -> bands
+        known.size == 1 -> "$bands and unknown band"
+        else -> "$bands, and unknown band"
+    }
+}
+
 class Field(layer: Layer, samples: List<Sample>, private val walls: List<Wall>, val radius: Float) {
     private val cells =
         samples.mapNotNull { s -> layer.read(s)?.let { s.p to it } }.groupBy { cell(it.first) }
