@@ -13,6 +13,8 @@ SOURCE = "https://developers.google.com/ar/devices?hl=en"
 REGIONS = {"google_play": "Google Play", "android_china": "China"}
 HEADER = ("Manufacturer", "Device model", "Comments")
 DEPTH = "Supports Depth API"
+NO_DEPTH = "Does not support Depth API"
+TOF = "Supports time-of-flight (ToF) hardware depth sensor"
 AMBIGUOUS = {"Supports Depth AP", "Suppoers Depth API"}
 FIELDS = ("region", "manufacturer", "model", "depth_flag", "other_source_comments")
 LICENSE = "https://creativecommons.org/licenses/by/4.0/"
@@ -78,14 +80,16 @@ def extract(html):
             if not manufacturer or not model:
                 raise ValueError(f"Missing manufacturer or model: {region}: {row}")
             comments = [part for part in row[2] if part]
-            flags = [part for part in comments if part == DEPTH or part in AMBIGUOUS]
+            # A changed or combined flag requires manual review, even if a separate
+            # positive flag is present. ToF hardware alone is not a Depth API flag.
+            flags = [part for part in comments
+                     if part in {DEPTH, NO_DEPTH} or part in AMBIGUOUS]
+            if any("depth" in part.lower() and part not in flags and part != TOF
+                   for part in comments):
+                raise ValueError(f"Unrecognized depth flag: {region}: {row}")
             if len(flags) > 1:
                 raise ValueError(f"Conflicting depth flags: {region}: {row}")
-            if not flags:
-                # A changed or misspelled positive flag requires manual review.
-                if any("depth" in part.lower()
-                       and "not" not in part.lower() for part in comments):
-                    raise ValueError(f"Unrecognized depth flag: {region}: {row}")
+            if not flags or flags[0] == NO_DEPTH:
                 continue
             flag = flags[0]
             record = (region, manufacturer, model, flag,
