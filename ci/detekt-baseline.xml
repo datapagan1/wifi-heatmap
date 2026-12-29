@@ -21,7 +21,6 @@
     <ID>FunctionNaming:MainActivity.kt$@Composable internal fun Home( floors: List&lt;Floor&gt;, create: () -&gt; Unit, settings: () -&gt; Unit, open: (Floor) -&gt; Unit, unreadable: Int = 0, )</ID>
     <ID>FunctionNaming:MainActivity.kt$@Composable private fun Create( vm: Maps, floors: List&lt;Floor&gt;, back: () -&gt; Unit, finish: (Floor, String) -&gt; Unit, )</ID>
     <ID>FunctionNaming:MainActivity.kt$@Composable private fun Illustration()</ID>
-    <ID>FunctionNaming:MainActivity.kt$@Composable private fun Settings(p: Prefs, save: (Prefs) -&gt; Unit, back: () -&gt; Unit)</ID>
     <ID>FunctionNaming:MainActivity.kt$@OptIn(ExperimentalMaterial3ExpressiveApi::class) @Composable fun HeatTheme(p: Prefs, content: @Composable () -&gt; Unit)</ID>
     <ID>FunctionNaming:PlanCanvas.kt$@Composable fun Legend(layer: Layer, samples: List&lt;Sample&gt;)</ID>
     <ID>FunctionNaming:PlanCanvas.kt$@Composable fun PlanCanvas( modifier: Modifier, f: Floor, s: Survey, bitmap: Bitmap?, raster: Raster?, opacity: Float, selected: Pt?, grid: Boolean, markers: Boolean, layer: Layer, reset: Int, gap: List&lt;Wall&gt; = emptyList(), comparison: Boolean = false, tap: (Pt) -&gt; Unit, )</ID>
@@ -31,7 +30,6 @@
     <ID>LongMethod:MainActivity.kt$@Composable fun App(vm: Maps, prefs: Prefs)</ID>
     <ID>LongMethod:MainActivity.kt$@Composable internal fun Home( floors: List&lt;Floor&gt;, create: () -&gt; Unit, settings: () -&gt; Unit, open: (Floor) -&gt; Unit, unreadable: Int = 0, )</ID>
     <ID>LongMethod:MainActivity.kt$@Composable private fun Create( vm: Maps, floors: List&lt;Floor&gt;, back: () -&gt; Unit, finish: (Floor, String) -&gt; Unit, )</ID>
-    <ID>LongMethod:MainActivity.kt$@Composable private fun Settings(p: Prefs, save: (Prefs) -&gt; Unit, back: () -&gt; Unit)</ID>
     <ID>LongMethod:PlanCanvas.kt$@Composable fun PlanCanvas( modifier: Modifier, f: Floor, s: Survey, bitmap: Bitmap?, raster: Raster?, opacity: Float, selected: Pt?, grid: Boolean, markers: Boolean, layer: Layer, reset: Int, gap: List&lt;Wall&gt; = emptyList(), comparison: Boolean = false, tap: (Pt) -&gt; Unit, )</ID>
     <ID>LongMethod:Walk.kt$Walk$override fun onDrawFrame(gl: GL10?)</ID>
     <ID>LongMethod:WalkScreen.kt$@Composable fun WalkScreen( vm: Maps, f: Floor, prefs: Prefs, diag: Diagnostics, landmarks: Wall?, exit: () -&gt; Unit, message: (String) -&gt; Unit, )</ID>
