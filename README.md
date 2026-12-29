@@ -22,7 +22,7 @@ Find out where your home Wi-Fi gets weak. Map your current connection on a floor
    | --- | --- |
    | **Draw** | Tap opposite corners for a room or two endpoints for a wall. Tap a wall to add a 90 cm door. A door on a shared wall opens into both rooms. The grid snaps every 25 cm. |
    | **Import** | Pick a PNG, JPEG or PDF page. Use **Edit → Scale** to mark a known distance. Trace walls so the heatmap can account for them. |
-   | **Walk & Scan** | Aim the camera at a textured floor and walk slowly. Rings on the standalone walk preview mark unmatched plane ends; these may be doorways or areas to scan again, not a judgment that a wall is missing. The final depth-fitted plan can differ. Watch your surroundings. Tap **Finish** to save. Check the estimated orange walls and redraw any mistakes. |
+   | **Walk & Scan** | Aim the camera at a textured floor and walk slowly. Rings on the standalone walk preview mark unmatched plane ends; these may be doorways or areas to scan again, not a judgment that a wall is missing. The final depth-fitted plan can differ. Watch your surroundings. Tap **Finish** to save. Check the estimated orange walls and redraw any mistakes. If a gap remains in a wall, **Edit** asks whether to add a wall, add an opening or leave it. |
 
 2. For a manual reading, open **Survey**, tap your position, then tap **Measure**. Stand still until it finishes. To walk an existing plan, mark two landmarks at least 75 cm apart and stand at each in order.
 3. Switch between signal strength, ping, packet loss, download and upload in **Layers**. Tap a dot to inspect a reading. Pinch to zoom or tap **Fit** to recenter.

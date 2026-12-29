@@ -1,5 +1,7 @@
 package dev.datapagan.heatmap
 
+import kotlin.math.cos
+import kotlin.math.sin
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -59,5 +61,85 @@ class WalkGapsTest {
         for (walls in listOf(parallel, beside)) assertEquals(walls, tidyWalls(walls))
         assertEquals(4, candidateWallEnds(parallel).size)
         assertEquals(true, jamb in candidateWallEnds(beside))
+    }
+
+    private val left = Pt(1.5f, 0f)
+    private val right = Pt(2.4f, 0f)
+    private val doorway = scanned(Wall(a, left), Wall(right, b), Wall(b, c), Wall(c, d), Wall(d, a))
+
+    private fun scanned(vararg walls: Wall) = walls.map { it.copy(estimated = true) }
+
+    private fun ends(walls: List<Wall>) = wallGaps(walls).map { setOf(it.a, it.b) }
+
+    // Every offer closes, whichever way the person answers.
+    private fun assertCloses(walls: List<Wall>) {
+        for (gap in wallGaps(walls)) for (door in listOf(false, true)) {
+            val after = walls + gap.copy(door = door)
+            assertEquals(false, setOf(gap.a, gap.b) in ends(after))
+            assertEquals(false, gap.a in candidateWallEnds(after))
+            assertEquals(false, gap.b in candidateWallEnds(after))
+        }
+    }
+
+    @Test
+    fun doorwayInAStraightWallIsOneGap() {
+        assertEquals(listOf(setOf(left, right)), ends(doorway))
+        assertEquals(true, wallGaps(doorway).single().estimated)
+        assertCloses(doorway)
+    }
+
+    @Test
+    fun endFacingAWallReachesIt() {
+        // Also onto a slightly slanted wall.
+        for (far in listOf(2f, 2.1f)) {
+            val walls = scanned(Wall(Pt(2f, -2f), Pt(far, 2f)), Wall(a, Pt(1f, 0f)))
+            val gap = wallGaps(walls).single()
+            assertEquals(Pt(1f, 0f), gap.a)
+            assertEquals(0f, walls[0].distance(gap.b), 1e-4f)
+            assertCloses(walls)
+        }
+    }
+
+    @Test
+    fun anOpenEndBeatsAHitJustShortOfIt() {
+        val jamb = Pt(2.02f, -.13f)
+        val walls = scanned(Wall(a, Pt(1f, 0f)), Wall(jamb, Pt(1.9f, 2f)))
+        assertEquals(true, setOf(Pt(1f, 0f), jamb) in ends(walls))
+    }
+
+    @Test
+    fun closedRoomsMissingCornersAndHandDrawnWallsAreNotQueried() {
+        assertEquals(emptyList<Wall>(), wallGaps(scanned(*room.toTypedArray())))
+        assertEquals(emptyList<Wall>(), wallGaps(scanned(Wall(a, Pt(3f, 0f)), Wall(Pt(4f, 1f), c))))
+        assertEquals(emptyList<Wall>(), wallGaps(doorway.map { it.copy(estimated = false) }))
+    }
+
+    @Test
+    fun wideGapsAreNotOffered() {
+        val walls = scanned(Wall(a, Pt(1f, 0f)), Wall(Pt(5.1f, 0f), Pt(6f, 0f)))
+        assertEquals(emptyList<Wall>(), wallGaps(walls))
+    }
+
+    @Test
+    fun gapsDoNotPassThroughOrRunAlongWalls() {
+        val across = Wall(Pt(2f, -1f), Pt(2f, 1f), estimated = true)
+        for (door in listOf(false, true)) {
+            val gaps = wallGaps(doorway.take(2) + across.copy(door = door))
+            assertEquals(false, setOf(left, right) in gaps.map { setOf(it.a, it.b) })
+            assertEquals(true, gaps.all { it.a.x == 2f || it.b.x == 2f })
+        }
+        // A wall 12 cm beside the line, alongside the end and beyond.
+        val beside = scanned(Wall(a, left), Wall(Pt(1f, .12f), Pt(3f, .12f)))
+        assertEquals(false, wallGaps(beside).any { it.a == left })
+    }
+
+    @Test
+    fun rotatedPlansWork() {
+        for (angle in listOf(.3f, .8f, 1.2f, 2.5f)) {
+            val turn = Registration(a, a, cos(angle), sin(angle))
+            val walls = doorway.map { it.copy(a = turn.map(it.a), b = turn.map(it.b)) }
+            assertEquals(listOf(setOf(turn.map(left), turn.map(right))), ends(walls))
+            assertCloses(walls)
+        }
     }
 }
