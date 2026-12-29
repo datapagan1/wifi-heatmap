@@ -102,6 +102,7 @@ fun writeCloud(file: File, points: Collection<Point3>) {
     }
 }
 
+// Plan y points down. Negating it keeps x, y and z-up right-handed, so viewers do not mirror it.
 fun ply(s: Survey, geometry: File?, out: Writer) {
     val readings = s.samples.filter { it.rssi != null }
     val count =
@@ -111,7 +112,8 @@ fun ply(s: Survey, geometry: File?, out: Writer) {
             geometry.length() / 12
         }
     out.appendLine(
-        "ply\nformat ascii 1.0\ncomment meters, z up, manual heights projected onto floor"
+        "ply\nformat ascii 1.0\ncomment meters, z up, manual heights projected onto floor\n" +
+            "comment right-handed, y has the opposite sign to the plan and CSV"
     )
     out.appendLine("element vertex $count\nproperty float x\nproperty float y\nproperty float z")
     if (geometry == null)
@@ -122,14 +124,16 @@ fun ply(s: Survey, geometry: File?, out: Writer) {
     if (geometry != null) {
         DataInputStream(geometry.inputStream().buffered()).use { input ->
             repeat(count.toInt()) {
-                out.appendLine("${input.readFloat()} ${input.readFloat()} ${input.readFloat()}")
+                out.appendLine(
+                    "${input.readFloat()} ${0f - input.readFloat()} ${input.readFloat()}"
+                )
             }
         }
     } else
         for (r in readings) {
             val rgb = Layer.Signal.rgb(r.rssi!!.toFloat())
             out.appendLine(
-                "${r.p.x} ${r.p.y} ${r.height ?: 0f} ${r.rssi} ${rgb shr 16} ${rgb shr 8 and 255} ${rgb and 255}"
+                "${r.p.x} ${0f - r.p.y} ${r.height ?: 0f} ${r.rssi} ${rgb shr 16} ${rgb shr 8 and 255} ${rgb and 255}"
             )
         }
 }

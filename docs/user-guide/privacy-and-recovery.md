@@ -14,7 +14,7 @@ Ping uses the local gateway unless configured otherwise and is enabled by defaul
 
 ## Exports
 
-Use Details to export PNG (visual map with metric/legend), CSV (sample rows), Wi-Fi PLY (spatial readings) or, where a depth survey is available, geometry PLY. CSV and PLY coordinates are stored in metres; changing the on-screen units does not change these exports. PLY stores height on Z; unknown heights are projected to zero. A known handedness issue may mirror both current PLY exports in a conventional 3D viewer ([#93](https://github.com/datapagan1/wifi-heatmap/issues/93)); treat this as an export limitation until fixed. CSV text resembling spreadsheet formulas is escaped as a precaution; treat shared files as untrusted input.
+Use Details to export PNG (visual map with metric/legend), CSV (sample rows), Wi-Fi PLY (spatial readings) or, where a depth survey is available, geometry PLY. CSV and PLY coordinates are stored in metres; changing the on-screen units does not change these exports. PLY stores height on Z; unknown heights are projected to zero. PLY Y has the opposite sign to CSV Y so that 3D viewers do not mirror the plan. PLY files exported by builds from before this fix ([#93](https://github.com/datapagan1/wifi-heatmap/issues/93)) are mirrored; export them again. CSV text resembling spreadsheet formulas is escaped as a precaution; treat shared files as untrusted input.
 
 Exports are not a complete restorable database backup. In-app backup/restore is tracked in [#30](https://github.com/datapagan1/wifi-heatmap/issues/30). Uninstalling or clearing app storage removes its private files; export what you need before doing so.
 
