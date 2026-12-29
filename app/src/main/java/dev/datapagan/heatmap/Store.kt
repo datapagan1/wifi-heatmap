@@ -81,7 +81,7 @@ private val keepDamagedFactory = SupportSQLiteOpenHelper.Factory {
                 it.name,
                 KeepDamaged(it.callback),
                 it.useNoBackupDirectory,
-                it.allowDataLossOnRecovery,
+                allowDataLossOnRecovery = false,
             )
         )
 }

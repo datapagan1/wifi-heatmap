@@ -213,8 +213,9 @@ fun App(vm: Maps, prefs: Prefs) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
-                        "Could not open saved surveys, but the saved data has not been deleted. " +
-                            "Check free storage, then retry."
+                        "Could not open saved surveys. The survey file has been kept, but recent " +
+                            "changes may be missing. Check free storage, then retry. Clearing the " +
+                            "app's storage would delete the file."
                     )
                     Button(onClick = { vm.retries.trySend(Unit) }) { Text("Retry") }
                 }
