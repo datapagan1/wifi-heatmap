@@ -1,0 +1,66 @@
+package dev.datapagan.heatmap
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.lifecycle.ViewModelProvider
+import org.junit.Assert.assertFalse
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.ExternalResource
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class WalkLayoutTest {
+    @get:Rule(order = 0)
+    val camera =
+        object : ExternalResource() {
+            override fun before() {
+                val app = RuntimeEnvironment.getApplication()
+                disableTestArCoreService(app)
+                shadowOf(app).grantPermissions(android.Manifest.permission.CAMERA)
+            }
+        }
+
+    @get:Rule(order = 1) val ui = createAndroidComposeRule<MainActivity>()
+
+    @Test
+    @Config(qualifiers = "w732dp-h360dp-land-mdpi")
+    fun panelsStayApartInLandscape() = panelsStayApart()
+
+    @Test
+    @Config(qualifiers = "w360dp-h640dp-mdpi", fontScale = 2f)
+    fun panelsStayApartOnSmallPhoneWithLargeType() = panelsStayApart()
+
+    private fun await(text: String) =
+        ui.waitUntil(15000) { ui.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+
+    private fun panelsStayApart() {
+        await("New survey")
+        val vm = ViewModelProvider(ui.activity)[Maps::class.java]
+        ui.runOnIdle { vm.save(Floor("Home", "Attic")) }
+        await("Attic")
+        ui.onNodeWithText("Attic").performScrollTo().performClick()
+        await("Walk & Scan")
+        ui.onNodeWithText("Walk & Scan").performScrollTo().performClick()
+        await("Manual")
+
+        val status = ui.onNodeWithTag("walkStatus").fetchSemanticsNode().boundsInRoot
+        val controls = ui.onNodeWithTag("walkControls").fetchSemanticsNode().boundsInRoot
+        assertFalse("$status is covered by $controls", status.overlaps(controls))
+        for (button in listOf("Manual", "Pause", "Finish")) {
+            ui.onNodeWithText(button).assertIsDisplayed()
+        }
+    }
+}

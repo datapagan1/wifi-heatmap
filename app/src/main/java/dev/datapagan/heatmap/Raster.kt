@@ -12,6 +12,7 @@ import kotlinx.coroutines.*
 
 internal const val MAX_PLAN_EDGE = 2400
 private const val BAND_BASELINE = 55 // below the PNG legend
+private const val WORD_RISE = 40 // legend words, above the values
 
 internal fun loadPdf(fd: ParcelFileDescriptor, page: Int): Bitmap = fd.use {
     PdfRenderer(it).use { doc ->
@@ -178,6 +179,8 @@ suspend fun png(
     )
     val bottom = b.height.toFloat() - 90
     paint.textSize = 36f
+    canvas.drawText(layer.poorWord, 80f, bottom - WORD_RISE, paint)
+    canvas.drawText(layer.goodWord, 990f, bottom - WORD_RISE, paint)
     canvas.drawText("${layer.poor.toInt()} ${layer.unit}", 80f, bottom, paint)
     canvas.drawText("${layer.good.toInt()} ${layer.unit}", 990f, bottom, paint)
     for (i in 0..649) {
