@@ -2,7 +2,6 @@ package dev.datapagan.heatmap
 
 import android.Manifest
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
 import android.net.Uri
 import android.os.*
 import androidx.activity.*
@@ -516,8 +515,16 @@ private fun Create(
     var busy by remember { mutableStateOf(false) }
     val pick =
         rememberLauncherForActivityResult(OpenDocument()) {
-            uri = it
-            pdf = it != null && resolver.getType(it) == "application/pdf"
+            if (it != null) {
+                try {
+                    pdf = resolver.getType(it) == "application/pdf"
+                    uri = it
+                    page = "1"
+                    error = ""
+                } catch (e: Exception) {
+                    error = "Could not open plan. ${e.message.orEmpty()}".trim()
+                }
+            }
         }
     PageColumn {
         Header("New survey", back)
@@ -545,6 +552,7 @@ private fun Create(
             .forEach { (title, desc) ->
                 Surface(
                     onClick = { mode = title },
+                    enabled = !busy,
                     shape = RoundedCornerShape(22.dp),
                     color =
                         if (mode == title) MaterialTheme.colorScheme.primaryContainer
@@ -564,7 +572,8 @@ private fun Create(
             }
         if (mode == "Import") {
             OutlinedButton(
-                onClick = { pick.launch(arrayOf("application/pdf", "image/png", "image/jpeg")) }
+                onClick = { pick.launch(arrayOf("application/pdf", "image/png", "image/jpeg")) },
+                enabled = !busy,
             ) {
                 Text(if (uri == null) "Choose plan" else "Plan selected · Change")
             }
@@ -593,28 +602,25 @@ private fun Create(
                 if (floors.any { it.name == base.name && it.property == base.property }) {
                     error = "Open this floor from Your places to add another survey."
                 } else if (mode != "Import") finish(base, mode)
-                else
+                else {
+                    val source = requireNotNull(uri)
+                    val selectedPage = page.toIntOrNull() ?: 0
+                    busy = true
+                    error = ""
                     scope.launch {
-                        busy = true
                         try {
                             val plan =
-                                withContext(Dispatchers.IO) {
-                                    val b = resolver.load(uri!!, page.toIntOrNull() ?: 0)
-                                    vm.image(base).outputStream().use {
-                                        check(b.compress(Bitmap.CompressFormat.PNG, 100, it))
-                                    }
-                                    base.copy(
-                                        image = true,
-                                        height = base.width * b.height / b.width,
-                                    )
-                                }
+                                importPlan(resolver, source, selectedPage, base, vm.image(base))
                             finish(plan, "Draw")
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (e: Exception) {
-                            error = e.message ?: "Could not read plan."
+                            error = "Could not read plan. ${e.message.orEmpty()}".trim()
                         } finally {
                             busy = false
                         }
                     }
+                }
             },
         ) {
             Text(if (busy) "Loading…" else "Continue")
