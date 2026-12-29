@@ -20,4 +20,4 @@ WiFi Heatmap is an Android app for surveying the Wi-Fi connection inside a build
 
 Generate the [Kotlin code reference](developer/index.md#generated-kotlin-reference) locally or download its CI artifact. It covers public and internal implementation declarations, not a supported external SDK.
 
-These files are Markdown reviewed with the app code. The [LLM index](https://github.com/datapagan1/wifi-heatmap/blob/main/llms.txt) links the raw text and contribution rules. The website framework/publishing decision is tracked in [#82](https://github.com/datapagan1/wifi-heatmap/issues/82).
+These files are Markdown reviewed with the app code. The [LLM index](https://github.com/datapagan1/wifi-heatmap/blob/main/llms.txt) links the raw text and contribution rules. The [joint architecture decision](https://github.com/datapagan1/wifi-heatmap/issues/82) is Astro Starlight with a separate generated Kotlin reference. See the [portal build instructions](../portal/README.md) and [preview/publishing issue](https://github.com/datapagan1/wifi-heatmap/issues/83).

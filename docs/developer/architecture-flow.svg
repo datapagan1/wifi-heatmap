@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 700" role="img" aria-labelledby="title description">
+  <title id="title">WiFi Heatmap: on-device data flow</title>
+  <desc id="description">Compose survey screens initiate Wi-Fi diagnostics and optional AR tracking. Readings, positions and estimated walls enter Maps ViewModel. Maps writes local floor snapshots, computes a field for the UI, and creates CSV, PNG or PLY exports.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="strokeWidth"><path d="M0 0 8 4 0 8z" fill="#9ca9bb"/></marker>
+    <style>
+      .box{fill:#232b3b;stroke:#49566d;stroke-width:1.5}
+      .optional{fill:#282445;stroke:#aa98e8;stroke-dasharray:6 4;stroke-width:1.5}
+      .store{fill:#173c38;stroke:#4db8a8;stroke-width:1.5}
+      .arrow{fill:none;stroke:#9ca9bb;stroke-width:2;marker-end:url(#arrow)}
+      .label{font:600 19px system-ui,sans-serif;fill:#f4f6fb;text-anchor:middle}
+      .sub{font:15px system-ui,sans-serif;fill:#c4cbd7;text-anchor:middle}
+      .eyebrow{font:600 13px system-ui,sans-serif;letter-spacing:1.7px;fill:#a7f3d0;text-anchor:start}
+    </style>
+  </defs>
+  <rect x="1" y="1" width="778" height="698" rx="22" fill="#161c27" stroke="#394254"/>
+  <text x="35" y="39" class="eyebrow">01 · SURVEY INPUT</text>
+  <rect class="box" x="226" y="57" width="328" height="69" rx="13"/>
+  <text class="label" x="390" y="84">Compose survey screens</text>
+  <text class="sub" x="390" y="107">Manual actions · live Walk &amp; Scan</text>
+  <path class="arrow" d="M320 126V147H182V163"/>
+  <path class="arrow" d="M460 126V147H598V163"/>
+  <rect class="box" x="35" y="166" width="294" height="79" rx="13"/>
+  <text class="label" x="182" y="193">Wi-Fi diagnostics</text>
+  <text class="sub" x="182" y="217">Connection · RSSI · probes</text>
+  <rect class="optional" x="451" y="166" width="294" height="79" rx="13"/>
+  <text class="label" x="598" y="193">Optional ARCore tracking</text>
+  <text class="sub" x="598" y="217">Registration · planes · depth</text>
+  <path class="arrow" d="M182 245V267"/>
+  <path class="arrow" d="M598 245V267"/>
+  <rect class="box" x="35" y="270" width="294" height="79" rx="13"/>
+  <text class="label" x="182" y="299">Measured sample</text>
+  <text class="sub" x="182" y="323">Metric values + uncertainty</text>
+  <rect class="optional" x="451" y="270" width="294" height="79" rx="13"/>
+  <text class="label" x="598" y="299">Spatial evidence</text>
+  <text class="sub" x="598" y="323">Fresh pose + estimated walls</text>
+  <path class="arrow" d="M598 349V368H460V390"/>
+  <path class="arrow" d="M182 349V368H320V390"/>
+  <text x="35" y="395" class="eyebrow">02 · MODEL</text>
+  <rect class="store" x="226" y="392" width="328" height="81" rx="13"/>
+  <text class="label" x="390" y="421">Maps ViewModel</text>
+  <text class="sub" x="390" y="447">Immutable floor + survey state</text>
+  <path class="arrow" d="M390 473V498H147V520"/>
+  <path class="arrow" d="M390 473V520"/>
+  <path class="arrow" d="M390 498H633V520"/>
+  <text x="35" y="505" class="eyebrow">03 · OUTPUT</text>
+  <rect class="box" x="26" y="523" width="242" height="92" rx="13"/>
+  <text class="label" x="147" y="552">Local storage</text>
+  <text class="sub" x="147" y="576">Room + private files</text>
+  <text class="sub" x="147" y="596">Durable floor snapshots</text>
+  <rect class="box" x="279" y="523" width="222" height="92" rx="13"/>
+  <text class="label" x="390" y="552">Field / Raster</text>
+  <text class="sub" x="390" y="576">Estimate + measured dots</text>
+  <text class="sub" x="390" y="596">Returned to Compose</text>
+  <rect class="box" x="512" y="523" width="242" height="92" rx="13"/>
+  <text class="label" x="633" y="552">Exports</text>
+  <text class="sub" x="633" y="576">CSV · PNG · PLY</text>
+  <text class="sub" x="633" y="596">Explicit user action</text>
+  <rect x="26" y="642" width="728" height="36" rx="10" fill="#173c38"/>
+  <text x="390" y="665" class="sub" fill="#a7f3d0">Survey data stays on the device until the user chooses export.</text>
+</svg>
