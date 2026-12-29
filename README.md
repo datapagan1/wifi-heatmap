@@ -1,41 +1,52 @@
 # WiFi Heatmap
 
-Survey connected Wi-Fi on Android 10 or later. Each property can have multiple floors, and each floor can have multiple surveys. Plans, scans and readings are stored in the app's private storage. Uninstalling clears that data.
+[![Android CI](https://github.com/datapagan1/wifi-heatmap/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/datapagan1/wifi-heatmap/actions/workflows/ci.yml)
+[![Android devices](https://github.com/datapagan1/wifi-heatmap/actions/workflows/devices.yml/badge.svg)](https://github.com/datapagan1/wifi-heatmap/actions/workflows/devices.yml)
+[![Security](https://github.com/datapagan1/wifi-heatmap/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/datapagan1/wifi-heatmap/actions/workflows/security.yml)
+![Android 10 and newer](https://img.shields.io/badge/Android-10%2B-26734D)
+[![LGPL 2.1](https://img.shields.io/badge/license-LGPL_2.1-blue)](LICENSE)
 
-## Start a survey
+Find out where your home Wi-Fi gets weak. Map your current connection on a floor plan, move your router, then repeat the survey to see what changed.
 
-1. Choose **New survey**, name the property and floor, then choose a starting mode.
-   - **Walk & Scan** uses ARCore. Aim at a textured floor, move slowly and look around the room. Keep paths clear. Only walk where safe. Finish to save. Orange walls are estimates and can include furniture. Use **Edit** to correct them.
-   - **Import** accepts a JPEG, PNG, or one PDF page. Under **Edit → Scale**, tap two known points and enter their actual distance. Trace walls if they should affect interpolation.
-   - **Draw** creates a grid. Tap opposite corners for a room, or two endpoints for a wall. Tap a wall for a 90 cm door. Snap spacing is 25 cm. Pinch to zoom, drag to pan, and tap **Fit** to recenter.
-2. On the **Survey** tab, tap your position, then **Measure**. Stay still until sampling ends. For an AR walk on a calibrated plan, select two landmarks at least 75 cm apart, then stand at each in order. A walk on an already measured floor starts a separate survey.
-3. Choose **Layers** to switch metrics or change overlay opacity. Yellow is better and purple is worse. Dots are readings. Colored areas between dots are inverse-distance estimates. Blank areas have no estimate. Untraced walls in an image cannot block estimates.
-4. **Details** contains survey history, statistics and exports. Start another survey there after moving your router. Scale calibration affects all readings on a floor and is locked after depth geometry is saved.
+**Early prototype for Android 10 and newer.** Manual surveys work without a camera. Walk & Scan is experimental and needs a phone with ARCore. Room geometry export also requires ARCore Depth and a detected floor.
 
-## Data and accuracy
+![Example signal heatmap with a wall between two areas](app/src/test/screenshots/landscape-map.png)
 
-- AR is optional. Camera frames are used for tracking and are not recorded. Depth capture requires ARCore Depth support and a detected floor. The scanner downsamples the first 180,000 occupied voxels, then fits wall segments using vertical columns and RANSAC. The result is approximate. Drift, low light and reflective surfaces can affect alignment. Finish a walk before closing the app.
-- RSSI is the latest reading Android supplies for the connected Wi-Fi network. During a walk the app polls once per second. Android may repeat cached values. Link speed is the Wi-Fi negotiation rate. Throughput is measured separately.
-- Ping uses three ICMP probes to the IPv4 gateway or configured host. Android 17+ may require local network access. Unavailable probes leave gaps. A router may ignore ICMP even when Wi-Fi works. A custom host may send traffic outside the home.
-- Network identifiers are off by default. Enabling them requests location permission for BSSID access. Android can still redact it. Toggle identifiers off to exclude BSSID and destinations from CSV.
-- **Speed test** runs only with consent. It measures the full internet path, using [M-Lab NDT7](https://www.measurementlab.net/tests/ndt/) by default. M-Lab retains and publishes measurement data including the public IP address. Review [its privacy policy](https://www.measurementlab.net/privacy/). Settings accept an alternative TLS NDT7 hostname serving the standard download and upload paths without discovery. Caps are per direction and exclude overhead and in-flight traffic. Short capped runs can underestimate high speeds. The app does not collect continuous ping during throughput tests.
-- PNG includes the selected layer and legend. CSV times are Unix milliseconds. Both PLY files use the same local coordinates in meters with Z up. Unknown heights are projected to zero. Wi-Fi PLY includes RSSI and RGB. Geometry PLY is available only after depth capture. Treat exported files as private.
+*Example with simulated readings. Dots mark measurements. Colors between dots are estimates. Yellow means stronger signal, purple means weaker signal and blank areas have no estimate.*
+
+## Map your first floor
+
+1. Tap **New survey**, name your home and floor, then choose a starting mode.
+
+   | Mode | How it works |
+   | --- | --- |
+   | **Draw** | Tap opposite corners for a room or two endpoints for a wall. Tap a wall to add a door. The grid snaps every 25 cm. |
+   | **Import** | Pick a PNG, JPEG or PDF page. Use **Edit → Scale** to mark a known distance. Trace walls so the heatmap can account for them. |
+   | **Walk & Scan** | Aim the camera at a textured floor and walk slowly. Watch your surroundings. Tap **Finish** to save. Check the estimated orange walls and redraw any mistakes. |
+
+2. For a manual reading, open **Survey**, tap your position, then tap **Measure**. Stand still until it finishes. To walk an existing plan, mark two landmarks at least 75 cm apart and stand at each in order.
+3. Switch between signal strength, ping, packet loss, download and upload in **Layers**. Tap a dot to inspect a reading. Pinch to zoom or tap **Fit** to recenter.
+4. Use **Details** to export a PNG, a CSV of readings or a PLY point cloud. Start another survey there to reuse the floor plan.
+
+Prefer a black background? Choose **Settings → OLED Black**. The map legend keeps the same colors in every theme.
+
+## What to keep in mind
+
+- Android can repeat cached signal readings. A router may ignore ping even when Wi-Fi works. A speed test measures the entire internet path, including your provider.
+- AR estimates can drift or mistake furniture for walls. Closing the app before finishing can lose a walk. On hand-drawn plans, overlapping walls between adjacent rooms can still block a doorway. Scale changes apply to all surveys on the floor and are locked after a depth scan.
+- Plans and measurements stay in the app's private storage until you export them. Uninstalling clears that storage. Network IDs are off by default. Camera footage isn't saved.
+- Ping uses the local router unless you set another host. Speed tests require consent. The default provider, [M-Lab](https://www.measurementlab.net/privacy/), publishes and retains test results indefinitely, including your public IP address and test time. Data limits apply separately to each direction and exclude overhead and traffic already in flight.
 
 ## Build and test
 
-Use JDK 21, the Android SDK platform 37.0, Build Tools 36.0.0, platform-tools, and NDK 29.0.14206865. Set ANDROID_HOME or configure the SDK in Android Studio. Use the included Gradle wrapper.
+Use JDK 21, Android SDK Platform 37.0, Build Tools 36.0.0, platform-tools and NDK 29.0.14206865. Set `ANDROID_HOME` or open the project in Android Studio.
 
 ```sh
-./gradlew assembleDebug testDebugUnitTest lintDebug
+./gradlew assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
-./gradlew connectedDebugAndroidTest
+./gradlew testDebugUnitTest lintDebug
 ```
 
-Local tests use Robolectric native graphics and require Maven Central on the first run. The instrumented test checks the packaged JNI wall detector. The detector also has a standalone host test.
+You can also download the **debug-apk** artifact from a successful [Android CI run](https://github.com/datapagan1/wifi-heatmap/actions/workflows/ci.yml).
 
-```sh
-g++ -std=c++17 app/src/main/jni/walls.cpp app/src/test/cpp/walls_test.cpp -o /tmp/walls-test
-/tmp/walls-test
-```
-
-For physical validation, measure a room and compare scanned wall lengths against a tape measure. Target less than 10% error in good lighting. Check camera denial, relocalization, Wi-Fi disconnection and roaming. Verify PLY alignment in a point cloud viewer and compare ping and throughput to independent measurements on the same connection. Emulators cannot establish sensor or radio accuracy.
+See [Contributing](CONTRIBUTING.md) for pull requests, testing, dependency updates and releases.

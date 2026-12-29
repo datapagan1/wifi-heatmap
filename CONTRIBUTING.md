@@ -1,0 +1,43 @@
+# Contributing to WiFi Heatmap
+
+## Changes and review
+
+Use a branch and a pull request for every change. Leave review and merge to the repository owner. Never push directly to main. Use Commitizen-style subjects such as `feat(survey): record signal readings`, `fix(editor): align shared walls` or `ci: verify Android builds`. The scope is optional. CI checks the non-merge commits introduced by the PR.
+
+## Checks
+
+| Workflow | When it runs | What to look for |
+| --- | --- | --- |
+| [Android CI](.github/workflows/ci.yml) | PRs and main | Wrapper validation, ktfmt, Detekt, secret scan, C++ tests, Android lint, debug APK, simulations, visual checks and JaCoCo coverage |
+| [Android devices](.github/workflows/devices.yml) | Android-related PRs and nightly | JNI wall extraction and manual survey navigation on API 29, 31, 33, 35 and 37.0 |
+| [Security](.github/workflows/security.yml) | PRs, main and weekly | OSV checks resolved release dependencies. CodeQL needs GitHub Code Scanning and the repository variable `ENABLE_CODEQL=true`. |
+| [Release](.github/workflows/release.yml) | Version tags on main history | Repeats all checks and builds release APK and AAB files. Signing and distribution require separate setup. |
+
+Make the stable **quality** and **android** jobs required in main's branch rules. Avoid requiring path-filtered jobs on documentation-only PRs. Dependabot proposes Gradle and Actions updates weekly.
+
+Run the same checks on Linux x86-64 from the repository root with the [Android toolchain](README.md#build-and-test).
+
+```sh
+ci/quality
+ci/tool gitleaks git --redact --no-banner .
+./gradlew assembleDebug assembleDebugAndroidTest lintDebug createDebugUnitTestCoverageReport
+ci/permissions
+python3 ci/results.py
+./gradlew runtimeCoordinates
+python3 ci/sbom.py
+ci/tool osv-scanner scan source -L app/build/security/runtime.cdx.json
+```
+
+- **Visual changes** — Roborazzi compares eight API 35 images, including an OLED screen and a synthetic heatmap. Review diffs in the CI report. For an intentional change run `./gradlew testDebugUnitTest --tests '*VisualTest' -PrecordScreens=true`, inspect the PNGs in `app/src/test/screenshots` and commit the reviewed images. Rerun without the flag.
+- **Static analysis** — The Detekt baseline records existing findings. Fix new findings and remove resolved entries. Run `ci/tool ktfmt --kotlinlang-style path/to/File.kt` to format a file.
+- **Dependencies** — Verify any new checksums against trusted publisher sources before committing them. Use `./gradlew --write-verification-metadata sha256 assembleDebug assembleDebugAndroidTest lintDebug createDebugUnitTestCoverageReport` and a separate `./gradlew --write-verification-metadata sha256 assembleRelease bundleRelease` to generate the proposed changes. Review the diff, then run both commands without the metadata flags. The CI tool downloads have separate pinned hashes in `ci/tool`.
+- **Permissions** — Check why a permission was added before changing `ci/permissions.txt`. The check reads the packaged APK, including permissions from dependencies.
+- **Devices** — Use `./gradlew connectedDebugAndroidTest` on a fresh development device. Emulators do not verify Wi-Fi accuracy or AR tracking. Before distribution compare a scanned room with tape measurements, test tracking loss, permission denial, roaming and interrupted speed tests, then inspect both PLY exports together. PLY coordinates are meters with Z up. Unknown heights are projected to zero.
+
+## Releases
+
+A maintainer tags a reviewed commit on main with a version such as `v0.2.0`. Use increasing three-part versions with at most two digits for minor and patch. The Android version code is `major * 10000 + minor * 100 + patch`. The default workflow stops after validation and unsigned artifacts.
+
+1. Protect version tags and restrict the **release-signing** environment to approved tags and reviewers. Store `ANDROID_KEYSTORE_B64`, `KEY_ALIAS`, `STORE_PASSWORD` and `KEY_PASSWORD` as environment secrets. Use a dedicated upload key. Keep credentials out of Git and PRs.
+2. Set the repository variable `ENABLE_RELEASES=true` to enable signing and publishing to GitHub Releases. After approval, the workflow signs and verifies both artifacts, generates SHA-256 checksums and publishes them with generated release notes.
+3. For optional Play internal testing, first register the app in Play Console and configure a least-privilege service account. Protect the **play-internal** environment, add `PLAY_SERVICE_ACCOUNT_JSON` there and set `ENABLE_PLAY_INTERNAL=true`. Production promotion remains manual in Play Console.
