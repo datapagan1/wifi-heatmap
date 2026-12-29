@@ -2,6 +2,8 @@
 
 This protocol addresses [#23](https://github.com/datapagan1/wifi-heatmap/issues/23). It is a test procedure, not measured evidence. Run it on at least two supported physical phones, not emulators. Record the app commit, Android and ARCore versions, phone model, Depth support, and whether the walk is standalone or aligned to an imported plan. Keep device identifiers, addresses, SSIDs, private floor plans and raw exports off the public issue.
 
+For separate long-run battery, memory and responsiveness trials, use the [physical performance protocol](performance-validation.md).
+
 ## Route
 
 1. Tape-measure a safe, textured test space. Mark A at the start, B at least 2 m away, and at least three held-out stops along perpendicular/angled routes. Record their measured 2D coordinates in metres (X and Y, not height). For a standalone route, use A as the origin, positive X from A toward B, and positive Y toward your **right** when facing from A to B (the plan/screen convention, matching ARCore X/Z). A right turn from A→B therefore increases Y. A conventional sketch with Y pointing up would mirror the route; rotation cannot correct that. Include a doorway and a return to A if practical. For an imported plan use the calibrated plan's own coordinate system, with X increasing right and Y increasing down on the plan (do not reorient its coordinates to A/B), and mark the same A/B in the in-app alignment tool, then return to A before starting the first recorded stop.
