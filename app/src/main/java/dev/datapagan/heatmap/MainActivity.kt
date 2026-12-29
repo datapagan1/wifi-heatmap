@@ -111,6 +111,8 @@ private val pageSaver =
 fun App(vm: Maps, prefs: Prefs) {
     val floors by vm.floors.collectAsStateWithLifecycle()
     val error by vm.error.collectAsStateWithLifecycle()
+    val unreadable by vm.unreadable.collectAsStateWithLifecycle()
+    val loadFailed by vm.loadFailed.collectAsStateWithLifecycle()
     val walkSaving by vm.walkSaving.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -204,15 +206,30 @@ fun App(vm: Maps, prefs: Prefs) {
             Modifier.fillMaxSize().padding(padding).imePadding(),
             contentAlignment = Alignment.Center,
         ) {
-            if (floors == null || (walkSaving && page != Page.Walk)) CircularProgressIndicator()
+            if (floors == null && loadFailed)
+                Column(
+                    Modifier.padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text("Could not open saved surveys. Check free storage, then retry.")
+                    Button(onClick = vm::retry) { Text("Retry") }
+                }
+            else if (floors == null || (walkSaving && page != Page.Walk))
+                CircularProgressIndicator()
             else if (pendingDraft == null)
                 when (page) {
                     Page.Home ->
-                        Home(floors!!, { page = Page.Create }, ::settings) {
-                            id = it.id
-                            draw = false
-                            page = Page.Map
-                        }
+                        Home(
+                            floors!!,
+                            { page = Page.Create },
+                            ::settings,
+                            {
+                                id = it.id
+                                draw = false
+                                page = Page.Map
+                            },
+                            unreadable,
+                        )
                     Page.Create ->
                         Create(vm, floors!!, ::back) { floor, mode ->
                             vm.save(floor)
@@ -315,6 +332,7 @@ internal fun Home(
     create: () -> Unit,
     settings: () -> Unit,
     open: (Floor) -> Unit,
+    unreadable: Int = 0,
 ) {
     PageColumn {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -350,6 +368,11 @@ internal fun Home(
             Modifier.padding(top = 10.dp),
             style = MaterialTheme.typography.headlineSmall,
         )
+        if (unreadable > 0)
+            Text(
+                "Unreadable saved floors: $unreadable. Their data is kept on this device.",
+                color = MaterialTheme.colorScheme.error,
+            )
         if (floors.isEmpty())
             Text(
                 "Your saved floors and surveys will appear here. Everything is stored on this device.",
