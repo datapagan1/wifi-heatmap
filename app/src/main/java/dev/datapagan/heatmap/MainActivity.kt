@@ -197,6 +197,7 @@ fun App(vm: Maps, prefs: Prefs) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surface,
         snackbarHost = { SnackbarHost(snackbar) },
+        bottomBar = { SaveStatus(vm) },
     ) { padding ->
         Box(
             Modifier.fillMaxSize().padding(padding).imePadding(),
