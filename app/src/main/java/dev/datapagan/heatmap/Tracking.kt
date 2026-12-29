@@ -27,3 +27,9 @@ internal fun isNewPoseFrame(timestamp: Long, previous: Long) =
 
 internal fun canDeliverTracking(frameGeneration: Long, generation: Long, running: Boolean) =
     running && frameGeneration == generation
+
+internal data class LandmarkProgress(val first: Pt? = null, val needsRemark: Boolean = false) {
+    fun interrupted() = if (first == null) this else LandmarkProgress(needsRemark = true)
+
+    fun markFirst(p: Pt) = LandmarkProgress(first = p)
+}

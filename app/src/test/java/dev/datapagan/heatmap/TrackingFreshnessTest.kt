@@ -48,4 +48,18 @@ class TrackingFreshnessTest {
         assertFalse(canDeliverTracking(1L, 3L, true))
         assertTrue(canDeliverTracking(3L, 3L, true))
     }
+
+    @Test
+    fun remarkNoticePersistsThroughRecoveryUntilLandmarkAIsMarkedAgain() {
+        val empty = LandmarkProgress()
+        assertFalse(empty.interrupted().needsRemark)
+        val marked = empty.markFirst(Pt(1f, 2f))
+        val interrupted = marked.interrupted()
+        assertNull(interrupted.first)
+        assertTrue(interrupted.needsRemark)
+        assertEquals(interrupted, interrupted.interrupted())
+        val remarked = interrupted.markFirst(Pt(3f, 4f))
+        assertEquals(Pt(3f, 4f), remarked.first)
+        assertFalse(remarked.needsRemark)
+    }
 }

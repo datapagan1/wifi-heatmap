@@ -36,7 +36,7 @@ fun WalkScreen(
     var paused by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
-    var first by remember { mutableStateOf<Pt?>(null) }
+    var landmarkProgress by remember { mutableStateOf(LandmarkProgress()) }
     var alignmentFrame by remember { mutableStateOf<Long?>(null) }
     var transform by remember {
         mutableStateOf(if (landmarks == null) Registration.identity else null)
@@ -56,6 +56,10 @@ fun WalkScreen(
     var signal by remember { mutableStateOf("Waiting for Wi-Fi") }
     val ready = active && !paused && !saving && transform != null
     SideEffect { walk.collecting = !paused && !saving }
+    fun resetAlignment() {
+        landmarkProgress = landmarkProgress.interrupted()
+        alignmentFrame = null
+    }
     fun checkpoint(force: Boolean = false) {
         val now = SystemClock.elapsedRealtime()
         val alignment = transform?.takeIf { samples.isNotEmpty() }
@@ -85,10 +89,7 @@ fun WalkScreen(
                     checkpoint(force = true)
                     active = false
                     walk.stop()
-                    if (transform == null) {
-                        first = null
-                        alignmentFrame = null
-                    }
+                    if (transform == null) resetAlignment()
                     state = Tracking("Paused")
                 }
                 else -> Unit
@@ -103,7 +104,7 @@ fun WalkScreen(
     LaunchedEffect(state, ready) {
         val at = state.freshPosition(SystemClock.elapsedRealtime())
         if (transform == null) {
-            if (at == null || !state.continuesAlignment(alignmentFrame)) first = null
+            if (at == null || !state.continuesAlignment(alignmentFrame)) resetAlignment()
             alignmentFrame = state.observedAtMs?.takeIf { at != null }
         }
         if (at == null) return@LaunchedEffect
@@ -219,28 +220,33 @@ fun WalkScreen(
         ) {
             Column(Modifier.padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 if (transform == null) {
-                    Text(
-                        "Stand at landmark ${if (first==null) "A" else "B"} and hold your phone steady."
-                    )
+                    val target = if (landmarkProgress.first == null) "A" else "B"
+                    Text("Stand at landmark $target and hold your phone steady.")
+                    if (landmarkProgress.needsRemark)
+                        Text(
+                            "Tracking was interrupted. Mark landmark A again before continuing.",
+                            color = MaterialTheme.colorScheme.error,
+                        )
                     Button(
                         enabled = state.freshPosition(SystemClock.elapsedRealtime()) != null,
                         onClick = {
                             val p = state.freshPosition(SystemClock.elapsedRealtime())?.p
                             if (p == null) {
-                                first = null
+                                resetAlignment()
                                 message(
                                     "Tracking paused. Reacquire tracking and mark landmark A again."
                                 )
                                 return@Button
                             }
-                            if (!state.continuesAlignment(alignmentFrame)) first = null
-                            if (first == null) first = p
+                            if (!state.continuesAlignment(alignmentFrame)) resetAlignment()
+                            val first = landmarkProgress.first
+                            if (first == null) landmarkProgress = landmarkProgress.markFirst(p)
                             else {
-                                runCatching { Registration.between(Wall(first!!, p), landmarks!!) }
+                                runCatching { Registration.between(Wall(first, p), landmarks!!) }
                                     .onSuccess { transform = it }
                                     .onFailure {
                                         message(it.message!!)
-                                        first = null
+                                        landmarkProgress = LandmarkProgress()
                                     }
                             }
                         },
