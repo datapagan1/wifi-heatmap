@@ -5,7 +5,9 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
@@ -13,6 +15,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.*
@@ -194,15 +197,26 @@ fun WalkScreen(
         if (path.isEmpty() && samples.isEmpty()) exit() else confirm = true
     }
     BackHandler { if (!saving) leave() }
-    Box(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // Side by side when wide, else half the height each, so the panels never overlap.
+        val wide = maxWidth > maxHeight
+        val panel =
+            if (wide) Modifier.widthIn(max = maxWidth / 2)
+            else Modifier.heightIn(max = maxHeight / 2)
         AndroidView(factory = { walk }, modifier = Modifier.fillMaxSize())
         Surface(
-            Modifier.align(Alignment.TopCenter).padding(12.dp),
+            Modifier.align(if (wide) Alignment.TopStart else Alignment.TopCenter)
+                .then(panel)
+                .padding(12.dp)
+                .testTag("walkStatus"),
             shape = RoundedCornerShape(24.dp),
             color = Color.Black.copy(.8f),
             contentColor = Color.White,
         ) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
                 Text(
                     if (paused) "Paused" else state.message,
                     style = MaterialTheme.typography.titleLarge,
@@ -238,10 +252,18 @@ fun WalkScreen(
             }
         }
         Surface(
-            Modifier.align(Alignment.BottomCenter).padding(12.dp),
+            Modifier.align(if (wide) Alignment.BottomEnd else Alignment.BottomCenter)
+                .then(panel)
+                .padding(12.dp)
+                .testTag("walkControls"),
             shape = RoundedCornerShape(26.dp),
         ) {
-            Column(Modifier.padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(
+                // Reversed, so a clipped panel starts at its buttons.
+                Modifier.verticalScroll(rememberScrollState(), reverseScrolling = true)
+                    .padding(14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
                 if (transform == null) {
                     val target = if (landmarkProgress.first == null) "A" else "B"
                     Text("Stand at landmark $target and hold your phone steady.")

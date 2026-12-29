@@ -22,8 +22,10 @@ import androidx.compose.ui.*
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dagger.hilt.android.AndroidEntryPoint
@@ -352,7 +354,13 @@ fun Header(title: String, back: () -> Unit, extra: @Composable RowScope.() -> Un
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = back) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
-        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, maxLines = 1)
+        Text(
+            title,
+            Modifier.weight(1f),
+            style = MaterialTheme.typography.titleLarge,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
         extra()
     }
 }
@@ -392,7 +400,8 @@ internal fun Home(
             shape = RoundedCornerShape(34.dp),
         ) {
             Column(Modifier.fillMaxWidth().padding(24.dp)) {
-                Illustration()
+                // Short windows (landscape phones) need the room for the New survey button.
+                if (LocalConfiguration.current.screenHeightDp.dp >= 480.dp) Illustration()
                 Text(
                     "Map your Wi-Fi",
                     style = MaterialTheme.typography.headlineLarge,
