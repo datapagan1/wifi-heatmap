@@ -23,7 +23,12 @@ import kotlinx.serialization.json.Json
 
 @HiltAndroidApp class HeatApp : Application()
 
-// Keep individual cursor rows below the Android CursorWindow size for long walks.
+/**
+ * One piece of a floor's JSON. Parts keep individual cursor rows below the Android CursorWindow
+ * size for long walks.
+ *
+ * @property position index of the piece, from 0 without gaps.
+ */
 @Entity(primaryKeys = ["floorId", "position"])
 data class Part(val floorId: String, val position: Int, val payload: String)
 
@@ -36,6 +41,7 @@ internal fun decodeFloor(parts: List<Part>): Floor {
     return floor.copy(walls = floor.walls.resolveOpenings())
 }
 
+/** Database access to floors, each stored as ordered [Part] rows. */
 @Dao
 abstract class Plans {
     @Query("SELECT * FROM Part ORDER BY floorId,position") abstract suspend fun all(): List<Part>
@@ -44,7 +50,7 @@ abstract class Plans {
 
     @Insert abstract suspend fun put(data: List<Part>)
 
-    // The readable floors, and how many records could not be read.
+    /** The readable floors, and how many records could not be read. */
     suspend fun floors(): Pair<List<Floor>, Int> {
         val records = all().groupBy { it.floorId }.values
         val floors = records.mapNotNull {
@@ -57,6 +63,7 @@ abstract class Plans {
         return floors to records.size - floors.size
     }
 
+    /** Replaces all parts of floor [id] in one transaction. */
     @Transaction
     open suspend fun replace(id: String, parts: List<Part>) {
         delete(id)
@@ -64,6 +71,7 @@ abstract class Plans {
     }
 }
 
+/** Room database of floors, kept in app-private storage. A damaged file is not deleted. */
 @Database(entities = [Part::class], version = 1, exportSchema = false)
 abstract class MapsDb : RoomDatabase() {
     abstract fun plans(): Plans
@@ -116,6 +124,17 @@ private fun databaseFile(app: Context, next: Int = 0): File {
     return if (number == 1) first else File(dir, "homes-$number.db")
 }
 
+/**
+ * Settings, stored as JSON in the DataStore `options`.
+ *
+ * @property feet show and enter lengths in feet. Stored lengths stay in metres.
+ * @property radius heatmap interpolation radius in metres.
+ * @property host ping target; blank means the IPv4 default gateway.
+ * @property server ndt7 speed test host; empty means M-Lab chooses one.
+ * @property identifiers store BSSID and probe targets with samples.
+ * @property probe run ping probes.
+ * @property cap data limit of a speed test in MB, per direction.
+ */
 @Serializable
 data class Prefs(
     val theme: String = "System",
@@ -131,14 +150,17 @@ data class Prefs(
     val unit
         get() = if (feet) "ft" else "m"
 
+    /** Multiply metres by this to get [unit]. */
     val conversion
         get() = if (feet) 3.28084f else 1f
 
     fun distance(meters: Float) = "%.2f %s".format(meters * conversion, unit)
 }
 
+/** The private plan PNG of [f]. The file may not exist. */
 internal fun Maps.image(f: Floor) = File(app.filesDir, "${f.id}.png")
 
+/** The private binary XYZ depth file of [s]. The file may not exist. */
 internal fun Maps.cloud(s: Survey) = File(app.filesDir, "${s.id}.xyz")
 
 // What a delete leaves of the floor, or null for nothing. A floor always keeps one survey.
@@ -197,9 +219,20 @@ private fun Maps.finishDeletion(doomed: List<File>, stored: Pair<List<Floor>, In
 private val Context.settings by preferencesDataStore("options")
 private val key = stringPreferencesKey("prefs")
 
-// A null survey means the whole floor.
+/** What to delete. A null survey means the whole floor. */
 internal class Removal(val survey: Survey?)
 
+/**
+ * Owns the saved floors. Loading and queued writes run on `Dispatchers.IO`, one write at a time in
+ * request order.
+ *
+ * @property floors null until the database has loaded. [save] shows a change here before it is
+ *   durable.
+ * @property error message to show to the user, or null.
+ * @property unreadable number of stored floors that could not be read.
+ * @property loadFailed the database could not be opened; loading waits for a retry.
+ * @property walkSaving a walk result or a deletion is being written.
+ */
 @HiltViewModel
 class Maps @Inject constructor(val app: Application) : ViewModel() {
     private lateinit var db: MapsDb
@@ -218,13 +251,15 @@ class Maps @Inject constructor(val app: Application) : ViewModel() {
     val error = MutableStateFlow<String?>(null)
     val unreadable = MutableStateFlow(0)
     val loadFailed = MutableStateFlow(false)
-    // true: leave the saved file as it is and start with an empty list.
+    /**
+     * true: leave the saved file as it is and start with an empty list. false: try to load again.
+     */
     internal val retries = Channel<Boolean>(Channel.CONFLATED)
     private val _writes = MutableStateFlow<Map<String, FloorWrite>>(emptyMap())
     internal val writes = _writes.asStateFlow()
     private val _walkSaving = MutableStateFlow(false)
     val walkSaving = _walkSaving.asStateFlow()
-    // A backup or restore is running.
+    /** A backup or restore is running. */
     internal val archiving = MutableStateFlow(false)
     val prefs =
         app.settings.data
@@ -319,7 +354,10 @@ class Maps @Inject constructor(val app: Application) : ViewModel() {
         }
     }
 
-    // Adds a floor without queueing it: it is not listed, and nothing retries, unless stored.
+    /**
+     * Adds a floor without queueing it: it is not listed, and nothing retries, unless stored.
+     * Throws if the write fails.
+     */
     internal suspend fun insert(floor: Floor) {
         db.plans().replace(floor.id, floor.parts())
         publish(floor)
@@ -341,11 +379,16 @@ class Maps @Inject constructor(val app: Application) : ViewModel() {
             completeWrite(write, false)
     }
 
+    /**
+     * Lists [floor] at once and queues a full snapshot. It is not durable on return; a failed write
+     * can be retried with [retryFailedWrites].
+     */
     fun save(floor: Floor) {
         publish(floor)
         enqueue(floor)
     }
 
+    /** Queues failed snapshots again. Does nothing while [walkSaving]. */
     fun retryFailedWrites() {
         if (!_walkSaving.value) {
             _writes.value.values
@@ -356,12 +399,16 @@ class Maps @Inject constructor(val app: Application) : ViewModel() {
         }
     }
 
+    /** [save] for a floor with a walk draft. Skipped while [walkSaving]. */
     fun checkpoint(floor: Floor) {
         // Keep the draft in the retained view model, too. App hides only the active walk's draft.
         if (!_walkSaving.value) save(floor)
     }
 
-    // Deletes the whole floor, or one of its surveys, through the same gate and queue as a walk.
+    /**
+     * Deletes the whole floor, or one of its surveys, through the same gate and queue as a walk.
+     * Returns before it is done, and does nothing while [walkSaving].
+     */
     fun delete(floor: Floor, survey: Survey? = null) {
         if (!_walkSaving.compareAndSet(false, true)) return
         val previous = _writes.value[floor.id]
@@ -369,6 +416,10 @@ class Maps @Inject constructor(val app: Application) : ViewModel() {
         if (pending.trySend(request).isFailure) _walkSaving.value = false
     }
 
+    /**
+     * Queues [floor] and waits until it is written. Returns false if the write failed or another
+     * walk save or deletion is running. [floors] changes only after success.
+     */
     suspend fun saveWalk(floor: Floor): Boolean {
         if (!_walkSaving.compareAndSet(false, true)) return false
         val result = CompletableDeferred<Boolean>()
@@ -381,6 +432,7 @@ class Maps @Inject constructor(val app: Application) : ViewModel() {
         } else result.await()
     }
 
+    /** Persists [p] asynchronously. */
     fun settings(p: Prefs) {
         viewModelScope.launch { app.settings.edit { it[key] = Json.encodeToString(p) } }
     }

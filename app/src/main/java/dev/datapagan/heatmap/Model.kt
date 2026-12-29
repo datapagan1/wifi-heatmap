@@ -7,6 +7,7 @@ import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
+/** A horizontal point or vector in metres. In plan coordinates x is to the right and y is down. */
 @Serializable
 data class Pt(val x: Float, val y: Float) {
     operator fun plus(p: Pt) = Pt(x + p.x, y + p.y)
@@ -17,6 +18,7 @@ data class Pt(val x: Float, val y: Float) {
 
     fun length() = hypot(x, y)
 
+    /** Rounds both coordinates to the nearest 0.25 m. */
     fun snap() = Pt(round(x * 4) / 4, round(y * 4) / 4)
 
     fun cross(p: Pt) = x * p.y - y * p.x
@@ -24,14 +26,25 @@ data class Pt(val x: Float, val y: Float) {
     fun dot(p: Pt) = x * p.x + y * p.y
 }
 
+/**
+ * A wall segment between two plan points, in metres.
+ *
+ * @property door a door segment. It does not block interpolation.
+ * @property estimated the segment is an estimate, for example from a walk.
+ */
 @Serializable
 data class Wall(val a: Pt, val b: Pt, val door: Boolean = false, val estimated: Boolean = false) {
+    /** Shortest distance in metres from [p] to this segment. */
     fun distance(p: Pt): Float {
         val d = b - a
         val t = ((p - a).dot(d) / d.dot(d).coerceAtLeast(1e-8f)).coerceIn(0f, 1f)
         return (a + d * t - p).length()
     }
 
+    /**
+     * Whether this wall crosses the segment from [p] to [q]. Touching an end does not count, and
+     * doors never block.
+     */
     fun blocks(p: Pt, q: Pt): Boolean {
         val d = b - a
         val e = q - p
@@ -39,6 +52,10 @@ data class Wall(val a: Pt, val b: Pt, val door: Boolean = false, val estimated: 
     }
 }
 
+/**
+ * Four walls of the axis-aligned rectangle with opposite corners [a] and [b], or none if it has no
+ * width or height.
+ */
 fun room(a: Pt, b: Pt): List<Wall> {
     if (a.x == b.x || a.y == b.y) return emptyList()
     return listOf(a, Pt(a.x, b.y), b, Pt(b.x, a.y), a).zipWithNext { p, q -> Wall(p, q) }
@@ -67,9 +84,13 @@ private fun Wall.cutOpening(opening: Wall): List<Wall> {
     } else listOf(this)
 }
 
-// Adjacent rooms often describe the same edge in opposite directions. A door takes
-// precedence over every overlapping edge, regardless of which room was drawn first.
-// Each door can split every wall it overlaps, so the limit applies while cutting.
+/**
+ * Adjacent rooms often describe the same edge in opposite directions. A door takes precedence over
+ * every overlapping edge, regardless of which room was drawn first. Each door can split every wall
+ * it overlaps, so the limit applies while cutting.
+ *
+ * @throws IllegalArgumentException if cutting produces more than [limit] segments.
+ */
 fun List<Wall>.resolveOpenings(limit: Int = Int.MAX_VALUE): List<Wall> {
     val doors = filter(Wall::door)
     val segments =
@@ -82,6 +103,10 @@ fun List<Wall>.resolveOpenings(limit: Int = Int.MAX_VALUE): List<Wall> {
     }
 }
 
+/**
+ * Cuts a door [width] metres wide into the wall nearest to [p]. Returns the list unchanged if that
+ * wall is more than 0.4 m away, is already a door or is shorter than the door.
+ */
 fun List<Wall>.insertDoor(p: Pt, width: Float = .9f): List<Wall> {
     val wall = minByOrNull { it.distance(p) } ?: return this
     if (wall.door || wall.distance(p) > .4f) return this
@@ -93,6 +118,12 @@ fun List<Wall>.insertDoor(p: Pt, width: Float = .9f): List<Wall> {
     return (this + Wall(a, a + u * width, door = true)).resolveOpenings()
 }
 
+/**
+ * What happened to the ping probe of a [Sample].
+ *
+ * [Unavailable] means no result could be obtained, [ConnectionChanged] that the Wi-Fi connection
+ * changed so the result was rejected, and [Measured] that ping reported replies or loss.
+ */
 @Serializable
 enum class PingOutcome {
     Unavailable,
@@ -100,6 +131,32 @@ enum class PingOutcome {
     Measured,
 }
 
+/**
+ * One reading at a position. A null value was not measured or was not available; zero is not used
+ * for that. A sample has no ID of its own.
+ *
+ * @property p position in plan metres once stored. During a walk, a new reading first holds AR X/Z
+ *   metres, and `projectForWalk` converts it. Do not convert a stored sample again.
+ * @property time capture time in Unix epoch milliseconds.
+ * @property height metres above the detected floor once stored, or null if the floor is unknown.
+ *   Before `projectForWalk` it is the absolute AR Y.
+ * @property rssi signal of the connected Wi-Fi in dBm.
+ * @property frequency MHz. Missing or out of range means the band is unknown.
+ * @property link link rate reported by the platform in Mbps, not application throughput.
+ * @property bssid access point identity. Stored only if identifiers are enabled.
+ * @property ping average round-trip time in milliseconds.
+ * @property loss ping packet loss in percent.
+ * @property down download throughput of an active test in Mbps.
+ * @property up upload throughput of an active test in Mbps.
+ * @property target ping host or speed test server. Stored only if identifiers are enabled.
+ * @property automatic taken by a walk, not placed by hand.
+ * @property rssiUnchangedMs how long the observed RSSI had been unchanged, in milliseconds. Null
+ *   for surveys recorded before the freshness heuristic was introduced.
+ * @property apIdentityAvailable whether a BSSID was visible. It describes uncertainty, not the
+ *   access point identity, and is null for old records.
+ * @property pingOutcome provenance of [ping] and [loss], not the access point identity. Null if no
+ *   probe ran and for old records.
+ */
 // Timestamps equal to the clock at encoding time would otherwise be omitted and
 // replaced by the current time on the next load.
 @OptIn(ExperimentalSerializationApi::class)
@@ -118,9 +175,7 @@ data class Sample(
     val up: Float? = null,
     val target: String? = null,
     val automatic: Boolean = false,
-    // Null for surveys recorded before the freshness heuristic was introduced.
     val rssiUnchangedMs: Long? = null,
-    // These flags describe uncertainty, not the AP identity itself.
     val apIdentityAvailable: Boolean? = null,
     val pingOutcome: PingOutcome? = null,
 ) {
@@ -128,6 +183,16 @@ data class Sample(
         get() = rssiUnchangedMs?.let { it >= RSSI_STALE_AFTER_MS } == true
 }
 
+/**
+ * One measurement pass over a floor.
+ *
+ * @property started Unix epoch milliseconds.
+ * @property geometry depth points for this survey are saved in a private file named by [id].
+ * @property ssid network name bound by the first reading that had one, as Android reports it. It is
+ *   local metadata, not an exported sample identifier. A match does not prove the same access
+ *   point.
+ * @property hasUnverifiedReadings some reading was taken without a visible network name.
+ */
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class Survey(
@@ -135,7 +200,6 @@ data class Survey(
     @EncodeDefault val started: Long = System.currentTimeMillis(),
     val samples: List<Sample> = emptyList(),
     val geometry: Boolean = false,
-    // Survey identity is local metadata, not an exported sample identifier.
     val ssid: String? = null,
     val hasUnverifiedReadings: Boolean = false,
 ) {
@@ -143,6 +207,17 @@ data class Survey(
         get() = hasUnverifiedReadings || (ssid == null && samples.isNotEmpty())
 }
 
+/**
+ * A floor plan with its surveys. Lengths are horizontal metres, x to the right and y down.
+ *
+ * @property id the persistence key; the names are only for display.
+ * @property width plan extent along x, in metres.
+ * @property height plan extent along y, in metres, not a vertical height.
+ * @property image an imported plan PNG, named by [id], is stored privately.
+ * @property surveys at least one.
+ * @property origin top-left corner of the plan rectangle.
+ * @property walkDraft checkpoint of an unfinished walk, or null.
+ */
 @Serializable
 data class Floor(
     val property: String,
@@ -156,6 +231,13 @@ data class Floor(
     val origin: Pt = Pt(0f, 0f),
     val walkDraft: WalkDraft? = null,
 ) {
+    /**
+     * Multiplies the size, origin, walls and horizontal sample positions of every survey by [f].
+     * [walkDraft] is not scaled.
+     *
+     * @throws IllegalArgumentException if the new width or height is outside 0.1 to 1000 m, or a
+     *   survey has depth geometry, which locks the scale.
+     */
     fun scaled(f: Float): Floor {
         require(f.isFinite() && width * f in .1f..1000f && height * f in .1f..1000f)
         require(surveys.none { it.geometry }) // locked to physical meters after depth capture
@@ -169,6 +251,10 @@ data class Floor(
         )
     }
 
+    /**
+     * Top-left and bottom-right corners, in metres, around the plan rectangle, the walls and the
+     * samples of [s].
+     */
     fun bounds(s: Survey): Pair<Pt, Pt> {
         val points =
             walls.flatMap { listOf(it.a, it.b) } +
@@ -181,10 +267,17 @@ data class Floor(
 
 private const val PART_CHARS = 120_000
 
-// The database records of a floor; see Part.
+/** The database records of a floor; see [Part]. */
 internal fun Floor.parts() =
     Json.encodeToString(this).chunked(PART_CHARS).mapIndexed { i, text -> Part(id, i, text) }
 
+/**
+ * A metric that can be drawn as a heatmap.
+ *
+ * @property unit unit of the values, [poor] and [good].
+ * @property poor value at the worst end of the colour scale.
+ * @property good value at the best end; lower than [poor] for [Ping] and [Loss].
+ */
 enum class Layer(
     val title: String,
     val unit: String,
@@ -208,17 +301,26 @@ enum class Layer(
             Upload -> s.up
         }
 
-    // Perceptually ordered blue to yellow, independent of UI theme.
+    /**
+     * Colour of [v] as 0xRRGGBB, clamped to the scale. Perceptually ordered blue to yellow,
+     * independent of UI theme.
+     */
     fun rgb(v: Float) = blend(ramp, (v - poor) / (good - poor))
 
-    // The change between surveys that saturates the scale. Its sign points towards better.
+    /** The change between surveys that saturates the scale. Its sign points towards better. */
     val fullChange: Float
         get() = FULL_CHANGE * (good - poor)
 
-    // Colour-blind safe: orange-brown is worse, light neutral unchanged, blue better.
+    /**
+     * Colour of a change [delta] (after minus before) as 0xRRGGBB. Colour-blind safe: orange-brown
+     * is worse, light neutral unchanged, blue better.
+     */
     fun changeRgb(delta: Float) = blend(diverging, (delta / fullChange + 1) / 2)
 
-    // Where stripes start is only a display convention. Smaller changes are estimates too.
+    /**
+     * Whether a comparison draws stripes over [delta] (after minus before). Where stripes start is
+     * only a display convention. Smaller changes are estimates too.
+     */
     fun striped(delta: Float) = delta / fullChange <= -STRIPED_CHANGE
 
     private fun blend(colors: IntArray, at: Float): Int {
@@ -262,7 +364,10 @@ internal fun Survey.availableBands(): List<String> {
 internal fun Survey.filteredByBand(band: String?): Survey =
     if (band == null) this else copy(samples = samples.filter { it.bandLabel() == band })
 
-// The one wording for screen and PNG, from the readings that have a value on this layer.
+/**
+ * The one wording for screen and PNG, from the readings that have a value on this layer. Null if
+ * none has one.
+ */
 fun bandLabel(layer: Layer, samples: List<Sample>): String? {
     val found = samples.filter { layer.read(it) != null }.map { it.band() }.toSet()
     val known = bandRanges.keys.filter { it in found }
@@ -301,6 +406,10 @@ private class FieldWall(private val wall: Wall) {
             min(p.y, q.y) > bottom) && wall.blocks(p, q)
 }
 
+/**
+ * Interpolates one [Layer] by inverse squared distance from the samples within [radius] metres.
+ * Samples behind a wall are ignored; doors do not block.
+ */
 class Field(layer: Layer, samples: List<Sample>, walls: List<Wall>, val radius: Float) {
     private val blockers = walls.filterNot(Wall::door).map(::FieldWall)
     private val radiusSquared = radius * radius
@@ -309,6 +418,10 @@ class Field(layer: Layer, samples: List<Sample>, walls: List<Wall>, val radius: 
 
     private fun cell(p: Pt) = floor(p.x / radius).toInt() to floor(p.y / radius).toInt()
 
+    /**
+     * Estimate at [p] in the unit of the layer, or null if no sample can contribute. Samples within
+     * 0.1 mm of [p] are averaged and override the rest.
+     */
     fun at(p: Pt): Float? {
         val (x, y) = cell(p)
         var weights = 0.0
