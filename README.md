@@ -10,7 +10,7 @@
 
 ## What it does
 
-- **Camera-first floor mapping:** experimental Walk & Scan estimates walls from AR camera tracking and collects Wi-Fi readings as you move. Detected walls and openings remain estimates that you can inspect and edit.
+- **Camera-first floor mapping:** experimental Walk & Scan estimates walls from AR camera tracking and collects Wi-Fi readings as you move. Estimated walls and candidate gaps can be inspected and edited.
 - **Manual fallbacks:** draw rooms and doors or import a PNG, JPEG or PDF plan and calibrate its scale. Manual surveys do not require a camera or Google Play services.
 - **One network, multiple access points:** a survey maps a single Wi-Fi name (SSID); roaming across access points with the same SSID is supported. A different known SSID is not merged into that survey.
 - **Coverage and connection metrics:** visualize signal strength, latency, packet loss, download and upload throughput where measurements exist. Colored estimates between readings are not measurements; unsampled areas remain distinct.
@@ -77,4 +77,4 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 You can also download the **debug-apk** artifact from a successful [Android CI run](https://github.com/datapagan1/wifi-heatmap/actions/workflows/ci.yml). Normal CI also builds unsigned release APK/AAB rehearsal artifacts; these are not signed or published releases.
 
-See [Contributing](CONTRIBUTING.md) for pull requests, testing, dependency updates and releases; [synthetic heatmap validation](docs/heatmap-validation.md) explains the estimator checks and their limitations. The [documentation roadmap](https://github.com/datapagan1/wifi-heatmap/issues/82) tracks the user guide, contributor handbook, and generated code reference.
+See [Contributing](CONTRIBUTING.md) for pull requests, testing, dependency updates and releases; [synthetic heatmap validation](docs/heatmap-validation.md) explains the estimator checks and their limitations. Start with the [documentation index](docs/index.md) for user and contributor guides, and [llms.txt](llms.txt) for a plain-text source index. The [documentation roadmap](https://github.com/datapagan1/wifi-heatmap/issues/82) tracks the site and generated code reference.

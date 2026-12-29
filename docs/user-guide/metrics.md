@@ -1,0 +1,26 @@
+# Read a heatmap
+
+The app reports the Wi-Fi connection the phone actually uses, not every network in the area. A colored dot marks a measured position. Colors between dots estimate the active metric using nearby valid readings; blank areas have no estimate. The legend is fixed across UI themes; yellow indicates better values on the active metric, blue/purple worse.
+
+| Layer | Unit | Interpretation |
+| --- | --- | --- |
+| Signal | dBm | Received signal power reported by Android; a less negative value is usually stronger. |
+| Ping | ms | Round-trip latency to the configured endpoint (normally the local router). |
+| Loss | % | Packet loss from the ping probe. |
+| Download, upload | Mbps | Active throughput test over Wi-Fi and the wider network path. |
+
+A low throughput value is not proof of weak radio coverage. A router may ignore ping even when Wi-Fi works. A missing measurement is not a zero result. The estimate uses nearby readings within the configured radius and walls to block interpolation across solid boundaries. It is not a full radio propagation model; wall mistakes, interference and sparse samples can make it inaccurate.
+
+## Network name, APs and bands
+
+Roaming among access points that broadcast the same SSID can remain in one survey. The app requests precise location only when the access-point identifier collection preference is enabled; with defaults, Android may hide SSID or BSSID and surveys may remain network not verified. You can optionally grant precise location in Android app settings without enabling identifier persistence, or enable identifier collection (which allows BSSID/test destinations to be stored and exported). Availability still depends on platform and connection; no guarantee of identity. See [privacy](privacy-and-recovery.md). Unknown SSID observations are saved but the survey remains marked network not verified; seeing the name later does not retroactively verify old readings. A different known name must not be mixed into that survey.
+
+The active-layer legend and PNG indicate known 2.4/5/6 GHz bands, mixtures and unknown band where frequency cannot be classified. The label describes which measurements contribute, not a filter: some readings on another metric may use different bands. The same network can legitimately roam across bands; this can change measured performance without a change in location. Per-band filtering is tracked in [#43](https://github.com/datapagan1/wifi-heatmap/issues/43). Compare like with like and note band mixtures, device, endpoint, time and sample position.
+
+The app checks that network/AP/frequency are consistent when attaching ping or speed results. When Android redacts AP identity, roaming on the same frequency may be undetectable. A reading can explicitly say that AP identity was unavailable or a ping was rejected because the connection changed. Identifiers need not be retained to expose uncertainty.
+
+## RSSI and repeatability
+
+Android's connected RSSI has no measurement timestamp. During frequent polling, an unchanged value for at least 5 seconds is labelled possibly stale, not discarded: a genuinely stable signal can also stay unchanged. Readings are local estimates and diagnostics, not calibrated RF instrument measurements.
+
+Repeat surveys under comparable conditions, preserve raw measurements and record changes to AP placement or other relevant settings. For a method of validating the mathematical estimate, see [synthetic heatmap validation](../heatmap-validation.md). For AR position error, see [physical walk validation](../walk-validation.md).
