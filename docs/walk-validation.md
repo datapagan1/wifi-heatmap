@@ -22,6 +22,12 @@ x_m,y_m,start_ms,end_ms
 0,0,51000,59000
 ```
 
+## Live AR signal view (separate visual/performance check)
+
+During a safe standalone run, enable **Dots** and **Field** separately. Stand at a strong and a weak measured location, turn 90° and walk back, then view an observed floor patch outside the configured sampling radius. Check that the dots remain distinct from the estimated floor color, stale hollow dots do not contribute to estimates, and unsupported/unobserved areas are transparent rather than weak-colored. Sweep the actual floor; if a table is misidentified as the floor, record it as a failure, not a coverage measurement. Check a wall/doorway and compare the estimated live field to the saved map; their inferred wall geometry may differ.
+
+Pause, toggle the field off/on during an update, interrupt camera tracking safely, resume, and reorient. Record whether the field hides promptly and returns only with valid tracking/current evidence. Check for texture inversion, jumps, stale frames, frame stutter, and whether the survey continues if the field is unavailable. Test with and without Depth support; occlusion is not implemented. Record approximate refresh latency, visible frame rate/stutter and memory use with the field on/off on each phone, plus the number of readings, walls and observed floor extent. A screen recording is optional and should be made in a non-private test space with consent; share sanitized observations, not home footage. The single bounded field tile and physical pose accuracy are experimental ([#98](https://github.com/datapagan1/wifi-heatmap/issues/98)).
+
 ## Offline evaluation
 
 From the repository root, with Python 3 (standard library only):

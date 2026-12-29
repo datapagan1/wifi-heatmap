@@ -56,10 +56,13 @@ fun WalkScreen(
     var lastGood by remember { mutableStateOf(state) }
     var signal by remember { mutableStateOf("Waiting for Wi-Fi") }
     var showSignal by remember { mutableStateOf(true) }
+    var showField by remember { mutableStateOf(true) }
     val ready = active && !paused && !saving && transform != null
     SideEffect {
         walk.collecting = !paused && !saving
         walk.signalOverlay.enabled = showSignal
+        walk.floorOverlay.radius = prefs.radius
+        walk.floorOverlay.enabled = showField && transform != null
     }
     fun resetAlignment() {
         landmarkProgress = landmarkProgress.interrupted()
@@ -213,6 +216,18 @@ fun WalkScreen(
                         "Dots: -90 dBm purple, -40 yellow; hollow may be stale.",
                         style = MaterialTheme.typography.bodySmall,
                     )
+                if (transform != null && showField)
+                    Text(
+                        when {
+                            walk.floorOverlay.failed -> "AR floor estimate unavailable"
+                            walk.floorOverlay.visible ->
+                                if (showSignal && walk.signalOverlay.renderAvailable)
+                                    "Floor: estimated signal · no depth occlusion"
+                                else "Floor estimate: -90 dBm purple, -40 yellow · no occlusion"
+                            else -> "Floor estimate waiting for tracked floor and fresh readings"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                 Text(
                     if (state.depth) "${state.count} depth points"
                     else "Plane tracking · no depth cloud"
@@ -322,6 +337,13 @@ fun WalkScreen(
                                 selected = showSignal,
                                 onClick = { showSignal = !showSignal },
                                 label = { Text(if (showSignal) "Dots on" else "Dots off") },
+                                enabled = !saving,
+                            )
+                        if (walk.floorOverlay.available)
+                            FilterChip(
+                                selected = showField,
+                                onClick = { showField = !showField },
+                                label = { Text(if (showField) "Field on" else "Field off") },
                                 enabled = !saving,
                             )
                         FilledTonalButton(
