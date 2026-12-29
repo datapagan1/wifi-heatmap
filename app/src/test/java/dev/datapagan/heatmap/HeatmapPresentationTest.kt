@@ -70,10 +70,49 @@ class HeatmapPresentationTest {
             val legendRow = image.height - 105
             assertEquals(Color.BLACK or layer.rgb(layer.poor), image.getPixel(310, legendRow))
             assertEquals(Color.BLACK or layer.rgb(layer.good), image.getPixel(959, legendRow))
+            assertLegendText(image, layer)
             assertBandRow(image, bands(layer))
             image.recycle()
             raster.image.recycle()
         }
+    }
+
+    // Check the rendered text, not just the colors, against the public legend contract.
+    private fun assertLegendText(image: Bitmap, layer: Layer) {
+        val (leftWord, rightWord) =
+            when (layer) {
+                Layer.Signal -> "Weak" to "Strong"
+                Layer.Ping,
+                Layer.Loss -> "Poor" to "Good"
+                Layer.Download,
+                Layer.Upload -> "Slow" to "Fast"
+            }
+        val (leftValue, rightValue) =
+            when (layer) {
+                Layer.Signal -> "-90 dBm" to "-40 dBm"
+                Layer.Ping -> "100 ms" to "0 ms"
+                Layer.Loss -> "30 %" to "0 %"
+                Layer.Download -> "0 Mbps" to "100 Mbps"
+                Layer.Upload -> "0 Mbps" to "50 Mbps"
+            }
+        val expected = Bitmap.createBitmap(image.width, 100, Bitmap.Config.ARGB_8888)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        paint.textSize = 36f
+        val canvas = Canvas(expected)
+        canvas.drawColor(Color.WHITE)
+        canvas.drawText(leftWord, 80f, 40f, paint)
+        canvas.drawText(rightWord, 990f, 40f, paint)
+        canvas.drawText(leftValue, 80f, 80f, paint)
+        canvas.drawText(rightValue, 990f, 80f, paint)
+        // The middle strip contains the color ramp, so compare only the text on each side.
+        for ((x, width) in listOf(0 to 310, 960 to (image.width - 960))) {
+            val actual = Bitmap.createBitmap(image, x, image.height - 170, width, 100)
+            val reference = Bitmap.createBitmap(expected, x, 0, width, 100)
+            assertTrue("$layer legend text at x=$x", actual.sameAs(reference))
+            actual.recycle()
+            reference.recycle()
+        }
+        expected.recycle()
     }
 
     // Only the Signal layer includes the second, 5 GHz reading.
