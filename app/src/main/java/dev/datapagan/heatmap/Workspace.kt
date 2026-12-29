@@ -65,6 +65,7 @@ fun Workspace(
     var tool by rememberSaveable { mutableStateOf(if (f.image) "Scale" else "Room") }
     var selected by remember { mutableStateOf<Pt?>(null) }
     var inspection by remember { mutableStateOf<Sample?>(null) }
+    var removing by remember(s.id) { mutableStateOf<Sample?>(null) }
     var layer by rememberSaveable { mutableStateOf(Layer.Signal) }
     var alpha by rememberSaveable { mutableFloatStateOf(.72f) }
     var markers by rememberSaveable { mutableStateOf(true) }
@@ -180,10 +181,15 @@ fun Workspace(
                     scan(Wall(a, p))
                 } else message("Choose points at least 75 cm apart.")
             else -> {
-                val r =
+                val near =
                     s.samples
                         .minByOrNull { (it.p - p).length() }
                         ?.takeIf { (it.p - p).length() < .32f }
+                // Tapping a spot again steps through the readings stacked there.
+                val r = near?.let {
+                    val here = s.samples.filter { it.p == near.p }
+                    here[(here.indexOf(inspection) + 1) % here.size]
+                }
                 selected = r?.p ?: p
                 inspection = r
             }
@@ -234,7 +240,7 @@ fun Workspace(
                                         else MaterialTheme.colorScheme.error,
                                     style = MaterialTheme.typography.bodyMedium,
                                 )
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     if (selected == null)
                                         Button({
                                             if (
@@ -252,6 +258,10 @@ fun Workspace(
                                         FilledTonalButton({ consent = true }) { Text("Speed test") }
                                         TextButton({ change("Survey") }) { Text("Clear") }
                                     }
+                                    if (inspection != null)
+                                        TextButton({ removing = inspection }) {
+                                            Text("Remove reading")
+                                        }
                                 }
                                 Legend(layer)
                             }
@@ -397,6 +407,45 @@ fun Workspace(
             dismissButton = { TextButton({ consent = false }) { Text("Cancel") } },
         )
     }
+    removing
+        ?.takeIf { it in s.samples }
+        ?.let { reading ->
+            val here = s.samples.filter { it.p == reading.p }
+            AlertDialog(
+                onDismissRequest = { removing = null },
+                title = { Text("Remove this reading?") },
+                text = {
+                    Column {
+                        Text(DateFormat.getDateTimeInstance().format(Date(reading.time)))
+                        Text("x ${prefs.distance(reading.p.x)}, y ${prefs.distance(reading.p.y)}")
+                        if (here.size > 1)
+                            Text(
+                                "Reading ${here.indexOf(reading) + 1} of ${here.size} at this spot"
+                            )
+                    }
+                },
+                confirmButton = {
+                    Button({
+                        val floor = vm.floors.value!!.first { it.id == f.id }
+                        vm.save(
+                            floor.copy(
+                                surveys =
+                                    floor.surveys.map {
+                                        if (it.id == s.id) it.copy(samples = it.samples - reading)
+                                        else it
+                                    }
+                            )
+                        )
+                        removing = null
+                        selected = null
+                        inspection = null
+                    }) {
+                        Text("Remove")
+                    }
+                },
+                dismissButton = { TextButton({ removing = null }) { Text("Cancel") } },
+            )
+        }
     distance?.let { line ->
         var length by remember { mutableStateOf("") }
         AlertDialog(
