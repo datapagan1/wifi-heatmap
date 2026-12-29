@@ -41,6 +41,26 @@ class TestDepthSnapshot(unittest.TestCase):
             with self.subTest(changed=changed), self.assertRaises(ValueError):
                 extract(changed)
 
+    def test_combined_or_conflicting_flags_require_review(self):
+        for changed in (
+            self.fixture().replace("Supports Depth API<br>Does not support Geospatial API",
+                                   "Supports Depth API, not Geospatial API"),
+            self.fixture().replace("Supports Depth API<br>Does not support Geospatial API",
+                                   "Supports Depth API<br>Does not support Depth API"),
+            self.fixture().replace("Supports Depth API<br>Does not support Geospatial API",
+                                   "Supports Depth API<br>Depth API not available on some variants"),
+        ):
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                extract(changed)
+
+    def test_tof_note_does_not_confirm_depth_api(self):
+        tof = "Supports time-of-flight (ToF) hardware depth sensor"
+        html = table("google_play", row("Sensor only", tof)) + table(
+            "android_china", row("Confirmed sensor", DEPTH + "<br>" + tof))
+        confirmed, ambiguous, _ = extract(html)
+        self.assertEqual(confirmed, [("China", "Example", "Confirmed sensor", DEPTH, tof)])
+        self.assertEqual(ambiguous, [])
+
     def test_guard_counts(self):
         baseline = {region: {"listed": 100, "confirmed": 80, "ambiguous": 1}
                     for region in ("Google Play", "China")}
