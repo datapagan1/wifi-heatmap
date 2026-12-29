@@ -3,6 +3,7 @@ package dev.datapagan.heatmap
 import android.app.Application
 import android.graphics.*
 import android.net.Uri
+import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import java.io.*
 import java.util.concurrent.CountDownLatch
@@ -103,6 +104,50 @@ class ExportTest {
         assertTrue(closed.await(10, TimeUnit.SECONDS))
         assertTrue(first.toString().startsWith("time_ms,"))
         assertTrue(second.toString().startsWith("ply\n"))
+    }
+
+    @Test
+    fun laterExportDoesNotOverwriteUnseenFailure() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val vm = Maps(app)
+        val s = Survey(samples = listOf(Sample(Pt(1f, 2f), rssi = -65)))
+        val request =
+            ExportRequest("CSV", Floor("Home", "Test"), s, null, Layer.Signal, Prefs(), 1f)
+        val failingUri = Uri.parse("content://test/failing")
+        val workingUri = Uri.parse("content://test/working")
+        val closed = CountDownLatch(1)
+        shadowOf(app.contentResolver)
+            .registerOutputStream(
+                failingUri,
+                object : OutputStream() {
+                    override fun write(b: Int) = throw IOException("disk full")
+                },
+            )
+        shadowOf(app.contentResolver)
+            .registerOutputStream(
+                workingUri,
+                object : ByteArrayOutputStream() {
+                    override fun close() = closed.countDown()
+                },
+            )
+        fun idleUntil(done: () -> Boolean) {
+            val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+            while (!done()) {
+                check(System.nanoTime() < end)
+                shadowOf(Looper.getMainLooper()).idle()
+            }
+        }
+        val failure = "Could not save the CSV export. The file may be incomplete."
+        vm.export(failingUri, request)
+        idleUntil { vm.error.value == failure }
+        val second = vm.export(workingUri, request.copy(kind = "Wi-Fi"))
+        assertTrue(closed.await(10, TimeUnit.SECONDS))
+        // The second export is now either waiting on vm.error or finished.
+        idleUntil { second.isCompleted || vm.error.subscriptionCount.value > 0 }
+        assertEquals(failure, vm.error.value)
+        vm.error.value = null
+        idleUntil { second.isCompleted }
+        assertEquals("Wi-Fi PLY export saved.", vm.error.value)
     }
 
     private fun parse(csv: String): List<List<String>> {

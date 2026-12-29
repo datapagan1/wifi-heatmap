@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import java.io.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -18,10 +19,14 @@ internal data class ExportRequest(
     val layer: Layer,
     val prefs: Prefs,
     val alpha: Float,
-)
+) {
+    val label
+        get() = if (kind == "Wi-Fi" || kind == "Geometry") "$kind PLY" else kind
+}
 
 // Runs in viewModelScope and reports through vm.error, so the outcome outlives the activity.
 internal fun Maps.export(uri: Uri, request: ExportRequest) = viewModelScope.launch {
+    var outcome = "${request.label} export saved."
     try {
         withContext(Dispatchers.IO) {
             app.contentResolver.openOutputStream(uri, "wt")!!.use { out ->
@@ -37,12 +42,13 @@ internal fun Maps.export(uri: Uri, request: ExportRequest) = viewModelScope.laun
                 }
             }
         }
-        error.value = "Export saved."
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {
-        error.value = "Could not save export. The file may be incomplete."
+        outcome = "Could not save the ${request.label} export. The file may be incomplete."
     }
+    // Wait for the UI to clear the previous message instead of overwriting it.
+    while (!error.compareAndSet(null, outcome)) error.first { it == null }
 }
 
 // Some spreadsheets run cells starting with these characters as formulas. A leading ' asks

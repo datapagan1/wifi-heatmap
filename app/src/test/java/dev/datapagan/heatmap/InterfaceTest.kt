@@ -8,6 +8,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.lifecycle.ViewModelProvider
 import androidx.room.Room
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.OutputStream
 import java.util.concurrent.CountDownLatch
@@ -207,13 +208,31 @@ class InterfaceTest {
         try {
             assertTrue(entered.await(10, TimeUnit.SECONDS))
             ui.activityRule.scenario.recreate()
+            if (fail) {
+                // A second export succeeds first, so the failure has to queue behind it.
+                val second = Uri.parse("content://test/second")
+                shadowOf(ui.activity.contentResolver)
+                    .registerOutputStream(second, ByteArrayOutputStream())
+                ui.runOnIdle {
+                    val floor = vm.floors.value!!.single()
+                    vm.export(
+                        second,
+                        ExportRequest("Wi-Fi", floor, survey, null, Layer.Signal, Prefs(), 1f),
+                    )
+                }
+                shown("Wi-Fi PLY export saved.")
+            }
         } finally {
             release.countDown()
         }
-        val outcome =
-            if (fail) "Could not save export. The file may be incomplete." else "Export saved."
-        ui.waitUntil(5000) { ui.onAllNodesWithText(outcome).fetchSemanticsNodes().isNotEmpty() }
+        shown(
+            if (fail) "Could not save the CSV export. The file may be incomplete."
+            else "CSV export saved."
+        )
     }
+
+    private fun shown(text: String) =
+        ui.waitUntil(15000) { ui.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
 
     @Test
     fun drawAndReopen() {
