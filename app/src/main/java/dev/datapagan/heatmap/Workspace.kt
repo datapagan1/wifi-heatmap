@@ -52,6 +52,7 @@ fun Workspace(
     message: (String) -> Unit,
     scan: (Wall?) -> Unit,
     request: (() -> Unit) -> Unit,
+    snackbar: SnackbarHostState,
 ) {
     var index by rememberSaveable(f.id) { mutableIntStateOf(f.surveys.lastIndex) }
     val s = f.surveys[index.coerceIn(f.surveys.indices)]
@@ -331,20 +332,24 @@ fun Workspace(
             }
             @Composable
             fun map(modifier: Modifier) {
-                PlanCanvas(
-                    modifier,
-                    f,
-                    s,
-                    bitmap,
-                    raster,
-                    alpha,
-                    selected,
-                    mode == "Edit" || !f.image,
-                    markers,
-                    layer,
-                    reset,
-                    ::tap,
-                )
+                // The overlay stays within the plan's existing bounds, not over the controls.
+                Box(modifier) {
+                    PlanCanvas(
+                        Modifier.fillMaxSize(),
+                        f,
+                        s,
+                        bitmap,
+                        raster,
+                        alpha,
+                        selected,
+                        mode == "Edit" || !f.image,
+                        markers,
+                        layer,
+                        reset,
+                        ::tap,
+                    )
+                    SnackbarHost(snackbar, Modifier.align(Alignment.TopCenter))
+                }
             }
             if (wide)
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
