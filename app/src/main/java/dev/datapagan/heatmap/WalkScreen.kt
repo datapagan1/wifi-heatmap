@@ -81,17 +81,19 @@ fun WalkScreen(
             val at = state.position
             if (at != null) {
                 try {
+                    val reading = diag.read(at.p, at.z, true)
                     val raw =
-                        diag.read(at.p, at.z, true).let {
-                            if (prefs.identifiers) it else it.copy(bssid = null)
-                        }
+                        if (prefs.identifiers) reading.sample else reading.sample.copy(bssid = null)
                     val i = samples.size
                     samples.add(raw)
                     signal =
                         "${raw.rssi} dBm" + if (raw.rssiPossiblyStale) " · possibly stale" else ""
                     launch {
-                        val result = runCatching { diag.ping(raw, prefs) }.getOrNull()
-                        if (isActive && result != null) samples[i] = result
+                        val result = runCatching { diag.ping(reading, prefs) }.getOrNull()
+                        if (isActive && result != null)
+                            samples[i] =
+                                if (prefs.identifiers) result
+                                else result.copy(bssid = null, target = null)
                     }
                 } catch (_: Exception) {
                     signal = "Wi-Fi unavailable"
