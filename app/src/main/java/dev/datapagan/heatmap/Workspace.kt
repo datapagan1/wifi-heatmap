@@ -264,13 +264,13 @@ fun Workspace(
                                             Text("Remove reading")
                                         }
                                 }
-                                Legend(layer)
+                                Legend(layer, s.samples)
                             }
                             "Layers" -> {
                                 Choices(Layer.entries.map { it.title }, layer.title) { label ->
                                     layer = Layer.entries.first { it.title == label }
                                 }
-                                Legend(layer)
+                                Legend(layer, s.samples)
                                 Text(
                                     inspection?.summary()
                                         ?: if (s.samples.none { layer.read(it) != null })

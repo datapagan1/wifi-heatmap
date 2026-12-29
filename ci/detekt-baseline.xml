@@ -23,7 +23,7 @@
     <ID>FunctionNaming:MainActivity.kt$@Composable private fun Illustration()</ID>
     <ID>FunctionNaming:MainActivity.kt$@Composable private fun Settings(p: Prefs, save: (Prefs) -&gt; Unit, back: () -&gt; Unit)</ID>
     <ID>FunctionNaming:MainActivity.kt$@OptIn(ExperimentalMaterial3ExpressiveApi::class) @Composable fun HeatTheme(p: Prefs, content: @Composable () -&gt; Unit)</ID>
-    <ID>FunctionNaming:PlanCanvas.kt$@Composable fun Legend(layer: Layer)</ID>
+    <ID>FunctionNaming:PlanCanvas.kt$@Composable fun Legend(layer: Layer, samples: List&lt;Sample&gt;)</ID>
     <ID>FunctionNaming:PlanCanvas.kt$@Composable fun PlanCanvas( modifier: Modifier, f: Floor, s: Survey, bitmap: Bitmap?, raster: Raster?, opacity: Float, selected: Pt?, grid: Boolean, markers: Boolean, layer: Layer, reset: Int, tap: (Pt) -&gt; Unit, )</ID>
     <ID>FunctionNaming:WalkScreen.kt$@Composable fun WalkScreen( vm: Maps, f: Floor, prefs: Prefs, diag: Diagnostics, landmarks: Wall?, exit: () -&gt; Unit, message: (String) -&gt; Unit, )</ID>
     <ID>FunctionNaming:Workspace.kt$@Composable fun Workspace( vm: Maps, f: Floor, prefs: Prefs, diag: Diagnostics, draw: Boolean, home: () -&gt; Unit, settings: () -&gt; Unit, message: (String) -&gt; Unit, scan: (Wall?) -&gt; Unit, request: (() -&gt; Unit) -&gt; Unit, snackbar: SnackbarHostState, )</ID>
