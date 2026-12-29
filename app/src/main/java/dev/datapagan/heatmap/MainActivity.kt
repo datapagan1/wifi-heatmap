@@ -200,8 +200,16 @@ fun App(vm: Maps, prefs: Prefs) {
         }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surface,
-        snackbarHost = { SnackbarHost(snackbar) },
-        bottomBar = { SaveStatus(vm) },
+        snackbarHost = { if (page != Page.Map) SnackbarHost(snackbar) },
+        bottomBar = {
+            if (page == Page.Map) {
+                // A map snackbar must take space, not intercept taps on the survey controls.
+                Column(Modifier.navigationBarsPadding()) {
+                    SnackbarHost(snackbar)
+                    SaveStatus(vm)
+                }
+            } else SaveStatus(vm)
+        },
     ) { padding ->
         Box(
             Modifier.fillMaxSize().padding(padding).imePadding(),
