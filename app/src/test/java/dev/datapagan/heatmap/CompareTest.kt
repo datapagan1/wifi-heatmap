@@ -4,6 +4,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
@@ -24,6 +25,8 @@ private const val SLIGHTLY_BETTER = 0xff67a9cf.toInt()
 private const val SAME = 0xfff7f7f7.toInt()
 private const val WORSE = 0xff9c4a06.toInt()
 private const val BLANK = 0
+private const val MARKER_HINT = "Tap a marker to inspect. Blank areas have no estimate."
+private const val COMPARE_HINT = "Blank areas are not covered by both surveys."
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -108,6 +111,11 @@ class CompareUiTest {
     private fun press(text: String) =
         ui.onNodeWithText(text).performSemanticsAction(SemanticsActions.OnClick)
 
+    // The cursor starts at the center of the plan, where both readings are.
+    private fun selectCenter() =
+        ui.onNodeWithContentDescription("Floor plan", substring = true)
+            .performSemanticsAction(SemanticsActions.OnClick)
+
     private fun shown(text: String) = ui.onNodeWithText(text).performScrollTo().assertIsDisplayed()
 
     private fun gone(text: String) = ui.onNodeWithText(text).assertDoesNotExist()
@@ -117,12 +125,12 @@ class CompareUiTest {
         await("New survey")
         val before =
             Survey(
-                samples = listOf(Sample(Pt(1f, 1f), rssi = -70, frequency = 5180)),
+                samples = listOf(Sample(Pt(6f, 4.5f), rssi = -70, frequency = 5180)),
                 ssid = "old",
             )
         val after =
             Survey(
-                samples = listOf(Sample(Pt(1f, 1f), rssi = -50, frequency = 2412)),
+                samples = listOf(Sample(Pt(6f, 4.5f), rssi = -50, frequency = 2412)),
                 ssid = "new",
             )
         val floor = Floor("Compare home", "Ground", surveys = listOf(before, after))
@@ -132,7 +140,12 @@ class CompareUiTest {
         press(floor.name)
         press("Layers")
         shown("-90 dBm")
+        selectCenter()
+        gone(MARKER_HINT)
         press("#1")
+        shown(COMPARE_HINT)
+        selectCenter()
+        shown(COMPARE_HINT)
 
         shown("Estimated change from survey #1 to #2")
         shown("Worse -20 dB")
@@ -152,6 +165,9 @@ class CompareUiTest {
         await("No area is covered by both surveys on this layer.")
         shown("Worse +40 ms")
         shown("Better -40 ms")
+
+        maps.save(floor.copy(surveys = listOf(before.copy(ssid = null), after)))
+        await("Network not verified. These surveys may be of different Wi-Fi networks.")
 
         maps.save(floor.copy(surveys = listOf(after)))
         await("Show points")

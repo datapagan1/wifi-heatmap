@@ -178,7 +178,8 @@ fun Workspace(
     }
 
     fun tap(p: Pt) {
-        if (job != null) return
+        // A comparison has no single reading to select.
+        if (job != null || before != null) return
         measurementError = null
         val a = selected
         when (mode) {
@@ -313,7 +314,11 @@ fun Workspace(
                                 Choices(Layer.entries.map { it.title }, layer.title) { label ->
                                     layer = Layer.entries.first { it.title == label }
                                 }
-                                CompareWith(f.surveys, s, baseline) { baselineId = it }
+                                CompareWith(f.surveys, s, baseline) {
+                                    baselineId = it
+                                    selected = null
+                                    inspection = null
+                                }
                                 if (before == null) Legend(layer, visible.samples)
                                 else ChangeLegend(layer, f.surveys, visible, before)
                                 Text(
@@ -414,7 +419,7 @@ fun Workspace(
                         layer,
                         reset,
                         gaps.firstOrNull(),
-                        ::tap,
+                        { tap(it) },
                     )
                     if (before != null && raster?.blank == true)
                         Surface(

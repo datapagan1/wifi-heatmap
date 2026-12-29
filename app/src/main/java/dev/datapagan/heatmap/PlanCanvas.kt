@@ -258,4 +258,6 @@ internal fun ChangeLegend(layer: Layer, surveys: List<Survey>, after: Survey, be
     else now?.let { Text(it, style = style) }
     if (after.ssid != null && before.ssid != null && after.ssid != before.ssid)
         Text("These surveys are of different Wi-Fi networks.")
+    else if (after.networkNotVerified || before.networkNotVerified)
+        Text("Network not verified. These surveys may be of different Wi-Fi networks.")
 }
