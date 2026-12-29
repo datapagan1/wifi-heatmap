@@ -1,14 +1,18 @@
 package dev.datapagan.heatmap
 
+import android.app.Application
 import android.graphics.*
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
 import java.io.*
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.*
 
 @RunWith(RobolectricTestRunner::class)
@@ -49,6 +53,56 @@ class ExportTest {
         assertEquals("", first.field("bssid"))
         assertEquals("'=1+1", second.field("target"))
         assertEquals("", second.field("rssi_dbm"))
+    }
+
+    @Test
+    fun csvNeutralizesFormulaPrefixes() {
+        val targets = listOf("\n=1+1", "\uFF1D1+1", "\uFF0B1", "\uFF0D1", "\uFF20A1")
+        val s = Survey(samples = targets.map { Sample(Pt(1f, 2f), target = it) })
+        val rows = parse(StringWriter().also { csv(s, true, it) }.toString())
+        val column = rows[0].indexOf("target")
+        assertEquals(targets.map { "'$it" }, rows.drop(1).map { it[column] })
+    }
+
+    @Test
+    fun overlappingExportsKeepTheirOwnFormat() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val vm = Maps(app)
+        val s = Survey(samples = listOf(Sample(Pt(1f, 2f), rssi = -65)))
+        val request =
+            ExportRequest("CSV", Floor("Home", "Test"), s, null, Layer.Signal, Prefs(), 1f)
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val closed = CountDownLatch(2)
+        fun sink(uri: Uri, gate: CountDownLatch?) =
+            object : ByteArrayOutputStream() {
+                    var open = true
+
+                    override fun write(b: ByteArray, off: Int, len: Int) {
+                        if (gate != null) {
+                            entered.countDown()
+                            check(gate.await(10, TimeUnit.SECONDS))
+                        }
+                        super.write(b, off, len)
+                    }
+
+                    override fun close() {
+                        if (open) closed.countDown()
+                        open = false
+                    }
+                }
+                .also { shadowOf(app.contentResolver).registerOutputStream(uri, it) }
+        val firstUri = Uri.parse("content://test/first")
+        val secondUri = Uri.parse("content://test/second")
+        val first = sink(firstUri, release)
+        val second = sink(secondUri, null)
+        vm.export(firstUri, request)
+        assertTrue(entered.await(10, TimeUnit.SECONDS))
+        vm.export(secondUri, request.copy(kind = "Wi-Fi"))
+        release.countDown()
+        assertTrue(closed.await(10, TimeUnit.SECONDS))
+        assertTrue(first.toString().startsWith("time_ms,"))
+        assertTrue(second.toString().startsWith("ply\n"))
     }
 
     private fun parse(csv: String): List<List<String>> {

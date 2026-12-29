@@ -1,10 +1,17 @@
 package dev.datapagan.heatmap
 
+import android.app.Activity
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.lifecycle.ViewModelProvider
 import androidx.room.Room
+import java.io.IOException
+import java.io.OutputStream
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
@@ -12,10 +19,12 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
@@ -159,6 +168,51 @@ class InterfaceTest {
         } finally {
             db.close()
         }
+    }
+
+    @Test fun exportFailureIsReportedAfterRecreation() = exportAcrossRecreation(fail = true)
+
+    @Test fun exportSuccessIsReportedAfterRecreation() = exportAcrossRecreation(fail = false)
+
+    private fun exportAcrossRecreation(fail: Boolean) {
+        ui.waitUntil(15000) {
+            ui.onAllNodesWithText("New survey").fetchSemanticsNodes().isNotEmpty()
+        }
+        val vm = ViewModelProvider(ui.activity)[Maps::class.java]
+        val survey = Survey(samples = listOf(Sample(Pt(1f, 1f), rssi = -70)))
+        ui.runOnIdle { vm.save(Floor("Test home", "Ground", surveys = listOf(survey))) }
+        ui.onNodeWithText("Ground").performScrollTo().performClick()
+        ui.onNodeWithText("Details").performClick()
+        ui.onNodeWithText("CSV").performScrollTo().performClick()
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val uri = Uri.parse("content://test/export")
+        val stream =
+            object : OutputStream() {
+                override fun write(b: Int) {
+                    entered.countDown()
+                    check(release.await(10, TimeUnit.SECONDS))
+                    if (fail) throw IOException("disk full")
+                }
+            }
+        shadowOf(ui.activity.contentResolver).registerOutputStream(uri, stream)
+        ui.runOnIdle {
+            val activity = shadowOf(ui.activity)
+            activity.receiveResult(
+                activity.nextStartedActivityForResult.intent,
+                Activity.RESULT_OK,
+                Intent().setData(uri),
+            )
+        }
+        try {
+            assertTrue(entered.await(10, TimeUnit.SECONDS))
+            ui.activityRule.scenario.recreate()
+        } finally {
+            release.countDown()
+        }
+        val outcome =
+            if (fail) "Could not save export. The file may be incomplete." else "Export saved."
+        ui.waitUntil(5000) { ui.onAllNodesWithText(outcome).fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test

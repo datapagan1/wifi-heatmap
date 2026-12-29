@@ -15,7 +15,6 @@ import androidx.compose.ui.*
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.viewModelScope
 import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.*
@@ -292,7 +291,7 @@ fun Workspace(
                                     )
                             }
                             "Details" ->
-                                Details(vm, f, s, prefs, bitmap, layer, alpha, message) {
+                                Details(vm, f, s, prefs, bitmap, layer, alpha) {
                                     index = it
                                     change("Survey")
                                 }
@@ -412,37 +411,13 @@ private fun Details(
     bitmap: Bitmap?,
     layer: Layer,
     alpha: Float,
-    message: (String) -> Unit,
     select: (Int) -> Unit,
 ) {
     var format by rememberSaveable { mutableStateOf("") }
     val pick =
         rememberLauncherForActivityResult(CreateDocument("*/*")) { uri ->
             if (uri != null)
-                vm.viewModelScope.launch {
-                    try {
-                        withContext(Dispatchers.IO) {
-                            vm.app.contentResolver.openOutputStream(uri, "wt")!!.use { out ->
-                                when (format) {
-                                    "PNG" -> png(f, s, bitmap, layer, prefs.radius, alpha, out)
-                                    "CSV" ->
-                                        out.bufferedWriter().use { csv(s, prefs.identifiers, it) }
-                                    else ->
-                                        out.bufferedWriter().use {
-                                            ply(
-                                                s,
-                                                if (format == "Geometry") vm.cloud(s) else null,
-                                                it,
-                                            )
-                                        }
-                                }
-                            }
-                        }
-                        message("Export saved.")
-                    } catch (_: Exception) {
-                        message("Could not save export. The file may be incomplete.")
-                    }
-                }
+                vm.export(uri, ExportRequest(format, f, s, bitmap, layer, prefs, alpha))
         }
     Text(
         "Android may cache RSSI. Readings unchanged for 5 seconds during frequent polling " +
