@@ -1,0 +1,19 @@
+{
+  "source": "https://developers.google.com/ar/devices?hl=en",
+  "retrieved_on": "2026-12-29",
+  "source_sha256": "57356a5bec96978250573bbe680897b85eed26aab5f4c7fb5cfe44651fe584da",
+  "attribution": "Google, ARCore supported devices. Adapted into filtered regional CSV rows.",
+  "license": "https://creativecommons.org/licenses/by/4.0/",
+  "counts": {
+    "Google Play": {
+      "listed": 1457,
+      "confirmed": 1139,
+      "ambiguous": 1
+    },
+    "China": {
+      "listed": 362,
+      "confirmed": 288,
+      "ambiguous": 4
+    }
+  }
+}

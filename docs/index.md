@@ -5,6 +5,7 @@ WiFi Heatmap is an Android app for surveying the Wi-Fi connection inside a build
 ## Use the app
 
 - [Getting started](user-guide/index.md): devices, install and survey modes.
+- [ARCore Depth-compatible devices](user-guide/arcore-depth-devices.md): official device list and physical test evidence.
 - [Camera mapping](user-guide/walk-and-scan.md): Walk & Scan, alignment, walls and tracking.
 - [Manual and imported plans](user-guide/manual-and-import.md): draw, calibrate, edit and measure.
 - [Read a heatmap](user-guide/metrics.md): signal, bands, latency, throughput and uncertainty.
