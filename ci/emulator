@@ -5,7 +5,7 @@ export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools
 # Give avdmanager and the emulator the same writable device directory.
 export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
 mkdir -p "$ANDROID_AVD_HOME" app/build/device
-image="system-images;android-$1;google_apis;x86_64"
+image="system-images;android-$1;default;x86_64"
 sdkmanager --install emulator "$image"
 echo no | avdmanager create avd --name heatmap --package "$image" --device pixel_6
 # The Pixel profile defaults to 6 GiB. Two tests need very little local storage.
@@ -15,7 +15,7 @@ echo 'disk.dataPartition.size=2147483648' >> "$config"
 sudo setfacl -m "u:$(id -un):rw" /dev/kvm
 adb start-server
 "$ANDROID_HOME/emulator/emulator" -avd heatmap -no-metrics -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader \
-  -camera-back none -camera-front none -accel on >app/build/device/emulator.log 2>&1 &
+  -memory 3072 -cores 2 -camera-back none -camera-front none -accel on >app/build/device/emulator.log 2>&1 &
 pid=$!
 cleanup() {
   if kill -0 "$pid" 2>/dev/null; then
@@ -34,23 +34,26 @@ until timeout 5 adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; do
   sleep 3
 done
 # System services can restart briefly after sys.boot_completed on newer images.
-wait_for_services() {
+prepare_device() {
   timeout 10 adb shell cmd package path android | grep -q '^package:' || return 1
   timeout 10 adb shell input keyevent 82 || return 1
   for setting in animator_duration_scale window_animation_scale transition_animation_scale; do
     timeout 10 adb shell settings put global "$setting" 0 || return 1
   done
+  # Stage the files before asking Package Manager to install them. A restart
+  # during startup can otherwise break the ADB installation stream.
+  timeout 60 adb install --no-streaming -r -t app/build/outputs/apk/debug/app-debug.apk || return 1
+  timeout 60 adb install --no-streaming -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk || return 1
 }
 started=$SECONDS
-until wait_for_services; do
+until prepare_device; do
   if (( SECONDS - started >= 90 )); then
-    echo "Android $1 package or settings service unavailable"
+    echo "Android $1 could not prepare the test packages"
+    timeout 10 adb logcat -d -b crash -t 25 || true
     exit 1
   fi
   sleep 3
 done
-adb install -t app/build/outputs/apk/debug/app-debug.apk
-adb install -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 timeout 240 adb shell am instrument -w dev.datapagan.heatmap.test/androidx.test.runner.AndroidJUnitRunner |
   tee app/build/device/results.txt
 # am instrument can return zero after an assertion failure or an empty run.
