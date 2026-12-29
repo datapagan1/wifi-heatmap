@@ -73,6 +73,8 @@ tasks.withType<Test>().configureEach {
     systemProperty("roborazzi.test.verify", !recordScreens)
     systemProperty("roborazzi.test.compare", !recordScreens)
     inputs.dir("src/test/screenshots")
+    // Writes documentation pictures, so it is not a check.
+    if (!recordScreens) exclude("**/DocsImagesTest*")
 }
 
 // Export resolved runtime coordinates rather than guessing transitive versions from the catalog.

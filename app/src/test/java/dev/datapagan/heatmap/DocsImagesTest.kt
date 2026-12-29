@@ -19,8 +19,6 @@ import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
-import org.junit.Assume.assumeTrue
-import org.junit.BeforeClass
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -29,7 +27,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Renders the pictures in docs/images from simulated data. Skipped unless recording: `./gradlew
+ * Renders the pictures in docs/images from simulated data. Runs only when recording: `./gradlew
  * testDebugUnitTest --tests '*DocsImagesTest' -PrecordScreens=true`
  */
 // Below Android 12 there are no wallpaper colors, so the app shows its own light green.
@@ -37,12 +35,6 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [30], qualifiers = "en-rUS-w412dp-h892dp-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class DocsImagesTest {
-    companion object {
-        @BeforeClass
-        @JvmStatic
-        fun onlyWhenRecording() = assumeTrue(System.getProperty("roborazzi.test.record") == "true")
-    }
-
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
 
     // A 9 by 9 meter home: two rooms above a hall, three below it.
