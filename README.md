@@ -10,7 +10,7 @@
 
 ## What it does
 
-- **Camera-first floor mapping:** experimental Walk & Scan estimates walls from AR camera tracking and collects Wi-Fi readings as you move. Detected walls and openings remain estimates that you can inspect and edit.
+- **Camera-first floor mapping:** experimental Walk & Scan estimates walls from AR camera tracking and collects Wi-Fi readings as you move. Estimated walls and candidate gaps can be inspected and edited.
 - **Manual fallbacks:** draw rooms and doors or import a PNG, JPEG or PDF plan and calibrate its scale. Manual surveys do not require a camera or Google Play services.
 - **One network, multiple access points:** a survey maps a single Wi-Fi name (SSID); roaming across access points with the same SSID is supported. A different known SSID is not merged into that survey.
 - **Coverage and connection metrics:** visualize signal strength, latency, packet loss, download and upload throughput where measurements exist. Colored estimates between readings are not measurements; unsampled areas remain distinct.
@@ -62,6 +62,8 @@ The [roadmap discussion](https://github.com/datapagan1/wifi-heatmap/issues/16) r
 | [03 · AR walking](https://github.com/datapagan1/wifi-heatmap/milestone/2) | Build complete rooms, then measure drift, alignment and wall accuracy on real phones. |
 | [04 · Plans and sharing](https://github.com/datapagan1/wifi-heatmap/milestone/4) | Improve editing, accessibility, OLED layouts, comparisons and exports. |
 | [05 · Beta and stable release](https://github.com/datapagan1/wifi-heatmap/milestone/5) | Review privacy, performance, upgrades and beta feedback before release. |
+
+The experimental [live AR signal view](docs/ar-overlay.md) places measured RSSI points in the camera view. It is not a directional RF image; continuous floor interpolation remains future work.
 
 Camera mapping with Walk & Scan is the current priority, including [building complete rooms](https://github.com/datapagan1/wifi-heatmap/issues/69). It stays experimental until its accuracy is measured on real phones. Draw and Import remain available without it.
 

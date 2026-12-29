@@ -55,8 +55,12 @@ fun WalkScreen(
     var lastCheckpoint by remember { mutableStateOf(0L) }
     var lastGood by remember { mutableStateOf(state) }
     var signal by remember { mutableStateOf("Waiting for Wi-Fi") }
+    var showSignal by remember { mutableStateOf(true) }
     val ready = active && !paused && !saving && transform != null
-    SideEffect { walk.collecting = !paused && !saving }
+    SideEffect {
+        walk.collecting = !paused && !saving
+        walk.signalOverlay.enabled = showSignal
+    }
     fun resetAlignment() {
         landmarkProgress = landmarkProgress.interrupted()
         alignmentFrame = null
@@ -117,7 +121,8 @@ fun WalkScreen(
     LaunchedEffect(ready) {
         if (!ready) return@LaunchedEffect
         while (isActive) {
-            val at = state.freshPosition(SystemClock.elapsedRealtime())
+            val current = state
+            val at = current.freshPosition(SystemClock.elapsedRealtime())
             if (at != null) {
                 try {
                     val reading = diag.read(at.p, at.z, true)
@@ -125,6 +130,7 @@ fun WalkScreen(
                     val raw = reading.sample.withIdentifiers(prefs.identifiers)
                     val i = samples.size
                     samples.add(raw)
+                    walk.signalOverlay.mark(current.signalPosition, raw.rssi, raw.rssiPossiblyStale)
                     checkpoint()
                     signal =
                         "${raw.rssi} dBm" + if (raw.rssiPossiblyStale) " · possibly stale" else ""
@@ -200,6 +206,18 @@ fun WalkScreen(
                 )
                 Text("$signal  ·  ${samples.size} readings")
                 Text(base.networkLabel(), style = MaterialTheme.typography.bodySmall)
+                if (showSignal && walk.signalOverlay.renderAvailable) {
+                    Text(
+                        "AR dots: -90 dBm purple to -40 dBm yellow; hollow = possibly stale.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text(
+                        "Retained measured dots: ${walk.signalOverlay.count}/${samples.size} · no occlusion",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                if (showSignal && !walk.signalOverlay.renderAvailable)
+                    Text("AR dots unavailable", style = MaterialTheme.typography.bodySmall)
                 Text(
                     if (state.depth) "${state.count} depth points"
                     else "Plane tracking · no depth cloud"
@@ -294,6 +312,9 @@ fun WalkScreen(
                             else "Live plane preview only. Check the saved wall estimates.",
                             style = MaterialTheme.typography.bodySmall,
                         )
+                    TextButton({ showSignal = !showSignal }) {
+                        Text(if (showSignal) "Hide AR signal" else "Show AR signal")
+                    }
                     Text(
                         "Move slowly. Watch your surroundings.",
                         style = MaterialTheme.typography.bodySmall,

@@ -8,6 +8,7 @@ data class Tracking(
     val count: Int = 0,
     val depth: Boolean = false,
     val observedAtMs: Long? = null,
+    val signalPosition: SignalPosition? = null,
 )
 
 // Allow several 150 ms camera updates, but never sample an indefinitely frozen pose.
