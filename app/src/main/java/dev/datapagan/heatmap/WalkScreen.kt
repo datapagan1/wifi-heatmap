@@ -160,16 +160,7 @@ fun WalkScreen(
                             writeCloud(vm.cloud(base), points)
                             val fitted =
                                 if (landmarks == null) DepthWalls.extract(points) else emptyList()
-                            // Prefer depth segments with visible openings over broad plane extents.
-                            mergeWalls(
-                                fitted +
-                                    latest.walls.filter { plane ->
-                                        fitted.none { segment ->
-                                            plane.distance(segment.a) < .18f &&
-                                                plane.distance(segment.b) < .18f
-                                        }
-                                    }
-                            )
+                            mergeScan(fitted, latest.walls)
                         }
                     else latest.walls
                 val survey = base.copy(samples = mapped, geometry = geometry)

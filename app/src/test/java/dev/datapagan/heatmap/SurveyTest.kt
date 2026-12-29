@@ -88,6 +88,34 @@ class SurveyTest {
     }
 
     @Test
+    fun planesDoNotCloseFittedDoorways() {
+        val left = Wall(Pt(2f, -2f), Pt(2f, -.45f))
+        val right = Wall(Pt(2f, .45f), Pt(2f, 2f))
+        // Spanning both sides, overlapping each only in part, slightly skewed, or one side
+        // unfitted.
+        val spanning = Wall(Pt(2.05f, -2f), Pt(2.05f, 2f))
+        val partial = Wall(Pt(2.05f, -1.5f), Pt(2.05f, 1.5f))
+        val skewed = Wall(Pt(1.9f, -2f), Pt(2.1f, 2f))
+        for (plane in listOf(spanning, partial, skewed)) {
+            for (fitted in listOf(listOf(left, right), listOf(left), listOf(right))) {
+                val walls = mergeScan(fitted, listOf(plane))
+                assertEquals(fitted.size, walls.size)
+                assertEquals(5f, Field(Layer.Ping, data, walls, 5f).at(b)!!)
+            }
+        }
+        val both = mergeScan(listOf(left, right), listOf(partial))
+        assertNull(Field(Layer.Ping, data, both, 5f).at(Pt(4f, -3f)))
+        // Planes for other walls survive: parallel but apart, crossing, or further along.
+        val others =
+            listOf(
+                Wall(Pt(3f, -2f), Pt(3f, 2f)),
+                Wall(Pt(1f, 1f), Pt(3f, 1f)),
+                Wall(Pt(2f, 3f), Pt(2f, 4f)),
+            )
+        assertEquals(5, mergeScan(listOf(left, right), others).size)
+    }
+
+    @Test
     fun noIdentifiersByDefault() {
         val out = StringWriter()
         csv(survey, false, out)

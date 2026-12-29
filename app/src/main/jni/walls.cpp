@@ -8,8 +8,9 @@
 // Points are x,y,height in meters, relative to the detected floor.
 // A shelf or tabletop by itself should not look like a vertical wall.
 struct Column {
-    float low = 10, high = 0;
+    float x = 0, y = 0;
     int count = 0;
+    unsigned bands = 0; // occupied 25 cm height bands
 };
 struct Point { float x,y; };
 
@@ -18,17 +19,21 @@ std::vector<float> extractWalls(const std::vector<float>& xyz) {
     std::map<std::pair<int,int>, Column> bins;
     for (size_t i = 0; i + 2 < xyz.size(); i += 3) {
         const float h = xyz[i+2];
-        if (h < 0.15f || h > 2.45f) continue;
+        if (h < 0.15f || h > 2.0f) continue;
         auto& bin = bins[{int(std::floor(xyz[i]/cell)), int(std::floor(xyz[i+1]/cell))}];
-        bin.low = std::min(h,bin.low);
-        bin.high = std::max(h,bin.high);
+        bin.x += xyz[i];
+        bin.y += xyz[i+1];
         ++bin.count;
+        bin.bands |= 1u << int(h/.25f);
     }
     std::vector<Point> points;
-    for (const auto& [key,bin] : bins) {
-        if (bin.count >= 4 && bin.high-bin.low > 1.15f)
-            points.push_back({(key.first+.5f)*cell,(key.second+.5f)*cell});
+    for (const auto& [_,bin] : bins) {
+        // A wall fills at least 3 bands whose lowest and highest are 4 or more apart. Points above
+        // 2 m are ignored above, so a lintel over an open doorway never counts.
+        if (__builtin_popcount(bin.bands) >= 3 && (bin.bands & -bin.bands) * 16 <= bin.bands)
+            points.push_back({bin.x/bin.count,bin.y/bin.count});
     }
+    const auto all = points;
 
     // RANSAC on projected vertical columns. Limit iterations for noisy scenes.
     std::mt19937 rng(37);
@@ -47,18 +52,37 @@ std::vector<float> extractWalls(const std::vector<float>& xyz) {
             if (votes > best) { best = votes; anchor = a; axis = u; }
         }
         if (best < 9) break;
-        std::vector<float> offsets;
-        points.erase(std::remove_if(points.begin(),points.end(),[&](Point p) {
-            const float dx = p.x-anchor.x, dy = p.y-anchor.y;
-            if (std::abs(dx*axis.y-dy*axis.x) >= .09f) return false;
-            offsets.push_back(dx*axis.x+dy*axis.y);
-            return true;
-        }),points.end());
+        auto across = [&](Point p) { return std::abs((p.x-anchor.x)*axis.y-(p.y-anchor.y)*axis.x); };
+        // Least-squares refit: two random columns give only a rough axis. The second pass
+        // centres a fit that started diagonally across the two faces of a thin wall.
+        for (int pass = 0; pass < 2; ++pass) {
+            float n = 0, x = 0, y = 0, xx = 0, xy = 0, yy = 0;
+            for (const auto p : points) {
+                if (across(p) >= .09f) continue;
+                const float dx = p.x-anchor.x, dy = p.y-anchor.y;
+                ++n; x += dx; y += dy; xx += dx*dx; xy += dx*dy; yy += dy*dy;
+            }
+            const float angle = std::atan2(2*(xy-x*y/n),(xx-x*x/n)-(yy-y*y/n))/2;
+            anchor = {anchor.x+x/n,anchor.y+y/n};
+            axis = {std::cos(angle),std::sin(angle)};
+        }
+        // Ends come from all columns, so a wall still reaches a corner an earlier one took.
+        // Each run also needs unclaimed columns, so a taken wall is not reported again.
+        auto along = [&](Point p) { return (p.x-anchor.x)*axis.x+(p.y-anchor.y)*axis.y; };
+        std::vector<float> offsets, fresh;
+        for (const auto p : all)
+            if (across(p) < .09f) offsets.push_back(along(p));
+        for (const auto p : points)
+            if (across(p) < .09f) fresh.push_back(along(p));
+        // Removal is wider than the fit, to take the other face of a thin wall with it.
+        points.erase(std::remove_if(points.begin(),points.end(),
+            [&](Point p) { return across(p) < .14f; }),points.end());
         std::sort(offsets.begin(),offsets.end());
         size_t start = 0;
         for (size_t i = 1; i <= offsets.size(); ++i) {
             if (i < offsets.size() && offsets[i]-offsets[i-1] < .45f) continue;
-            if (i-start >= 7 && offsets[i-1]-offsets[start] > .7f) {
+            if (std::count_if(fresh.begin(),fresh.end(),[&](float t) {
+                    return t >= offsets[start] && t <= offsets[i-1]; }) >= 6 && offsets[i-1]-offsets[start] > .7f) {
                 for (float t : {offsets[start],offsets[i-1]}) {
                     result.push_back(anchor.x+t*axis.x);
                     result.push_back(anchor.y+t*axis.y);

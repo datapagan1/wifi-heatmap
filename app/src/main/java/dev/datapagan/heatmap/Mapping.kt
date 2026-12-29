@@ -52,6 +52,30 @@ fun mergeWalls(lines: List<Wall>): List<Wall> {
     return result
 }
 
+// Prefer depth segments with visible openings over broad plane extents: a plane that runs along a
+// fitted segment is dropped, even where it reaches further, because it may bridge a doorway.
+internal fun mergeScan(fitted: List<Wall>, planes: List<Wall>) =
+    mergeWalls(fitted + planes.filterNot { plane -> fitted.any { plane.runsAlong(it) } })
+
+private const val SAME_WALL_METERS = .18f
+private const val SAME_WALL_SINE = .17f // about 10 degrees
+
+private fun Wall.runsAlong(wall: Wall): Boolean {
+    val length = (wall.b - wall.a).length()
+    val u = (wall.b - wall.a) * (1f / length)
+    val start = a - wall.a
+    val span = b - a
+    val from = u.dot(start)
+    val to = from + u.dot(span)
+    val low = max(0f, min(from, to))
+    val high = min(length, max(from, to))
+    if (high - low < .2f) return false
+    // Compared at the shared stretch, so a skewed plane still counts.
+    val middle = start + span * (((low + high) / 2 - from) / (to - from))
+    return abs(u.cross(middle)) < SAME_WALL_METERS &&
+        abs(u.cross(span)) < SAME_WALL_SINE * abs(to - from)
+}
+
 class Voxels {
     private val map = HashMap<Long, Point3>()
 
