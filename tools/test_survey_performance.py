@@ -1,6 +1,10 @@
+import csv
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
-from survey_performance import battery, metrics
+from survey_performance import battery, main, metrics
 
 
 class TestPerformance(unittest.TestCase):
@@ -28,6 +32,44 @@ class TestPerformance(unittest.TestCase):
         self.assertTrue(sample["powered"])
         self.assertNotIn("secret", str(sample))
         self.assertNotIn("private-path", str(sample))
+
+    def test_android_10_summary_and_bind_mount(self):
+        for swap in ("TOTAL SWAP PSS:", "TOTAL SWAP (KB):"):
+            sample = metrics({
+                "battery": "", "thermal": "", "gfx": "",
+                "memory": f"App Summary\n  TOTAL: 123456       {swap} 45",
+                "disk": "Filesystem 1K-blocks Used Available Use% Mounted on\n"
+                        "/dev/block/dm-1 100000 40000 60000 40% /data/user/0",
+            })
+            self.assertEqual(sample["app_pss_kib"], 123456)
+            self.assertEqual(sample["data_available_kib"], 60000)
+
+    def test_ambiguous_disk_and_unrelated_total_not_misread(self):
+        sample = metrics({
+            "battery": "", "thermal": "", "gfx": "",
+            "memory": "TOTAL: 123456 other data: 45",
+            "disk": "/dev/block/dm-1 100000 40000 60000 40% /data/user/0\n"
+                    "/dev/block/dm-2 200000 40000 160000 20% /data/user/10",
+        })
+        self.assertIsNone(sample["app_pss_kib"])
+        self.assertIsNone(sample["data_available_kib"])
+
+    def test_build_type_and_partial_csv_preserved(self):
+        empty = dict.fromkeys(("battery", "thermal", "memory", "gfx", "disk"), "")
+        first = metrics({**empty, "memory": "TOTAL PSS: 100"})
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "trial.csv"
+            with patch("sys.argv", ["survey_performance", str(out), "--build-type", "debug",
+                                    "--samples", "2", "--interval", "1"]), \
+                 patch("survey_performance.collect", side_effect=[first, metrics(empty)]), \
+                 patch("survey_performance.time.sleep"):
+                with self.assertRaisesRegex(SystemExit, "Previously collected 1 rows are kept"):
+                    main()
+            with out.open(newline="") as stream:
+                rows = list(csv.DictReader(stream))
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["build_type"], "debug")
+            self.assertEqual(rows[0]["app_pss_kib"], "100")
 
     def test_missing_fields_remain_blank(self):
         result = metrics(dict.fromkeys(("battery", "thermal", "memory", "gfx", "disk"), ""))

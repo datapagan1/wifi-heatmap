@@ -11,7 +11,7 @@ from pathlib import Path
 
 PACKAGE = "dev.datapagan.heatmap"
 FIELDS = (
-    "elapsed_s", "battery_pct", "battery_temp_c", "charge_counter_uah",
+    "elapsed_s", "build_type", "battery_pct", "battery_temp_c", "charge_counter_uah",
     "powered", "thermal_status", "app_pss_kib", "ui_frames", "ui_janky_frames",
     "ui_p50_ms", "ui_p95_ms", "ui_p99_ms", "data_available_kib",
 )
@@ -39,16 +39,29 @@ def battery(text):
 def metrics(outputs):
     gfx = outputs["gfx"]
     disk = outputs["disk"]
-    disk_row = re.search(r"^\S+\s+\d+\s+\d+\s+(\d+)\s+\d+%\s+/data\s*$", disk, re.MULTILINE)
+    # df -k /data reports the actual mounted filesystem, which may be a bind mount.
+    disk_rows = re.findall(
+        r"^[^\s]+[ \t]+\d+[ \t]+\d+[ \t]+(\d+)[ \t]+\d+%[ \t]+(/data(?:/[^\s]+)?)[ \t]*$",
+        disk, re.MULTILINE,
+    )
+    exact = [int(available) for available, mount in disk_rows if mount == "/data"]
+    available = exact[0] if len(exact) == 1 else (
+        int(disk_rows[0][0]) if len(disk_rows) == 1 else None
+    )
+    memory = outputs["memory"]
+    pss = number(memory, r"^[ \t]*TOTAL PSS:[ \t]*([\d,]+)")
+    if pss is None:
+        # AOSP Android 10's App Summary prints TOTAL next to TOTAL SWAP (PSS or KB).
+        pss = number(memory, r"^[ \t]*TOTAL:[ \t]*([\d,]+)[ \t]+TOTAL SWAP (?:PSS|\(KB\)):")
     return {
         **battery(outputs["battery"]),
         "thermal_status": number(outputs["thermal"], r"^\s*Thermal Status:\s*(\d+)\s*$"),
-        "app_pss_kib": number(outputs["memory"], r"^\s*TOTAL PSS:\s*([\d,]+)"),
+        "app_pss_kib": pss,
         "ui_frames": number(gfx, r"^\s*Total frames rendered:\s*([\d,]+)"),
         "ui_janky_frames": number(gfx, r"^\s*Janky frames:\s*([\d,]+)"),
         **{f"ui_p{p}_ms": number(gfx, rf"^\s*{p}th percentile:\s*(\d+)ms")
            for p in (50, 95, 99)},
-        "data_available_kib": int(disk_row.group(1)) if disk_row else None,
+        "data_available_kib": available,
     }
 
 
@@ -75,6 +88,8 @@ def collect():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="new CSV file; never overwritten")
+    parser.add_argument("--build-type", choices=("debug", "non-debuggable"), required=True,
+                        help="actual installed build; timing budgets apply only to non-debuggable builds")
     parser.add_argument("--samples", type=int, default=31)
     parser.add_argument("--interval", type=float, default=60, help="seconds between samples")
     args = parser.parse_args()
@@ -90,8 +105,9 @@ def main():
             elapsed = round(time.monotonic() - start, 2)
             result = collect()
             if all(value is None for value in result.values()):
-                raise SystemExit("No metrics available: check adb connection and device authorization.")
-            writer.writerow({"elapsed_s": elapsed, **result})
+                raise SystemExit(f"No metrics available: check adb connection and device authorization. "
+                                 f"Previously collected {index} rows are kept in the CSV.")
+            writer.writerow({"elapsed_s": elapsed, "build_type": args.build_type, **result})
             stream.flush()
     print(f"Recorded {args.samples} aggregate samples; blank fields are unavailable.")
 
