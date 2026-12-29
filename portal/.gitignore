@@ -1,0 +1,6 @@
+node_modules/
+.astro/
+dist/
+src/content/docs/
+public/
+src/assets/logo.svg

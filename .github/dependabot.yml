@@ -11,6 +11,12 @@ updates:
         patterns: ["org.jetbrains.kotlin*"]
       android:
         patterns: ["androidx.*"]
+  - package-ecosystem: npm
+    directory: /portal
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "build(deps)"
   - package-ecosystem: github-actions
     directories:
       - /

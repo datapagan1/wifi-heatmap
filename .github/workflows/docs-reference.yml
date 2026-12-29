@@ -41,3 +41,50 @@ jobs:
           path: build/docs/kotlin-reference/
           retention-days: 14
           if-no-files-found: error
+
+  portal:
+    needs: reference
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.24.0'
+          cache: npm
+          cache-dependency-path: portal/package-lock.json
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: kotlin-reference
+          path: build/docs/kotlin-reference
+      - name: Install pinned portal dependencies
+        working-directory: portal
+        run: npm ci --ignore-scripts --no-audit --fund=false
+      - name: Test portal link validation
+        working-directory: portal
+        run: python3 -m unittest discover -s scripts -p 'test_*.py'
+      - name: Build and verify preview (Dokka excluded from Pagefind)
+        working-directory: portal
+        run: |
+          npm run build
+          test -s dist/pagefind/pagefind-entry.json
+          cp -a ../build/docs/kotlin-reference dist/reference
+          python3 scripts/check-links.py dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: documentation-preview
+          path: portal/dist/
+          retention-days: 14
+          if-no-files-found: error
+      - name: Verify future project and next-version subpath
+        working-directory: portal
+        env:
+          DOCS_BASE: /wifi-heatmap/next
+        run: |
+          npm run build
+          test -s dist/pagefind/pagefind-entry.json
+          cp -a ../build/docs/kotlin-reference dist/reference
+          python3 scripts/check-links.py dist --base "$DOCS_BASE"
