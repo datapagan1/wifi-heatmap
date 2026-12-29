@@ -141,7 +141,7 @@ class Diagnostics(private val app: Application) {
                         val json =
                             client.newCall(req).execute().use {
                                 check(it.isSuccessful) { "M-Lab discovery failed (${it.code})" }
-                                JSONObject(it.body!!.string())
+                                JSONObject(it.body.string())
                             }
                         json.getJSONArray("results").getJSONObject(0).getJSONObject("urls")
                     } else null

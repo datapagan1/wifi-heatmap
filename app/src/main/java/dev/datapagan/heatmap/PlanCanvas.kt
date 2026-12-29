@@ -35,7 +35,7 @@ fun PlanCanvas(
     markers: Boolean,
     layer: Layer,
     reset: Int,
-    gap: Wall? = null,
+    gap: List<Wall> = emptyList(),
     comparison: Boolean = false,
     tap: (Pt) -> Unit,
 ) {
@@ -227,10 +227,10 @@ fun PlanCanvas(
             }
         }
         // Dashes and end rings, so the gap in question does not rely on colour.
-        if (gap != null) {
-            val dashes = PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(), 6.dp.toPx()))
-            drawLine(accent, screen(gap.a), screen(gap.b), 4.dp.toPx(), pathEffect = dashes)
-            listOf(gap.a, gap.b).forEach {
+        val dashes = PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(), 6.dp.toPx()))
+        gap.forEach { wall ->
+            drawLine(accent, screen(wall.a), screen(wall.b), 4.dp.toPx(), pathEffect = dashes)
+            listOf(wall.a, wall.b).forEach {
                 drawCircle(accent, 6.dp.toPx(), screen(it), style = Stroke(2.dp.toPx()))
             }
         }

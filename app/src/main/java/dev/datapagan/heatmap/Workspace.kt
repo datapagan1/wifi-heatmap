@@ -100,7 +100,7 @@ fun Workspace(
     val haptic = LocalHapticFeedback.current
     val undo = retain(f.id) { mutableStateListOf<List<Wall>>() }
     val redo = retain(f.id) { mutableStateListOf<List<Wall>>() }
-    val leftOpen = retain(f.id) { mutableStateListOf<Wall>() }
+    val leftOpen = retain(f.id) { mutableStateListOf<List<Wall>>() }
     val gaps =
         if (mode == "Edit") remember(f.walls) { wallGaps(f.walls) } - leftOpen.toSet()
         else emptyList()
@@ -241,8 +241,11 @@ fun Workspace(
             val wide = maxWidth > 700.dp || maxWidth > maxHeight * 1.35f
             @Composable
             fun controls(modifier: Modifier) {
+                // A new toolbar page or survey starts at its own controls, not the previous
+                // page's scroll offset (especially when Details is much longer than Survey).
+                val scroll = key(mode, s.id) { rememberScrollState() }
                 Column(
-                    modifier.verticalScroll(rememberScrollState()).padding(vertical = 10.dp),
+                    modifier.verticalScroll(scroll).padding(vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     if (job != null) {
@@ -349,9 +352,13 @@ fun Workspace(
                                 }
                                 gaps.firstOrNull()?.let { gap ->
                                     GapQuestion(
-                                        prefs.distance((gap.b - gap.a).length()),
+                                        gap.singleOrNull()?.let {
+                                            prefs.distance((it.b - it.a).length())
+                                        },
                                         gaps.size,
-                                        { door -> edit(f.walls + gap.copy(door = door)) },
+                                        { door ->
+                                            edit(f.walls + gap.map { it.copy(door = door) })
+                                        },
                                         { leftOpen.add(gap) },
                                     )
                                 }
@@ -420,7 +427,7 @@ fun Workspace(
                         markers && before == null,
                         layer,
                         reset,
-                        gap = gaps.firstOrNull(),
+                        gap = gaps.firstOrNull().orEmpty(),
                         comparison = before != null,
                         tap = { tap(it) },
                     )
@@ -572,16 +579,25 @@ fun Workspace(
 
 @Suppress("FunctionNaming") // Compose UI entry points use PascalCase.
 @Composable
-private fun GapQuestion(width: String, left: Int, add: (door: Boolean) -> Unit, leave: () -> Unit) {
-    Text("Gap $width wide. Is it a wall or an opening?")
+private fun GapQuestion(
+    width: String?,
+    left: Int,
+    add: (door: Boolean) -> Unit,
+    leave: () -> Unit,
+) {
+    // No width means a corner, which takes two walls and cannot be an opening.
+    Text(
+        if (width == null) "Corner missing here. Complete it with two walls?"
+        else "Gap $width wide. Is it a wall or an opening?"
+    )
     Text(
         if (left == 1) "1 gap left, dashed on the plan."
         else "$left gaps left. This one is dashed on the plan.",
         style = MaterialTheme.typography.bodySmall,
     )
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button({ add(false) }) { Text("Add wall") }
-        Button({ add(true) }) { Text("Add opening") }
+        Button({ add(false) }) { Text(if (width == null) "Add walls" else "Add wall") }
+        if (width != null) Button({ add(true) }) { Text("Add opening") }
         TextButton(leave) { Text("Leave gap") }
     }
 }
@@ -638,11 +654,7 @@ private fun Details(
     if (changes > 0) Text("$changes access point changes")
     Text("Export", style = MaterialTheme.typography.titleMedium)
     if (band != null) Text("CSV and PLY exports include all bands. PNG uses the $band filter.")
-    if (prefs.identifiers)
-        Text(
-            "CSV files will include access point IDs and test destinations. These can reveal " +
-                "your location. Turn this off in Settings."
-        )
+    ExportDisclosure(prefs.identifiers)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf("PNG", "CSV", "Wi-Fi", "Geometry").forEach { kind ->
             val cloud = kind == "Wi-Fi" || kind == "Geometry"
@@ -718,4 +730,19 @@ private fun Details(
         },
         dismissButton = { TextButton({ asking = null }) { Text("Cancel") } },
     )
+}
+
+@Suppress("FunctionNaming") // Compose entry point uses PascalCase.
+@Composable
+internal fun ExportDisclosure(identifiers: Boolean) {
+    if (identifiers)
+        Text(
+            "CSV files will include access point IDs and test destinations. These can reveal " +
+                "your location. Turn this off in Settings."
+        )
+    else
+        Text(
+            "CSV files omit access point IDs and test destinations. Exported survey positions " +
+                "and measurements can still be sensitive."
+        )
 }

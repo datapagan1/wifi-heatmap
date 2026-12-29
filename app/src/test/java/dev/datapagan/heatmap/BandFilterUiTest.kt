@@ -1,6 +1,7 @@
 package dev.datapagan.heatmap
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -69,8 +70,14 @@ class BandFilterUiTest {
             .assertIsDisplayed()
         ui.onNodeWithText("Signal -60.0 dBm", substring = true).assertDoesNotExist()
 
-        press("#1")
-        press("Details")
+        // The survey chips are inside a horizontal row nested in the vertical Details
+        // panel. Scroll the parent back to its section before performing the real tap.
+        ui.onNodeWithText("Surveys · Band home").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("#1").performScrollTo().assertIsDisplayed().performClick()
+        ui.onNodeWithText("Survey").assertIsSelected().assertIsDisplayed()
+        ui.onNodeWithContentDescription("Floor plan, 2 readings", substring = true)
+            .assertIsDisplayed()
+        ui.onNodeWithText("Details").assertIsDisplayed().performClick()
         ui.onNodeWithText("2 readings", substring = true).performScrollTo().assertIsDisplayed()
         ui.onNodeWithText("Signal -62.0 dBm", substring = true)
             .performScrollTo()

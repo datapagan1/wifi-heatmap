@@ -197,6 +197,30 @@ class ExportTest {
     }
 
     @Test
+    fun identifiersOnlyAppearInOptedInCsvNeverTheNetworkName() {
+        val bssid = "aa:bb:cc:dd:ee:ff"
+        val target = "private.example"
+        val ssid = "Private network"
+        val survey =
+            Survey(
+                ssid = ssid,
+                samples = listOf(Sample(Pt(1f, 2f), rssi = -65, bssid = bssid, target = target)),
+            )
+        val off = StringWriter().also { csv(survey, false, it) }.toString()
+        val on = StringWriter().also { csv(survey, true, it) }.toString()
+        assertFalse("bssid" in off)
+        assertFalse("target" in off)
+        assertFalse(bssid in off)
+        assertFalse(target in off)
+        val rows = parse(on)
+        val header = rows.first()
+        assertEquals(bssid, rows[1][header.indexOf("bssid")])
+        assertEquals(target, rows[1][header.indexOf("target")])
+        assertFalse(ssid in off)
+        assertFalse(ssid in on)
+    }
+
+    @Test
     fun importImage() {
         val tmp = File(context.cacheDir, "test.png")
         val b = Bitmap.createBitmap(120, 60, Bitmap.Config.ARGB_8888)

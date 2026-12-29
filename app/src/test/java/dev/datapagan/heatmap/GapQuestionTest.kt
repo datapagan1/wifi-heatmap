@@ -35,9 +35,44 @@ class GapQuestionTest {
 
     private fun question() = ui.onNodeWithText("Is it a wall or an opening?", substring = true)
 
+    private fun edit(scanned: List<Wall>) {
+        await("New survey")
+        ui.runOnIdle { vm.save(Floor("Home", "Scanned", walls = scanned)) }
+        await("Scanned")
+        press("Scanned")
+        press("Edit")
+    }
+
+    @Test
+    fun missingCornerTakesTwoWallsOrNone() {
+        val b = Pt(4f, 0f)
+        val c = Pt(4f, 3f)
+        val d = Pt(0f, 3f)
+        val cut = Pt(3f, 0f)
+        val rise = Pt(4f, 1f)
+        val scanned =
+            listOf(Wall(Pt(0f, 0f), cut), Wall(rise, c), Wall(c, d), Wall(d, Pt(0f, 0f))).map {
+                it.copy(estimated = true)
+            }
+        edit(scanned)
+        await("Corner missing here.")
+        ui.onNodeWithText("Add opening").assertDoesNotExist()
+
+        press("Add walls")
+        val legs = listOf(Wall(cut, b, estimated = true), Wall(rise, b, estimated = true))
+        assertEquals(scanned + legs, walls)
+
+        press("Undo")
+        assertEquals(scanned, walls)
+        ui.onNodeWithText("Corner missing here.", substring = true).assertExists()
+
+        press("Leave gap")
+        ui.onNodeWithText("Corner missing here.", substring = true).assertDoesNotExist()
+        assertEquals(scanned, walls)
+    }
+
     @Test
     fun gapIsFilledOnlyByChoice() {
-        await("New survey")
         val a = Pt(0f, 0f)
         val b = Pt(4f, 0f)
         val c = Pt(4f, 3f)
@@ -48,10 +83,7 @@ class GapQuestionTest {
             listOf(Wall(a, left), Wall(right, b), Wall(b, c), Wall(c, d), Wall(d, a)).map {
                 it.copy(estimated = true)
             }
-        ui.runOnIdle { vm.save(Floor("Home", "Scanned", walls = scanned)) }
-        await("Scanned")
-        press("Scanned")
-        press("Edit")
+        edit(scanned)
         await("Gap 0.90 m wide.")
 
         press("Add opening")
