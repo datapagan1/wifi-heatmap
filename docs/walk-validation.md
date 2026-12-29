@@ -1,0 +1,47 @@
+# Physical Walk & Scan accuracy trial
+
+This protocol addresses [#23](https://github.com/datapagan1/wifi-heatmap/issues/23). It is a test procedure, not measured evidence. Run it on at least two supported physical phones, not emulators. Record the app commit, Android and ARCore versions, phone model, Depth support, and whether the walk is standalone or aligned to an imported plan. Keep device identifiers, addresses, SSIDs, private floor plans and raw exports off the public issue.
+
+## Route
+
+1. Tape-measure a safe, textured test space. Mark A at the start, B at least 2 m away, and at least three held-out stops along perpendicular/angled routes. Record their measured 2D coordinates in metres (X and Y, not height). Include a doorway and a return to A if practical. For an imported plan use the calibrated plan's coordinate system, and mark the same A/B in the in-app alignment tool, then return to A before starting the first recorded stop.
+2. Connect to one Wi-Fi network. Disable identifier collection and active speed tests. Start a standalone Walk & Scan; hold the phone still at each marked location, above the marker, for about 8–10 seconds, with a consistent phone height and orientation. Repeat for an imported calibrated plan. Do not start a speed test or manually add readings.
+3. At each stop record the start/end times of the **stationary** window using the same clock as the phone (Unix epoch milliseconds). Keep the windows separate, in route order. A and B must be the first two measured stops; the last stop repeats A. Record deliberate tracking interruptions and unexpected failures separately, including whether the app paused or lost readings. Do not chase live rings or move into obstacles while recording.
+4. Finish, save, and export the survey as CSV. Keep the CSV and plan locally. Repeat each device/mode at least three times, including one run with an induced tracking interruption in a safe place; do not combine interrupted and uninterrupted runs in one accuracy result. Record the elapsed duration and tracking loss count, plus any recovery or re-marking required.
+5. Check the estimated walls and doorway widths against the tape measurements independently of the position accuracy report. Do not use the wall preview or fitted wall endpoints as ground truth.
+
+Example reference CSV schema (illustrative values only, substitute measured coordinates and actual timestamps):
+
+```csv
+x_m,y_m,start_ms,end_ms
+0,0,1000,9000
+3,0,11000,19000
+3,2,21000,29000
+1,2,31000,39000
+0,2,41000,49000
+0,0,51000,59000
+```
+
+## Offline evaluation
+
+From the repository root, with Python 3 (standard library only):
+
+```sh
+python3 tools/walk_accuracy.py walk.csv waypoints.csv
+python3 tools/walk_accuracy.py imported-walk.csv imported-waypoints.csv --imported
+python3 -m unittest discover -s tools
+```
+
+The evaluator reads only the automatic sample flag, timestamp and horizontal metre coordinates. At each stationary window it takes the coordinate-wise median of at least three automatic readings; it reports the count and indices of insufficient windows. It does not silently substitute zero error or infer a tracking failure from missing Wi-Fi samples. A missing window makes the run incomplete (nonzero exit code); remaining metrics are diagnostic only. If either standalone anchor is insufficient, it reports no held-out error.
+
+For standalone scans, the first two stops supply translation and a **unit rotation**, without scaling. This puts the arbitrary AR frame into the tape-measured frame without hiding scale error. The first two stops are excluded from the error aggregate. Subsequent stops, including the return to A, are held out. The evaluator reports the absolute anchor-distance error, median and worst Euclidean horizontal error, and loop drift (distance between the first and last observed positions, independent of registration). For imported scans the app has already aligned to the plan, so no additional fitting is allowed and all stops contribute to error. The tool outputs counts and aggregate metre errors only, never raw coordinate pairs or Wi-Fi metadata.
+
+## Record the result
+
+For each run, share only a sanitized row like:
+
+| Device / OS / ARCore | Mode | Runs | Tracking losses | Complete stops | Median error | Worst error | Loop drift | Notes |
+| --- | --- | ---: | ---: | --- | ---: | ---: | ---: | --- |
+| Test device A | Standalone | 1 | — | — | — | — | — | Not yet run |
+
+Include the standalone anchor-distance error, whether Depth was available, the app commit, and any failed/repeated runs. Report per-run results, not just the best run. The provisional #21 targets (median at most 0.5 m, worst at most 1.5 m) still require owner confirmation. An incomplete run cannot demonstrate either target, and simulated geometry results cannot substitute for physical measurements.
