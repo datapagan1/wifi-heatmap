@@ -6,7 +6,7 @@
 
 `Survey` has a random ID, start timestamp, sample list, optional depth-geometry flag and the locally bound SSID. SSID binds to the first known network; an observation with no usable SSID remains network-not-verified even if a later reading is known. SSID is local metadata and is omitted from exported rows. Do not treat matching SSID as proof of the same access point.
 
-`Sample` is a position and optional metric values. It includes the capture time, automatic/manual flag, frequency and link rate, optional AP BSSID and target based on identifier preference, uncertainty flags and ping outcome. Empty or unavailable data must remain nullable; do not use zero as a missing sentinel. IDs and timestamps must survive persistence/editing as intended.
+`Sample` is a position and optional metric values. It includes the capture time, automatic/manual flag, frequency and link rate, optional AP BSSID and target based on identifier preference, uncertainty flags and ping outcome. Empty or unavailable data must remain nullable; do not use zero as a missing sentinel. Floor and survey IDs and sample timestamps must survive persistence/editing as intended; Sample itself has no independent ID.
 
 | Field | Unit / meaning |
 | --- | --- |
@@ -21,7 +21,7 @@
 | rssiUnchangedMs | Elapsed duration ms of unchanged observed RSSI; nullable for old data. |
 | apIdentityAvailable, pingOutcome | Uncertainty and probe provenance; nullable for old records. |
 
-ARCore uses Y-up world coordinates. App horizontal points map AR X/Z to plan X/Y; vertical height is relative to detected ground when available. `Registration.between` aligns two landmarks using rotation and translation, with distance consistency checks, not scale fitting. For standalone validation, X from A toward B and Y to the right while facing B; imported plan coordinates stay in that plan's frame. PLY export uses Z-up metres; unknown height projects to zero. Preferences for feet change display/entry conversion only, not canonical stored metres.
+ARCore uses Y-up world coordinates. App horizontal points map AR X/Z to plan X/Y; vertical height is relative to detected ground when available. `Registration.between` aligns two landmarks using rotation and translation, with distance consistency checks, not scale fitting. Standalone app coordinates are ARCore X/Z; the separate offline validation route chooses a reference frame with X from A toward B and Y to the right while facing B. Imported plan coordinates stay in that plan's frame. The PLY export stores height on Z and projects unknown heights to zero. The current export has a known handedness problem pending [#93](https://github.com/datapagan1/wifi-heatmap/issues/93); do not assume the PLY Y axis is directly interchangeable with the plan/CSV Y axis after the fix. Preferences for feet change display/entry conversion only, not canonical stored metres.
 
 Scale changes rescale floor dimensions, origin, wall endpoints and the horizontal sample positions of all surveys on the floor. A depth-geometry survey locks the floor scale. Preserve IDs and metric values. Do not use manual rescaling to mask camera drift.
 

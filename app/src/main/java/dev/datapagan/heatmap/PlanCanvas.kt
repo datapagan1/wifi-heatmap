@@ -18,6 +18,8 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
 import kotlin.math.*
 
+private const val MAX_DOOR_METERS = 1.2f // a wider opening has no door to swing
+
 @Composable
 fun PlanCanvas(
     modifier: Modifier,
@@ -31,6 +33,7 @@ fun PlanCanvas(
     markers: Boolean,
     layer: Layer,
     reset: Int,
+    gap: Wall? = null,
     tap: (Pt) -> Unit,
 ) {
     val (lo, hi) = remember(f, s) { f.bounds(s) }
@@ -143,7 +146,8 @@ fun PlanCanvas(
             val ink = if (bitmap != null) Color(0xff162534) else color
             if (wall.door) {
                 val d = b - a
-                drawLine(accent, a, a + Offset(-d.y, d.x), 2.dp.toPx())
+                if ((wall.b - wall.a).length() <= MAX_DOOR_METERS)
+                    drawLine(accent, a, a + Offset(-d.y, d.x), 2.dp.toPx())
                 drawLine(accent.copy(.55f), a, b, 1.dp.toPx())
             } else {
                 drawLine(
@@ -153,6 +157,14 @@ fun PlanCanvas(
                     3.dp.toPx(),
                     StrokeCap.Round,
                 )
+            }
+        }
+        // Dashes and end rings, so the gap in question does not rely on colour.
+        if (gap != null) {
+            val dashes = PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(), 6.dp.toPx()))
+            drawLine(accent, screen(gap.a), screen(gap.b), 4.dp.toPx(), pathEffect = dashes)
+            listOf(gap.a, gap.b).forEach {
+                drawCircle(accent, 6.dp.toPx(), screen(it), style = Stroke(2.dp.toPx()))
             }
         }
         if (markers)

@@ -71,13 +71,17 @@ fun Workspace(
     var alpha by rememberSaveable { mutableFloatStateOf(.72f) }
     var markers by rememberSaveable { mutableStateOf(true) }
     var reset by remember { mutableIntStateOf(0) }
-    var distance by remember { mutableStateOf<Wall?>(null) }
+    var distance by retain(f.id) { mutableStateOf<Wall?>(null) }
     var consent by remember { mutableStateOf(false) }
     var job by remember { mutableStateOf<Job?>(null) }
     var measurementError by remember { mutableStateOf<String?>(null) }
     val haptic = LocalHapticFeedback.current
     val undo = retain(f.id) { mutableStateListOf<List<Wall>>() }
     val redo = retain(f.id) { mutableStateListOf<List<Wall>>() }
+    val leftOpen = retain(f.id) { mutableStateListOf<Wall>() }
+    val gaps =
+        if (mode == "Edit") remember(f.walls) { wallGaps(f.walls) } - leftOpen.toSet()
+        else emptyList()
     val scope = rememberCoroutineScope()
     val raster by
         produceState<Raster?>(null, f, s, layer, prefs.radius, mode) {
@@ -294,6 +298,14 @@ fun Workspace(
                                     tool = it
                                     selected = null
                                 }
+                                gaps.firstOrNull()?.let { gap ->
+                                    GapQuestion(
+                                        prefs.distance((gap.b - gap.a).length()),
+                                        gaps.size,
+                                        { door -> edit(f.walls + gap.copy(door = door)) },
+                                        { leftOpen.add(gap) },
+                                    )
+                                }
                                 Text(
                                     when (tool) {
                                         "Scale" -> "Tap two points a known distance apart."
@@ -357,6 +369,7 @@ fun Workspace(
                         markers,
                         layer,
                         reset,
+                        gaps.firstOrNull(),
                         ::tap,
                     )
                     SnackbarHost(snackbar, Modifier.align(Alignment.TopCenter))
@@ -454,7 +467,7 @@ fun Workspace(
             )
         }
     distance?.let { line ->
-        var length by remember { mutableStateOf("") }
+        var length by rememberSaveable(line) { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { distance = null },
             title = { Text("Set plan scale") },
@@ -490,6 +503,22 @@ fun Workspace(
                 }
             },
         )
+    }
+}
+
+@Suppress("FunctionNaming") // Compose UI entry points use PascalCase.
+@Composable
+private fun GapQuestion(width: String, left: Int, add: (door: Boolean) -> Unit, leave: () -> Unit) {
+    Text("Gap $width wide. Is it a wall or an opening?")
+    Text(
+        if (left == 1) "1 gap left, dashed on the plan."
+        else "$left gaps left. This one is dashed on the plan.",
+        style = MaterialTheme.typography.bodySmall,
+    )
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button({ add(false) }) { Text("Add wall") }
+        Button({ add(true) }) { Text("Add opening") }
+        TextButton(leave) { Text("Leave gap") }
     }
 }
 

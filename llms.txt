@@ -2,6 +2,8 @@
 
 > Open-source experimental Android indoor Wi-Fi survey and camera mapping app. One known SSID per survey, measured positions and uncertainty-aware heatmap estimates. Manual Draw and Import work independently of Google Play services; optional AR walking requires compatible hardware and ARCore.
 
+Licensed under LGPL 2.1: https://raw.githubusercontent.com/datapagan1/wifi-heatmap/main/LICENSE.
+
 Canonical documentation is plain Markdown reviewed in the repository. Links below point to main, not a stable release. Use the actual source revision for implementation details; do not interpret simulated validation as physical accuracy or internal symbols as a public SDK.
 
 ## User guide
