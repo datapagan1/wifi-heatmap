@@ -1,32 +1,43 @@
-name: Temporary checksum generation
+name: Temporary Android 12 diagnosis
 on:
   push:
     branches: [ci/checksums-scratch]
 permissions:
   contents: read
 jobs:
-  generate:
+  build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      max-parallel: 3
-      matrix:
-        update: [kotlin24, kotlin25]
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/android
-      - name: Generate, verify and rebuild
-        run: bash ci/scratch/generate.sh "${{ matrix.update }}"
+      - run: ./gradlew -PemulatorOnly=true assembleDebug assembleDebugAndroidTest
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        if: always()
         with:
-          name: checksums-${{ matrix.update }}
-          path: |
-            gradle/verification-metadata.xml
-            gradle/libs.versions.toml
-            publisher-check.txt
-            *.log
-          retention-days: 3
+          name: device-apks
+          path: app/build/outputs/apk/**/*.apk
+          retention-days: 1
+  emulator:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        run: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: device-apks
+          path: app/build/outputs/apk
+      - run: ci/emulator 31
+      - if: always()
+        run: |
+          echo DIAG_START
+          grep -aE 'wm_(relaunch|create|destroy|restart|pause|resume|stop|on_).*heatmap|am_(anr|crash|proc_died|kill).*|configuration_changed|TestRunner|ThemeOverlay|OverlayManager|Config changes=|ANR in|am_wtf|wm_set_resumed' app/build/device/logcat.txt | cut -c1-260 | tail -150
+          echo DIAG_END

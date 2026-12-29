@@ -14,6 +14,8 @@ import okhttp3.*
 import okio.ByteString.Companion.toByteString
 import org.json.JSONObject
 
+internal data class WifiReading(val sample: Sample, val network: Network)
+
 class Diagnostics(private val app: Application) {
     private val cm = app.getSystemService(ConnectivityManager::class.java)
     private val wifi = app.getSystemService(WifiManager::class.java)
@@ -32,7 +34,7 @@ class Diagnostics(private val app: Application) {
     }
 
     @Suppress("DEPRECATION")
-    fun read(p: Pt, height: Float? = null, auto: Boolean = false): Sample {
+    internal fun read(p: Pt, height: Float? = null, auto: Boolean = false): WifiReading {
         val n = network()
         // The system may redact BSSID without precise location. Never persist its placeholder.
         val w = wifi.connectionInfo
@@ -45,16 +47,33 @@ class Diagnostics(private val app: Application) {
                 frequency = w.frequency,
                 link = w.linkSpeed.takeIf { it > 0 },
                 automatic = auto,
-                bssid = w.bssid?.takeUnless { it == "02:00:00:00:00:00" },
+                bssid = usableBssid(w.bssid),
             )
-        return sample.copy(
-            rssiUnchangedMs =
-                rssiTracker.observe(n.networkHandle, sample, SystemClock.elapsedRealtime())
+        check(cm.activeNetwork == n) { "Wi-Fi changed during reading" }
+        return WifiReading(
+            sample.copy(
+                rssiUnchangedMs =
+                    rssiTracker.observe(n.networkHandle, sample, SystemClock.elapsedRealtime())
+            ),
+            n,
         )
     }
 
-    suspend fun ping(sample: Sample, prefs: Prefs): Sample =
+    @Suppress("DEPRECATION")
+    private fun isCurrent(reading: WifiReading): Boolean {
+        if (cm.activeNetwork != reading.network) return false
+        val w = wifi.connectionInfo
+        return reading.sample.matchesConnection(
+            reading.network.networkHandle,
+            cm.activeNetwork?.networkHandle,
+            w.bssid,
+            w.frequency,
+        )
+    }
+
+    internal suspend fun ping(reading: WifiReading, prefs: Prefs): Sample =
         withContext(Dispatchers.IO) {
+            val sample = reading.sample
             if (
                 !prefs.probe ||
                     (Build.VERSION.SDK_INT >= 37 &&
@@ -62,7 +81,8 @@ class Diagnostics(private val app: Application) {
                             PackageManager.PERMISSION_GRANTED)
             )
                 return@withContext sample
-            val n = network()
+            if (!isCurrent(reading)) return@withContext sample
+            val n = reading.network
             val props = cm.getLinkProperties(n) ?: return@withContext sample
             val gateway =
                 props.routes
@@ -79,44 +99,18 @@ class Diagnostics(private val app: Application) {
             val local =
                 props.linkAddresses.firstOrNull { it.address is Inet4Address }?.address?.hostAddress
                     ?: return@withContext sample
-            val result =
-                runCatching {
-                    val process =
-                        ProcessBuilder(
-                                "/system/bin/ping",
-                                "-n",
-                                "-I",
-                                local,
-                                "-c",
-                                "3",
-                                "-i",
-                                "0.25",
-                                "-W",
-                                "1",
-                                "-w",
-                                "2",
-                                address,
-                            )
-                            .redirectErrorStream(true)
-                            .start()
-                    try {
-                        if (!process.waitFor(3, TimeUnit.SECONDS)) return@runCatching null
-                        process.inputStream.bufferedReader().use { it.readText() }
-                    } finally {
-                        process.destroy()
-                    }
-                }
-                    .getOrNull() ?: return@withContext sample
+            if (!isCurrent(reading)) return@withContext sample
+            val result = pingOutput(local, address) ?: return@withContext sample
             ensureActive()
-            if (cm.activeNetwork != n || !result.contains("packets transmitted"))
-                return@withContext sample
+            if (!isCurrent(reading)) return@withContext sample
             parsePing(result, sample, host.takeIf { prefs.identifiers })
         }
 
     suspend fun speed(p: Pt, prefs: Prefs): Sample =
         withContext(Dispatchers.IO) {
-            val n = network()
-            val sample = read(p)
+            val reading = read(p)
+            val n = reading.network
+            val sample = reading.sample
             val client =
                 OkHttpClient.Builder()
                     .socketFactory(n.socketFactory)
@@ -129,6 +123,7 @@ class Diagnostics(private val app: Application) {
                     .callTimeout(15, TimeUnit.SECONDS)
                     .build()
             try {
+                check(isCurrent(reading)) { "Wi-Fi changed during test" }
                 val urls =
                     if (prefs.server.isEmpty()) {
                         val req =
@@ -145,6 +140,7 @@ class Diagnostics(private val app: Application) {
                     } else null
                 suspend fun test(direction: String): Float {
                     ensureActive()
+                    check(isCurrent(reading)) { "Wi-Fi changed during test" }
                     val path = "/ndt/v7/$direction"
                     val url = urls?.getString("wss://$path") ?: "wss://${prefs.server}$path"
                     require(url.startsWith("wss://"))
@@ -160,7 +156,7 @@ class Diagnostics(private val app: Application) {
                 }
                 val down = test("download")
                 val up = test("upload")
-                check(n == network()) { "Wi-Fi changed during test" }
+                check(isCurrent(reading)) { "Wi-Fi changed during test" }
                 sample.copy(down = down, up = up, target = prefs.server.ifEmpty { "M-Lab" })
             } finally {
                 client.dispatcher.cancelAll()
@@ -168,6 +164,37 @@ class Diagnostics(private val app: Application) {
             }
         }
 }
+
+private const val PING_PROCESS_TIMEOUT_SECONDS = 3L
+
+private fun pingOutput(local: String, address: String): String? = runCatching {
+    val process =
+        ProcessBuilder(
+                "/system/bin/ping",
+                "-n",
+                "-I",
+                local,
+                "-c",
+                "3",
+                "-i",
+                "0.25",
+                "-W",
+                "1",
+                "-w",
+                "2",
+                address,
+            )
+            .redirectErrorStream(true)
+            .start()
+    try {
+        if (!process.waitFor(PING_PROCESS_TIMEOUT_SECONDS, TimeUnit.SECONDS))
+            return@runCatching null
+        process.inputStream.bufferedReader().use { it.readText() }
+    } finally {
+        process.destroy()
+    }
+}
+    .getOrNull()
 
 // Use server-reported received bytes for upload. Queued bytes are not throughput.
 private suspend fun transfer(

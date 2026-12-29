@@ -86,3 +86,12 @@ tasks.register("runtimeCoordinates") {
         }
     }
 }
+
+// Hilt 2.61 cannot read Kotlin 2.5 metadata. Remove this once a Hilt release supports it.
+configurations.configureEach {
+    resolutionStrategy.eachDependency {
+        if (requested.group == "org.jetbrains.kotlin" && requested.name == "kotlin-metadata-jvm") {
+            useVersion(libs.versions.kotlin.get())
+        }
+    }
+}

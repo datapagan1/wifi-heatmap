@@ -31,7 +31,7 @@ adb start-server
 pid=$!
 cleanup() {
   if kill -0 "$pid" 2>/dev/null; then
-    timeout 15 adb logcat -d >app/build/device/logcat.txt || true
+    timeout 15 adb logcat -b all -d >app/build/device/logcat.txt || true
     kill "$pid" || true
   fi
 }
