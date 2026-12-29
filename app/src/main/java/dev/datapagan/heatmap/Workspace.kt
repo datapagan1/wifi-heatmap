@@ -87,12 +87,10 @@ fun Workspace(
         val pt = selected ?: return
         job = scope.launch {
             try {
-                val result =
-                    if (speed) diag.speed(pt, prefs)
-                    else {
-                        val raw = diag.read(pt)
-                        diag.ping(raw, prefs)
-                    }
+                val reading = diag.read(pt)
+                // Validate before any external probe, and again against the current saved survey.
+                s.bindSsid(reading.ssid)
+                val result = if (speed) diag.speed(reading, prefs) else diag.ping(reading, prefs)
                 val r = if (prefs.identifiers) result else result.copy(bssid = null, target = null)
                 ensureActive()
                 val floor = vm.floors.value!!.first { it.id == f.id }
@@ -100,7 +98,9 @@ fun Workspace(
                     floor.copy(
                         surveys =
                             floor.surveys.map {
-                                if (it.id == s.id) it.copy(samples = it.samples + r) else it
+                                if (it.id == s.id)
+                                    it.bindSsid(reading.ssid).copy(samples = it.samples + r)
+                                else it
                             }
                     )
                 )
@@ -203,6 +203,11 @@ fun Workspace(
                                         else "Point selected · stay still while measuring.",
                                     style = MaterialTheme.typography.bodyMedium,
                                 )
+                                if (s.ssid == null)
+                                    Text(
+                                        "Measuring needs precise location access to verify the Wi-Fi name.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                    )
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     if (selected == null)
                                         Button({
@@ -354,7 +359,7 @@ fun Workspace(
             confirmButton = {
                 Button({
                     consent = false
-                    record(true)
+                    request { record(true) }
                 }) {
                     Text("Agree & test")
                 }
@@ -456,6 +461,16 @@ private fun Details(
     Text(
         "${DateFormat.getDateTimeInstance().format(Date(s.started))}  ·  ${s.samples.size} readings"
     )
+    Text(
+        s.ssid?.let { "Wi-Fi · ${it.removeSurrounding("\"")}" }
+            ?: if (s.samples.isEmpty()) "Wi-Fi · not measured yet"
+            else "Wi-Fi · unknown (older survey)"
+    )
+    if (s.ssid == null && s.samples.isNotEmpty())
+        Text(
+            "Start a new survey to add verified readings.",
+            style = MaterialTheme.typography.bodySmall,
+        )
     OutlinedButton({
         vm.save(f.copy(surveys = f.surveys + Survey()))
         select(f.surveys.size)

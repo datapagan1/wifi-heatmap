@@ -41,6 +41,12 @@ fun WalkScreen(
     }
     val walk = remember { Walk(context) { state = it } }
     val samples = remember { mutableStateListOf<Sample>() }
+    var base by
+        remember(f.id) {
+            mutableStateOf(
+                f.surveys.lastOrNull()?.takeIf { it.samples.isEmpty() && !it.geometry } ?: Survey()
+            )
+        }
     val path = remember { mutableStateListOf<Pt>() }
     val scope = rememberCoroutineScope()
     var lastGood by remember { mutableStateOf(state) }
@@ -82,6 +88,7 @@ fun WalkScreen(
             if (at != null) {
                 try {
                     val reading = diag.read(at.p, at.z, true)
+                    base = base.bindSsid(reading.ssid)
                     val raw =
                         if (prefs.identifiers) reading.sample else reading.sample.copy(bssid = null)
                     val i = samples.size
@@ -95,6 +102,10 @@ fun WalkScreen(
                                 if (prefs.identifiers) result
                                 else result.copy(bssid = null, target = null)
                     }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: IllegalStateException) {
+                    signal = e.message ?: "Wi-Fi unavailable"
                 } catch (_: Exception) {
                     signal = "Wi-Fi unavailable"
                 }
@@ -116,8 +127,6 @@ fun WalkScreen(
                         height = if (ground == null) null else it.height?.minus(ground),
                     )
                 }
-                val prev = f.surveys.last()
-                val base = if (prev.samples.isEmpty() && !prev.geometry) prev else Survey()
                 val geometry = walk.cloud.size > 0 && ground != null
                 val walls =
                     if (geometry)

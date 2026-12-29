@@ -34,9 +34,10 @@ Prefer a black background? Choose **Settings → OLED Black**. The map legend ke
 
 - Android can repeat cached signal readings. A router may ignore ping even when Wi-Fi works. A speed test measures the entire internet path, including your provider.
 - Connected RSSI has no measurement timestamp in Android. During frequent polling, a value that stays unchanged for at least 5 seconds is flagged as possibly stale. This is a warning, not proof: stable readings are retained in the heatmap. CSV exports include the observed unchanged duration in milliseconds (blank for older surveys).
+- Measurements bind a survey to the first verified Wi-Fi name (SSID). Roaming within that name is allowed; reconnect or start a new survey in Details if it changes. Walk & Scan pauses readings until the original network returns. Android requires precise location permission and enabled location services for a verified Wi-Fi name. Existing unnamed surveys remain readable but cannot receive new readings. The name is stored privately with the survey and omitted from exports.
 - Roaming between access points does not split a survey. If connection checks report a different network, access point or frequency, latency or throughput from that probe is not attached to the original signal reading. Access point changes on the same frequency may be undetectable when Android redacts BSSIDs.
 - AR estimates can drift or mistake furniture for walls. Closing the app before finishing can lose a walk. Scale changes apply to all surveys on the floor and are locked after a depth scan.
-- Plans and measurements stay in the app's private storage until you export them. Uninstalling clears that storage. Network IDs are off by default. Camera footage isn't saved.
+- Plans and measurements stay in the app's private storage until you export them. Uninstalling clears that storage. Access point IDs and test destinations are off by default. Camera footage isn't saved.
 - Ping uses the local router unless you set another host. Speed tests require consent. The default provider, [M-Lab](https://www.measurementlab.net/privacy/), publishes and retains test results indefinitely, including your public IP address and test time. Data limits apply separately to each direction and exclude overhead and traffic already in flight.
 
 ## Roadmap

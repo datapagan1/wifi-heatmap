@@ -152,9 +152,8 @@ fun App(vm: Maps, prefs: Prefs) {
         val needed = buildList {
             if (ar) add(Manifest.permission.CAMERA)
             if (
-                prefs.identifiers &&
-                    vm.app.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) !=
-                        PackageManager.PERMISSION_GRANTED
+                vm.app.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) !=
+                    PackageManager.PERMISSION_GRANTED
             ) {
                 add(Manifest.permission.ACCESS_COARSE_LOCATION)
                 add(Manifest.permission.ACCESS_FINE_LOCATION)
@@ -583,11 +582,14 @@ private fun Settings(p: Prefs, save: (Prefs) -> Unit, back: () -> Unit) {
             save(p.copy(cap = it.substringBefore(" ").toInt()))
         }
         Text("Privacy", style = MaterialTheme.typography.titleLarge)
-        Toggle("Record and export network identifiers", p.identifiers) {
+        Toggle("Record and export access point IDs and test destinations", p.identifiers) {
             save(p.copy(identifiers = it))
         }
         Text(
-            "Enabling this requests precise location for access point IDs and includes saved IDs and test destinations in CSV files. Plans stay on this device."
+            "Android requires precise location to read the Wi-Fi name. The app does not collect " +
+                "Android location coordinates. The survey stores the Wi-Fi name privately to prevent " +
+                "mixing networks. Enabling this option also saves access point IDs and test destinations " +
+                "and includes them in CSV. Plans stay on this device."
         )
     }
 }
