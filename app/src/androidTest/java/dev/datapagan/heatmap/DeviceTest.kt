@@ -5,7 +5,9 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.util.Log
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsSelected
@@ -34,8 +36,9 @@ class DeviceTest {
 
     // A single real Activity launch aims to avoid the API 37 emulator's task-preview graphics crash
     // when it switches between MainActivity and Compose's test EmptyActivity.
-    @Test
+    @Test(timeout = 180_000)
     fun manualSurveyAndCalibrationUseOneActivityWithoutCameraPermission() {
+        Log.i("DeviceTest", "Manual survey start")
         ui.waitUntil(30000) {
             ui.onAllNodesWithText("New survey").fetchSemanticsNodes().isNotEmpty()
         }
@@ -67,9 +70,13 @@ class DeviceTest {
             ui.activity.checkSelfPermission(Manifest.permission.CAMERA),
         )
         ui.onNodeWithContentDescription("Back").performClick()
-        checkCalibrated(Prefs(), "2")
+        Log.i("DeviceTest", "Metres calibration including activity recreation")
+        checkCalibrated(Prefs(), "2", recreate = true)
+        Log.i("DeviceTest", "Feet calibration")
         checkCalibrated(Prefs(feet = true), "6.56168")
+        Log.i("DeviceTest", "Depth scale lock")
         depthSurveyPreventsRescalingEntireFloor()
+        Log.i("DeviceTest", "All calibration assertions complete")
     }
 
     private val app
@@ -109,7 +116,7 @@ class DeviceTest {
         return vm
     }
 
-    private fun calibrate(length: String) {
+    private fun calibrate(length: String, recreate: Boolean = false) {
         val canvas = ui.onNodeWithContentDescription("Floor plan", substring = true)
         // The accessibility cursor starts at the plan centre. Choose two exactly 1 m apart.
         fun selectCursor() {
@@ -126,7 +133,23 @@ class DeviceTest {
             ui.runOnIdle { assertTrue(step.action()) }
         }
         selectCursor()
+        Log.i("DeviceTest", "Entering calibration length")
         ui.onNode(hasSetTextAction()).performTextReplacement(length)
+        if (recreate) {
+            Log.i("DeviceTest", "Recreating activity with pending calibration")
+            ui.activityRule.scenario.recreate()
+            ui.waitUntil(15000) {
+                ui.onAllNodesWithText("Actual length", substring = true)
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+            val entered =
+                ui.onNode(hasSetTextAction())
+                    .fetchSemanticsNode()
+                    .config[SemanticsProperties.EditableText]
+            assertEquals(length, entered.text)
+        }
+        Log.i("DeviceTest", "Applying calibration")
         ui.onNodeWithText("Apply").performClick()
     }
 
@@ -151,10 +174,10 @@ class DeviceTest {
         plan.recycle()
     }
 
-    private fun checkCalibrated(prefs: Prefs, length: String) {
+    private fun checkCalibrated(prefs: Prefs, length: String, recreate: Boolean = false) {
         val floor = fixture()
         val vm = open(floor, prefs)
-        calibrate(length)
+        calibrate(length, recreate)
         ui.waitUntil(5000) {
             vm.writes.value.isEmpty() && vm.floors.value!!.single { it.id == floor.id }.width > 7.9f
         }

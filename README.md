@@ -51,11 +51,11 @@ The [roadmap discussion](https://github.com/datapagan1/wifi-heatmap/issues/16) r
 | --- | --- |
 | [01 · Reliable surveys](https://github.com/datapagan1/wifi-heatmap/milestone/1) | Protect saved work, recover interruptions and test manual surveying. |
 | [02 · Wi-Fi measurements](https://github.com/datapagan1/wifi-heatmap/milestone/3) | Validate signal, actual speed and estimates between readings. |
-| [03 · AR walking](https://github.com/datapagan1/wifi-heatmap/milestone/2) | Measure drift, alignment and wall accuracy on real phones. |
+| [03 · AR walking](https://github.com/datapagan1/wifi-heatmap/milestone/2) | Build complete rooms, then measure drift, alignment and wall accuracy on real phones. |
 | [04 · Plans and sharing](https://github.com/datapagan1/wifi-heatmap/milestone/4) | Improve editing, accessibility, OLED layouts, comparisons and exports. |
 | [05 · Beta and stable release](https://github.com/datapagan1/wifi-heatmap/milestone/5) | Review privacy, performance, upgrades and beta feedback before release. |
 
-Walk & Scan is optional and experimental. AR accuracy trials do not block beta. Automatic room reconstruction is deferred until after the first stable release.
+Camera mapping with Walk & Scan is the current priority, including [building complete rooms](https://github.com/datapagan1/wifi-heatmap/issues/69). It stays experimental until its accuracy is measured on real phones. Draw and Import remain available without it.
 
 ## Build and test
 
