@@ -6,6 +6,7 @@ import android.opengl.GLES20.GL_DEPTH_TEST
 import android.opengl.GLES20.GL_FLOAT
 import android.opengl.GLES20.GL_FRAGMENT_SHADER
 import android.opengl.GLES20.GL_LINK_STATUS
+import android.opengl.GLES20.GL_NO_ERROR
 import android.opengl.GLES20.GL_POINTS
 import android.opengl.GLES20.GL_TRUE
 import android.opengl.GLES20.GL_VERTEX_SHADER
@@ -20,6 +21,7 @@ import android.opengl.GLES20.glDisableVertexAttribArray
 import android.opengl.GLES20.glDrawArrays
 import android.opengl.GLES20.glEnableVertexAttribArray
 import android.opengl.GLES20.glGetAttribLocation
+import android.opengl.GLES20.glGetError
 import android.opengl.GLES20.glGetFloatv
 import android.opengl.GLES20.glGetProgramiv
 import android.opengl.GLES20.glGetShaderiv
@@ -80,17 +82,52 @@ internal fun anchorLocalPosition(id: Int, anchor: Pose, camera: Pose): SignalPos
     return SignalPosition(id, local.tx(), local.ty(), local.tz())
 }
 
+// Overlay failures are terminal for this walk, never failures of the camera or measurement loop.
+internal enum class SignalRenderStatus {
+    Starting,
+    Ready,
+    Failed,
+}
+
+internal class SignalRenderGuard(private val report: (Exception) -> Unit = {}) {
+    @Volatile
+    var status = SignalRenderStatus.Starting
+        private set
+
+    @Suppress("TooGenericExceptionCaught") // Optional rendering must never break the survey.
+    private inline fun protect(action: () -> Unit) {
+        if (status == SignalRenderStatus.Failed) return
+        try {
+            action()
+        } catch (failure: Exception) {
+            status = SignalRenderStatus.Failed
+            runCatching { report(failure) }
+        }
+    }
+
+    fun initialize(build: () -> Unit) = protect {
+        build()
+        status = SignalRenderStatus.Ready
+    }
+
+    fun render(draw: () -> Unit) {
+        if (status == SignalRenderStatus.Ready) protect(draw)
+    }
+}
+
 /** Live, bounded display only. Anchors are GL-thread-owned; the UI publishes immutable samples. */
 internal class SignalOverlay(private val density: Float) {
     private val anchors = mutableListOf<Anchor>()
     @Volatile private var marks = emptyList<SignalMark>()
     @Volatile var enabled = true
-    @Volatile
-    var renderAvailable = false
-        private set
+    private val renderGuard = SignalRenderGuard {
+        Log.w("SignalOverlay", "AR signal overlay disabled", it)
+    }
+    val renderAvailable: Boolean
+        get() = renderGuard.status == SignalRenderStatus.Ready
 
-    val count: Int
-        get() = marks.size
+    val renderFailed: Boolean
+        get() = renderGuard.status == SignalRenderStatus.Failed
 
     private var drawnMarks: List<SignalMark>? = null
     private var batches = emptyMap<Int, FloatBuffer>()
@@ -103,6 +140,7 @@ internal class SignalOverlay(private val density: Float) {
     private var pointSize = POINT_SIZE_DP * density
 
     fun capture(session: Session, pose: Pose): SignalPosition? = runCatching {
+        if (renderFailed) return@runCatching null
         // Reuse a nearby tracked anchor, rather than one anchor for every sample.
         fun distanceSquared(anchor: Anchor): Float {
             val p = anchor.pose
@@ -139,16 +177,22 @@ internal class SignalOverlay(private val density: Float) {
         marks = appendSignalMark(marks, position, rssi, stale)
     }
 
-    fun create() {
+    fun create() = renderGuard.initialize {
         program = linkProgram()
-        renderAvailable = program != 0
+        check(program != 0) { "Could not initialize signal overlay" }
         val range = FloatArray(2)
         glGetFloatv(GL_ALIASED_POINT_SIZE_RANGE, range, 0)
         if (range[1] >= range[0] && range[0] > 0) pointSize = pointSize.coerceIn(range[0], range[1])
     }
 
     fun draw(camera: Camera) {
-        if (!enabled || program == 0 || camera.trackingState != TrackingState.TRACKING) return
+        if (!enabled) return
+        renderGuard.render {
+            if (camera.trackingState == TrackingState.TRACKING) drawMarks(camera)
+        }
+    }
+
+    private fun drawMarks(camera: Camera) {
         val snapshot = marks
         if (snapshot !== drawnMarks) {
             batches = signalBatches(snapshot).mapValues { (_, points) -> vertices(points) }
@@ -164,24 +208,28 @@ internal class SignalOverlay(private val density: Float) {
         glUniform1f(glGetUniformLocation(program, "pointSize"), pointSize)
         val position = glGetAttribLocation(program, "position")
         val color = glGetAttribLocation(program, "color")
-        glEnableVertexAttribArray(position)
-        glEnableVertexAttribArray(color)
-        for ((id, buffer) in batches) {
-            val anchor =
-                anchors.getOrNull(id)?.takeIf { it.trackingState == TrackingState.TRACKING }
-                    ?: continue
-            anchor.pose.toMatrix(model, 0)
-            Matrix.multiplyMM(mvp, 0, viewProjection, 0, model, 0)
-            glUniformMatrix4fv(matrix, 1, false, mvp, 0)
-            val stride = VERTEX_FLOATS * Float.SIZE_BYTES
-            buffer.position(0)
-            glVertexAttribPointer(position, POSITION_FLOATS, GL_FLOAT, false, stride, buffer)
-            buffer.position(POSITION_FLOATS)
-            glVertexAttribPointer(color, COLOR_FLOATS, GL_FLOAT, false, stride, buffer)
-            glDrawArrays(GL_POINTS, 0, buffer.capacity() / VERTEX_FLOATS)
+        try {
+            glEnableVertexAttribArray(position)
+            glEnableVertexAttribArray(color)
+            for ((id, buffer) in batches) {
+                val anchor =
+                    anchors.getOrNull(id)?.takeIf { it.trackingState == TrackingState.TRACKING }
+                        ?: continue
+                anchor.pose.toMatrix(model, 0)
+                Matrix.multiplyMM(mvp, 0, viewProjection, 0, model, 0)
+                glUniformMatrix4fv(matrix, 1, false, mvp, 0)
+                val stride = VERTEX_FLOATS * Float.SIZE_BYTES
+                buffer.position(0)
+                glVertexAttribPointer(position, POSITION_FLOATS, GL_FLOAT, false, stride, buffer)
+                buffer.position(POSITION_FLOATS)
+                glVertexAttribPointer(color, COLOR_FLOATS, GL_FLOAT, false, stride, buffer)
+                glDrawArrays(GL_POINTS, 0, buffer.capacity() / VERTEX_FLOATS)
+            }
+        } finally {
+            glDisableVertexAttribArray(position)
+            glDisableVertexAttribArray(color)
         }
-        glDisableVertexAttribArray(position)
-        glDisableVertexAttribArray(color)
+        check(glGetError() == GL_NO_ERROR) { "OpenGL signal overlay error" }
     }
 
     fun release() {

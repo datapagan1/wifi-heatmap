@@ -6,6 +6,9 @@ import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
@@ -206,18 +209,13 @@ fun WalkScreen(
                 )
                 Text("$signal  ·  ${samples.size} readings")
                 Text(base.networkLabel(), style = MaterialTheme.typography.bodySmall)
-                if (showSignal && walk.signalOverlay.renderAvailable) {
-                    Text(
-                        "AR dots: -90 dBm purple to -40 dBm yellow; hollow = possibly stale.",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    Text(
-                        "Retained measured dots: ${walk.signalOverlay.count}/${samples.size} · no occlusion",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-                if (showSignal && !walk.signalOverlay.renderAvailable)
+                if (transform != null && walk.signalOverlay.renderFailed)
                     Text("AR dots unavailable", style = MaterialTheme.typography.bodySmall)
+                else if (transform != null && showSignal && walk.signalOverlay.renderAvailable)
+                    Text(
+                        "Dots: -90 dBm purple, -40 yellow; hollow may be stale.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                 Text(
                     if (state.depth) "${state.count} depth points"
                     else "Plane tracking · no depth cloud"
@@ -312,17 +310,28 @@ fun WalkScreen(
                             else "Live plane preview only. Check the saved wall estimates.",
                             style = MaterialTheme.typography.bodySmall,
                         )
-                    TextButton({ showSignal = !showSignal }) {
-                        Text(if (showSignal) "Hide AR signal" else "Show AR signal")
-                    }
                     Text(
                         "Move slowly. Watch your surroundings.",
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
+                ) {
                     TextButton({ leave() }, enabled = !saving) { Text("Manual") }
                     if (transform != null) {
+                        if (walk.signalOverlay.renderAvailable)
+                            IconToggleButton(
+                                checked = showSignal,
+                                onCheckedChange = { showSignal = it },
+                            ) {
+                                Icon(
+                                    if (showSignal) Icons.Rounded.Visibility
+                                    else Icons.Rounded.VisibilityOff,
+                                    contentDescription =
+                                        if (showSignal) "Hide AR signal" else "Show AR signal",
+                                )
+                            }
                         FilledTonalButton(
                             {
                                 if (!paused) checkpoint(force = true)

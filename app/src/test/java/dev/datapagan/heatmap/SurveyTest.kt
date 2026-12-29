@@ -157,6 +157,23 @@ class SurveyTest {
         }
     }
 
+    // Seen from above, plan y points down, so it is negative in the right-handed exports.
+    @Test
+    fun plyExportsAreNotMirrored() {
+        val p = Pt(3f, 2f)
+        val tmp = File.createTempFile("vox", ".xyz")
+        try {
+            writeCloud(tmp, listOf(Point3(p, 1f)))
+            val s = Survey(samples = listOf(Sample(p, rssi = -60, height = 1f)))
+            for (geometry in listOf(tmp, null)) {
+                val out = StringWriter().also { ply(s, geometry, it) }.toString()
+                assertTrue(out.substringAfter("end_header\n").startsWith("3.0 -2.0 1.0"))
+            }
+        } finally {
+            tmp.delete()
+        }
+    }
+
     @Test
     fun ramps() {
         for (layer in Layer.entries) {

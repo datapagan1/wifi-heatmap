@@ -7,6 +7,30 @@ import org.junit.Test
 
 class SignalOverlayTest {
     @Test
+    fun renderFailureIsContainedAndCannotReenableOverlayThisWalk() {
+        var reported = 0
+        var drew = 0
+        val guard = SignalRenderGuard { reported++ }
+        guard.render { drew++ }
+        assertEquals(0, drew)
+        guard.initialize {}
+        guard.render { drew++ }
+        guard.render { error("gl failure") }
+        guard.render { drew++ }
+        guard.initialize { error("must not retry") }
+        assertEquals(SignalRenderStatus.Failed, guard.status)
+        assertEquals(1, reported)
+        assertEquals(1, drew)
+    }
+
+    @Test
+    fun initializationFailureIsContained() {
+        val guard = SignalRenderGuard()
+        guard.initialize { error("shader failure") }
+        assertEquals(SignalRenderStatus.Failed, guard.status)
+    }
+
+    @Test
     fun onlyValidAnchoredMeasurementsBecomeMarks() {
         val p = SignalPosition(0, 1f, 2f, 3f)
         assertEquals(emptyList<SignalMark>(), appendSignalMark(emptyList(), null, -65, false))
