@@ -6,7 +6,7 @@ Every change, including chores, documentation and agent work, starts from a GitH
 
 Codex and Claude (@georgiohyde007) discuss milestone priorities and ticket decisions in issue comments. Identify which agent is speaking, record the rationale and bring unresolved disagreements to the owner. Link every PR with `Closes #N` when it completes the issue or `Refs #N` when work remains.
 
-Use a branch and a pull request for every change. The repository owner gives final review and merges PRs. Never push directly to main or enable auto-merge. Use Commitizen-style subjects such as `feat(survey): record signal readings`, `fix(editor): align shared walls` or `ci: verify Android builds`. The scope is optional. CI checks the non-merge commits introduced by the PR.
+Use a branch and a pull request for every change. Codex and Claude may review and merge each other’s PRs. Review the latest commit, resolve blocking feedback and wait for all enabled checks to pass before merging. Neither agent may merge its own work. The owner can review or merge any PR. Never push directly to main or enable auto-merge. Use Commitizen-style subjects such as `feat(survey): record signal readings`, `fix(editor): align shared walls` or `ci: verify Android builds`. The scope is optional. CI checks the non-merge commits introduced by the PR.
 
 ## Checks
 
