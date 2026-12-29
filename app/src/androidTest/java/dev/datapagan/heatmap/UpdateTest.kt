@@ -3,6 +3,7 @@ package dev.datapagan.heatmap
 import android.app.Application
 import android.content.pm.ApplicationInfo
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -30,10 +31,13 @@ class UpdateTest {
                 ),
         )
 
-    // The ordinary debug test run has no earlier install to check.
+    // Only ci/emulator's rehearsal has an earlier install to check. A debuggable app must fail
+    // there, because a skipped test also ends in "OK (1 test)".
     @Before
-    fun releaseOnly() =
-        assumeTrue(app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0)
+    fun rehearsalOnly() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("releaseRehearsal") == "true")
+        assertEquals(0, app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE)
+    }
 
     @Test
     fun saveFloor() = runBlocking {

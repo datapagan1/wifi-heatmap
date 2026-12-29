@@ -108,26 +108,29 @@ version() {
     awk -F'[= ]+' '$2 == "versionCode" && !seen++ { print $3 }'
 }
 run_test() {
-  timeout 120 adb shell am instrument -w -e class "$app.UpdateTest#$1" \
-    "$app.test/androidx.test.runner.AndroidJUnitRunner" | tee app/build/device/update.txt
-  grep -Eq '^OK \(1 test\)' app/build/device/update.txt
+  timeout 120 adb shell am instrument -w -e releaseRehearsal true -e class "$app.UpdateTest#$1" \
+    "$app.test/androidx.test.runner.AndroidJUnitRunner" | tee "app/build/device/$2.txt"
+  grep -Eq '^OK \(1 test\)' "app/build/device/$2.txt"
 }
 # The debug packages have another key.
 timeout 30 adb uninstall "$app.test"
 timeout 30 adb uninstall "$app"
 install old
 install test
-old=$(version)
-run_test saveFloor
+# The version codes of appVersion and of ci/rehearse's 99999.0.0.
+IFS=. read -r major minor patch <<<"$(sed -n 's/^appVersion=//p' gradle.properties)"
+old=$((major * 10000 + minor * 100 + patch))
+[[ $(version) == "$old" ]]
+run_test saveFloor 1-saved
 if refused=$(install other-key 2>&1); then
   echo "An APK signed with a different key replaced the app"
   exit 1
 fi
 grep -F INSTALL_FAILED_UPDATE_INCOMPATIBLE <<<"$refused"
 [[ $(version) == "$old" ]]
-run_test savedFloorIsStillThere
+run_test savedFloorIsStillThere 2-other-key-refused
 install new
 new=$(version)
 echo "versionCode $old -> $new"
-(( new > old ))
-run_test savedFloorIsStillThere
+[[ $new == 999990000 ]]
+run_test savedFloorIsStillThere 3-updated
