@@ -1,7 +1,10 @@
 package dev.datapagan.heatmap
 
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -99,6 +102,66 @@ class ThroughputTest {
             job.cancelAndJoin()
             assertTrue(cancelled.cancelled)
         }
+    }
+
+    @Test
+    fun observedConnectionChangeCancelsAnInProgressOrStalledTransfer() = runBlocking {
+        withTimeout(5_000) {
+            for (upload in listOf(false, true)) {
+                val current = AtomicBoolean(true)
+                val started = CompletableDeferred<FakeSocket>()
+                val factory = FakeFactory { listener, socket, request ->
+                    listener.onOpen(socket, response(request))
+                    // No further callbacks: the independently polled identity must stop it.
+                    started.complete(socket)
+                }
+                val measured = async {
+                    runCatching {
+                        whileConnectionCurrent(current::get) {
+                            transfer(factory, request(), upload, 1_000_000)
+                        }
+                    }
+                }
+                val socket = started.await()
+                current.set(false)
+                assertEquals(
+                    "Wi-Fi changed during test",
+                    measured.await().exceptionOrNull()?.message,
+                )
+                assertTrue(socket.cancelled)
+            }
+        }
+    }
+
+    @Test
+    fun connectionChangeBeforeOpeningOrAfterFinalFrameCannotReturnRate() = runBlocking {
+        val current = AtomicBoolean(false)
+        var opened = false
+        var now = 100L
+        lateinit var socket: FakeSocket
+        val factory = FakeFactory { listener, fake, request ->
+            opened = true
+            socket = fake
+            listener.onOpen(fake, response(request))
+            now += 1_000_000L
+            listener.onMessage(fake, ByteArray(100).toByteString())
+            current.set(false)
+        }
+        val before = runCatching {
+            whileConnectionCurrent(current::get) {
+                transfer(factory, request(), false, 100) { now }
+            }
+        }
+        assertEquals("Wi-Fi changed during test", before.exceptionOrNull()?.message)
+        assertTrue(!opened)
+        current.set(true)
+        val after = runCatching {
+            whileConnectionCurrent(current::get) {
+                transfer(factory, request(), false, 100) { now }
+            }
+        }
+        assertEquals("Wi-Fi changed during test", after.exceptionOrNull()?.message)
+        assertTrue(socket.cancelled)
     }
 
     @Test

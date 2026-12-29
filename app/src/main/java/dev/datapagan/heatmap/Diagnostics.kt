@@ -158,7 +158,9 @@ class Diagnostics(private val app: Application) {
                             .header("Sec-WebSocket-Protocol", "net.measurementlab.ndt.v7")
                             .build()
                     return withTimeout(20000) {
-                        transfer(client, req, direction == "upload", prefs.cap * 1_000_000L)
+                        whileConnectionCurrent({ isCurrent(reading) }) {
+                            transfer(client, req, direction == "upload", prefs.cap * 1_000_000L)
+                        }
                     }
                 }
                 val down = test("download")
@@ -202,6 +204,32 @@ private fun pingOutput(local: String, address: String): String? = runCatching {
     }
 }
     .getOrNull()
+
+private const val CONNECTION_CHECK_MS = 250L
+
+// Poll independently of WebSocket callbacks: a stalled transfer may have no frames at all.
+// A failed child check cancels the enclosing transfer, which closes its socket in finally.
+internal suspend fun <T> whileConnectionCurrent(
+    current: () -> Boolean,
+    operation: suspend () -> T,
+): T = coroutineScope {
+    fun checkConnection() = check(current()) { "Wi-Fi changed during test" }
+    checkConnection()
+    val monitor =
+        launch(Dispatchers.IO) {
+            while (isActive) {
+                delay(CONNECTION_CHECK_MS)
+                checkConnection()
+            }
+        }
+    try {
+        val result = operation()
+        checkConnection()
+        result
+    } finally {
+        monitor.cancel()
+    }
+}
 
 // Use server-reported received bytes for upload. Queued bytes are not throughput.
 internal suspend fun transfer(
