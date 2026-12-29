@@ -1,8 +1,8 @@
-# Privacy, storage, exports and recovery
+# Privacy, storage, backup, exports and recovery
 
 ## Data and permissions
 
-Plans, measurements, survey names and network name metadata are stored privately on the device until exported. Camera footage is not saved. Camera permission is for Walk & Scan. Manual surveys do not need it. The ARCore compatibility/runtime path can contact Google; manual fallback does not require the AR runtime.
+Plans, measurements, survey names and network name metadata are stored privately on the device until you export or back them up. Camera footage is not saved. Camera permission is for Walk & Scan. Manual surveys do not need it. The ARCore compatibility/runtime path can contact Google; manual fallback does not require the AR runtime.
 
 Precise location is optional and affects SSID/BSSID availability. The app requests it only when identifier collection is enabled; alternatively grant the app precise location through Android settings while leaving identifier persistence off. Even a granted permission may not expose every identifier. With identifier collection off, BSSID and probe destinations are not retained; enabling it permits those identifiers to be stored and exported. Unknown network names remain explicitly unverified. Android API 37 can require local-network permission for ping probes. Disabling probing still permits signal measurements.
 
@@ -16,7 +16,28 @@ Ping uses the local gateway unless configured otherwise and is enabled by defaul
 
 Use Details to export PNG (visual map with metric/legend), CSV (sample rows), Wi-Fi PLY (spatial readings) or, where a depth survey is available, geometry PLY. CSV and PLY coordinates are stored in metres; changing the on-screen units does not change these exports. PLY stores height on Z; unknown heights are projected to zero. PLY Y has the opposite sign to CSV Y so that 3D viewers do not mirror the plan. PLY files exported by builds from before this fix ([#93](https://github.com/datapagan1/wifi-heatmap/issues/93)) are mirrored; export them again. CSV text resembling spreadsheet formulas is escaped as a precaution; treat shared files as untrusted input.
 
-Exports are not a complete restorable database backup. In-app backup/restore is tracked in [#30](https://github.com/datapagan1/wifi-heatmap/issues/30). Uninstalling or clearing app storage removes its private files; export what you need before doing so.
+Exports cannot be loaded back into the app. Use a backup for that.
+
+## Back up and restore a floor
+
+A backup is one ZIP file with one floor: its plan, walls, doors, surveys, readings and depth scans. **The file is not encrypted.** It contains your home layout and readings, so keep it somewhere private.
+
+To back up:
+
+1. Open the floor and choose **Details**.
+2. Tap **Back up floor**, read the warning, then tap **Choose location**.
+3. Wait for **Backup saved.** If the app reports an error, do not rely on that file.
+
+To restore, for example after a fresh install:
+
+1. On the first screen, tap **Restore floor from backup**.
+2. Pick the ZIP file.
+
+Restore always adds a new floor and never changes an existing one. If the name is taken, " (restored)" is added to it.
+
+A backup leaves out network names, access point IDs, test destinations and app settings. Restored readings therefore show **network not verified**. The first new reading binds the survey to the network you are on then, so start a new survey if that may be a different network. A file made by a newer version of the app, a damaged file or a very large floor is refused.
+
+Uninstalling or clearing app storage removes the app's private files. Back up each floor you want to keep before doing so.
 
 ## Recover or retry
 

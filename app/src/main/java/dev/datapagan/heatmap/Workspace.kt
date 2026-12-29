@@ -628,6 +628,7 @@ private fun Details(
                 Text(kind + if (cloud) " PLY" else "")
             }
         }
+        BackupButton(vm, f)
     }
     visible.samples.asReversed().take(50).forEach {
         Text(

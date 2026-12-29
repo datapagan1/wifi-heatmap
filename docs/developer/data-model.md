@@ -33,4 +33,22 @@ Scale changes rescale floor dimensions, origin, wall endpoints and the horizonta
 - `WalkDraft` records the projected survey and optional estimated walls/bounds. Standalone walks can update the plan; aligned walks preserve the imported/drawn plan. On recovery or normal finish, merge the draft with the appropriate survey history and clear it. Checkpoints do not promise recovery of live AR tracking or unsaved depth geometry.
 - Deletion writes database state first, then removes only unreferenced private assets after considering committed and local references. Markers support deferred deletion. Unreadable records protect potentially shared data. On corrupt DB, keep original files; successive fresh starts use new numbered database files rather than wiping history.
 
+## Floor backup format
+
+`Backup.kt` writes one floor to a ZIP file. It is not encrypted.
+
+| Entry | Contents | Limit (decompressed) |
+| --- | --- | --- |
+| `floor.json` | `{"version":1,"floor":Floor}`, the same serialized model as the database | 16 MiB |
+| `plan.png` | The plan image, present only if `floor.image` | 32 MiB, at most 2400 pixels per side |
+| `geometry-<n>.xyz` | Depth points of `floor.surveys[n]` (from 0), present only if its `geometry` is true; big-endian float triples | 180,000 points x 12 bytes |
+
+The whole archive is limited to 64 MiB and 256 entries. A floor may have at most 2,000 walls after openings are cut, 100,000 samples and 1,000 surveys. Backup applies the same checks as restore.
+
+Backup removes `Sample.bssid`, `Sample.target`, `Survey.ssid` and `walkDraft`, and sets `hasUnverifiedReadings` on surveys with readings. It refuses a floor with an unfinished walk draft. App settings are not included.
+
+Restore validates every entry before writing, removes the same private fields again in case the file was edited, gives the floor and surveys new IDs, writes the files and then the record, and removes its own files if the record is not stored. Entry names are only compared with the expected ones, never used as paths. Other entries are ignored, except that path-like names (`..`, a leading `/` or a backslash) and duplicates are rejected. If the process is killed during a restore, unused files can remain in private storage; no floor appears.
+
+Raise `version` when an older app could not read a new backup, including when a serialized field is added. Keep reading older versions.
+
 When changing serialized fields, maintain defaults and test historical records. If schema changes become necessary, plan an explicit migration with regression tests; never silently drop private data. Do not persist BSSID or probe destinations unless identifiers are enabled. See [user privacy](../user-guide/privacy-and-recovery.md).

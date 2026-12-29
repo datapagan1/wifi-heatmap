@@ -10,7 +10,7 @@ import java.io.OutputStream
 import kotlin.math.*
 import kotlinx.coroutines.*
 
-private const val MAX_PLAN_EDGE = 2400
+internal const val MAX_PLAN_EDGE = 2400
 private const val BAND_BASELINE = 55 // below the PNG legend
 
 internal fun loadPdf(fd: ParcelFileDescriptor, page: Int): Bitmap = fd.use {

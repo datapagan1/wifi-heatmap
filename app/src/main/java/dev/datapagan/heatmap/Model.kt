@@ -5,6 +5,7 @@ import kotlin.math.*
 import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 
 @Serializable
 data class Pt(val x: Float, val y: Float) {
@@ -68,9 +69,13 @@ private fun Wall.cutOpening(opening: Wall): List<Wall> {
 
 // Adjacent rooms often describe the same edge in opposite directions. A door takes
 // precedence over every overlapping edge, regardless of which room was drawn first.
-fun List<Wall>.resolveOpenings(): List<Wall> {
+// Each door can split every wall it overlaps, so the limit applies while cutting.
+fun List<Wall>.resolveOpenings(limit: Int = Int.MAX_VALUE): List<Wall> {
     val doors = filter(Wall::door)
-    val segments = doors.fold(this) { walls, opening -> walls.flatMap { it.cutOpening(opening) } }
+    val segments =
+        doors.fold(this) { walls, opening ->
+            walls.flatMap { it.cutOpening(opening) }.also { require(it.size <= limit) }
+        }
     return segments.distinctBy {
         if (it.a.x < it.b.x || (it.a.x == it.b.x && it.a.y <= it.b.y)) it
         else it.copy(a = it.b, b = it.a)
@@ -173,6 +178,12 @@ data class Floor(
             Pt(points.maxOf { it.x }, points.maxOf { it.y })
     }
 }
+
+private const val PART_CHARS = 120_000
+
+// The database records of a floor; see Part.
+internal fun Floor.parts() =
+    Json.encodeToString(this).chunked(PART_CHARS).mapIndexed { i, text -> Part(id, i, text) }
 
 enum class Layer(val title: String, val unit: String, val poor: Float, val good: Float) {
     Signal("Signal", "dBm", -90f, -40f),
