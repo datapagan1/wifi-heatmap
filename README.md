@@ -31,7 +31,7 @@
 - Map one Wi-Fi name (SSID) per survey, including roaming between its access points. This is not a scanner or an AP identity/security detector.
 - Export PNG heatmaps, CSV readings or PLY spatial data. Use floor backups to restore your work.
 
-**Privacy:** plans and readings stay on your device unless exported. Backups are unencrypted; ping is enabled by default, and consent-based M-Lab speed tests publish results. [Read the privacy and recovery guide](docs/user-guide/privacy-and-recovery.md).
+**Privacy:** plans and readings stay on your device unless exported. Uninstalling deletes saved surveys, so back up first; backups are unencrypted. Ping is on by default. Speed tests ask first; M-Lab publishes results, including your public IP address. [Read the privacy and recovery guide](docs/user-guide/privacy-and-recovery.md).
 
 ## Try it
 
