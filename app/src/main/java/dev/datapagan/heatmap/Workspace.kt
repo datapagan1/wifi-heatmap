@@ -241,8 +241,11 @@ fun Workspace(
             val wide = maxWidth > 700.dp || maxWidth > maxHeight * 1.35f
             @Composable
             fun controls(modifier: Modifier) {
+                // A new toolbar page or survey starts at its own controls, not the previous
+                // page's scroll offset (especially when Details is much longer than Survey).
+                val scroll = key(mode, s.id) { rememberScrollState() }
                 Column(
-                    modifier.verticalScroll(rememberScrollState()).padding(vertical = 10.dp),
+                    modifier.verticalScroll(scroll).padding(vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     if (job != null) {
@@ -638,11 +641,7 @@ private fun Details(
     if (changes > 0) Text("$changes access point changes")
     Text("Export", style = MaterialTheme.typography.titleMedium)
     if (band != null) Text("CSV and PLY exports include all bands. PNG uses the $band filter.")
-    if (prefs.identifiers)
-        Text(
-            "CSV files will include access point IDs and test destinations. These can reveal " +
-                "your location. Turn this off in Settings."
-        )
+    ExportDisclosure(prefs.identifiers)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf("PNG", "CSV", "Wi-Fi", "Geometry").forEach { kind ->
             val cloud = kind == "Wi-Fi" || kind == "Geometry"
@@ -718,4 +717,19 @@ private fun Details(
         },
         dismissButton = { TextButton({ asking = null }) { Text("Cancel") } },
     )
+}
+
+@Suppress("FunctionNaming") // Compose entry point uses PascalCase.
+@Composable
+internal fun ExportDisclosure(identifiers: Boolean) {
+    if (identifiers)
+        Text(
+            "CSV files will include access point IDs and test destinations. These can reveal " +
+                "your location. Turn this off in Settings."
+        )
+    else
+        Text(
+            "CSV files omit access point IDs and test destinations. Exported survey positions " +
+                "and measurements can still be sensitive."
+        )
 }
