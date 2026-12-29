@@ -1,0 +1,166 @@
+package dev.datapagan.heatmap
+
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import okio.ByteString
+import okio.ByteString.Companion.toByteString
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class ThroughputTest {
+    @Test
+    fun downloadUsesReferenceBytesAndClockAndStopsAtCap() = runBlocking {
+        withTimeout(5_000) {
+            val cap = 1_000_000L
+            var now = 100L
+            lateinit var socket: FakeSocket
+            val factory = FakeFactory { listener, fake, request ->
+                socket = fake
+                listener.onOpen(fake, response(request))
+                now += 500_000_000L
+                repeat(2) { listener.onMessage(fake, ByteArray(500_000).toByteString()) }
+            }
+
+            assertEquals(16f, transfer(factory, request(), false, cap) { now }, .001f)
+            assertTrue(socket.cancelled)
+        }
+    }
+
+    @Test
+    fun finalFrameMayExceedCapAndRateUsesBytesActuallyReceived() = runBlocking {
+        withTimeout(5_000) {
+            val cap = 1_000_000L
+            var now = 0L
+            val factory = FakeFactory { listener, socket, request ->
+                listener.onOpen(socket, response(request))
+                now = 500_000_000L
+                listener.onMessage(socket, ByteArray(1_200_000).toByteString())
+            }
+
+            assertEquals(19.2f, transfer(factory, request(), false, cap) { now }, .001f)
+        }
+    }
+
+    @Test
+    fun uploadUsesServerAcknowledgedBytesAndElapsedTime() = runBlocking {
+        withTimeout(5_000) {
+            val cap = 1_000_000L
+            lateinit var socket: FakeSocket
+            val factory = FakeFactory { listener, fake, request ->
+                socket = fake
+                fake.onSend = {
+                    if (fake.sentBytes >= cap) {
+                        listener.onMessage(
+                            fake,
+                            """{"AppInfo":{"ElapsedTime":250000,"NumBytes":750000}}""",
+                        )
+                        listener.onClosing(fake, 1000, "done")
+                    }
+                }
+                listener.onOpen(fake, response(request))
+            }
+
+            assertEquals(24f, transfer(factory, request(), true, cap), .001f)
+            assertEquals(cap, socket.sentBytes)
+            assertTrue(socket.cancelled)
+        }
+    }
+
+    @Test
+    fun timeoutAndCancellationCloseTheSocket() = runBlocking {
+        withTimeout(5_000) {
+            lateinit var timedOut: FakeSocket
+            val timeoutFactory = FakeFactory { _, socket, _ -> timedOut = socket }
+            val failure = runCatching {
+                withTimeout(50) { transfer(timeoutFactory, request(), false, 1_000_000) }
+            }
+            assertTrue(failure.exceptionOrNull() is TimeoutCancellationException)
+            assertTrue(timedOut.cancelled)
+
+            lateinit var cancelled: FakeSocket
+            val cancelFactory = FakeFactory { _, socket, _ -> cancelled = socket }
+            val job =
+                launch(start = CoroutineStart.UNDISPATCHED) {
+                    transfer(cancelFactory, request(), false, 1_000_000)
+                }
+            job.cancelAndJoin()
+            assertTrue(cancelled.cancelled)
+        }
+    }
+
+    @Test
+    fun closedEndpointWithoutBytesFailsInsteadOfReportingRate() = runBlocking {
+        withTimeout(5_000) {
+            lateinit var closedSocket: FakeSocket
+            val factory = FakeFactory { listener, socket, request ->
+                closedSocket = socket
+                listener.onOpen(socket, response(request))
+                listener.onClosing(socket, 1000, "done")
+            }
+
+            val failure = runCatching {
+                transfer(factory, request(), false, 1_000_000)
+            }
+            assertEquals("No throughput data", failure.exceptionOrNull()?.message)
+            assertTrue(closedSocket.cancelled)
+        }
+    }
+
+    private fun request() = Request.Builder().url("https://example.test/ndt").build()
+
+    private fun response(request: Request) =
+        Response.Builder()
+            .request(request)
+            .protocol(Protocol.HTTP_1_1)
+            .code(101)
+            .message("Switching Protocols")
+            .build()
+
+    private class FakeFactory(
+        private val connect: (WebSocketListener, FakeSocket, Request) -> Unit
+    ) : WebSocket.Factory {
+        override fun newWebSocket(request: Request, listener: WebSocketListener): WebSocket {
+            val socket = FakeSocket(request)
+            connect(listener, socket, request)
+            return socket
+        }
+    }
+
+    private class FakeSocket(private val request: Request) : WebSocket {
+        var sentBytes = 0L
+        var cancelled = false
+        var onSend: (ByteString) -> Unit = {}
+
+        override fun request() = request
+
+        override fun queueSize() = 0L
+
+        override fun send(text: String) = false
+
+        override fun send(bytes: ByteString): Boolean {
+            if (cancelled) return false
+            sentBytes += bytes.size
+            onSend(bytes)
+            return true
+        }
+
+        override fun close(code: Int, reason: String?) = true
+
+        override fun cancel() {
+            cancelled = true
+        }
+    }
+}

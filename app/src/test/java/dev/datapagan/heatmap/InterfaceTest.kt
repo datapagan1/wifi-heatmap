@@ -2,6 +2,7 @@ package dev.datapagan.heatmap
 
 import android.app.Activity
 import android.content.Intent
+import android.net.ConnectivityManager
 import android.net.Uri
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
@@ -233,6 +234,42 @@ class InterfaceTest {
 
     private fun shown(text: String) =
         ui.waitUntil(15000) { ui.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+
+    @Suppress("DEPRECATION")
+    @Test
+    fun dismissingSpeedTestConsentDoesNotStartMeasurement() {
+        ui.waitUntil(15000) {
+            ui.onAllNodesWithText("New survey").fetchSemanticsNodes().isNotEmpty()
+        }
+        val vm = ViewModelProvider(ui.activity)[Maps::class.java]
+        val floor = Floor("Test home", "Ground")
+        ui.runOnIdle {
+            vm.save(floor)
+            shadowOf(ui.activity.application.getSystemService(ConnectivityManager::class.java))
+                .setActiveNetworkInfo(null)
+        }
+        ui.onNodeWithText(floor.name).performScrollTo().performClick()
+        ui.onNodeWithContentDescription("Floor plan", substring = true).performTouchInput {
+            click(center)
+        }
+        ui.onNodeWithText("Speed test").performScrollTo().performClick()
+        ui.onNodeWithText("Run internet speed test?").assertIsDisplayed()
+        ui.onNodeWithText("Cancel").performClick()
+        ui.onNodeWithText("Run internet speed test?").assertDoesNotExist()
+        ui.onNodeWithText("Point selected · stay still while measuring.").assertIsDisplayed()
+        ui.onNodeWithText("Measuring · stay at the selected point").assertDoesNotExist()
+        ui.onNodeWithText("Connect to Wi-Fi before measuring.").assertDoesNotExist()
+        assertTrue(vm.floors.value!!.single().surveys.single().samples.isEmpty())
+
+        ui.onNodeWithText("Speed test").performScrollTo().performClick()
+        ui.onNodeWithText("Agree & test").performClick()
+        ui.waitUntil(5000) {
+            ui.onAllNodesWithText("Connect to Wi-Fi before measuring.")
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+        assertTrue(vm.floors.value!!.single().surveys.single().samples.isEmpty())
+    }
 
     @Test
     fun drawAndReopen() {

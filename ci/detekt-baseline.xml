@@ -2,7 +2,7 @@
 <SmellBaseline>
   <ManuallySuppressedIssues/>
   <CurrentIssues>
-    <ID>ComplexCondition:Diagnostics.kt$&lt;no name provided&gt;$isActive &amp;&amp; !result.isCompleted &amp;&amp; sent &lt; cap &amp;&amp; System.nanoTime() - start &lt; 10_000_000_000L</ID>
+    <ID>ComplexCondition:Diagnostics.kt$&lt;no name provided&gt;$isActive &amp;&amp; !result.isCompleted &amp;&amp; sent &lt; cap &amp;&amp; nowNanos() - start &lt; 10_000_000_000L</ID>
     <ID>CyclomaticComplexMethod:Diagnostics.kt$Diagnostics$suspend fun ping(sample: Sample, prefs: Prefs): Sample</ID>
     <ID>CyclomaticComplexMethod:MainActivity.kt$@Composable fun App(vm: Maps, prefs: Prefs)</ID>
     <ID>CyclomaticComplexMethod:MainActivity.kt$@Composable private fun Create( vm: Maps, floors: List&lt;Floor&gt;, back: () -&gt; Unit, finish: (Floor, String) -&gt; Unit, )</ID>
