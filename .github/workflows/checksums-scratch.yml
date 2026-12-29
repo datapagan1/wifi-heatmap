@@ -26,7 +26,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        run: [1, 2, 3, 4, 5, 6]
+        api: ['31']
+        run: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+        include:
+          - {api: '29', run: 101}
+          - {api: '29', run: 102}
+          - {api: '33', run: 103}
+          - {api: '33', run: 104}
+          - {api: '35', run: 105}
+          - {api: '35', run: 106}
+          - {api: '37.0', run: 107}
+          - {api: '37.0', run: 108}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -35,9 +45,10 @@ jobs:
         with:
           name: device-apks
           path: app/build/outputs/apk
-      - run: ci/emulator 31
+      - run: ci/emulator "${{ matrix.api }}"
       - if: always()
         run: |
           echo DIAG_START
+          grep -aE 'SimDialogActivity|SimSelectNotification' app/build/device/logcat.txt | cut -c1-260 | tail -30
           grep -aE 'wm_(relaunch|create|destroy|restart|pause|resume|stop|on_).*heatmap|am_(anr|crash|proc_died|kill).*|configuration_changed|TestRunner|ThemeOverlay|OverlayManager|Config changes=|ANR in|am_wtf|wm_set_resumed' app/build/device/logcat.txt | cut -c1-260 | tail -150
           echo DIAG_END
