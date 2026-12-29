@@ -1,0 +1,40 @@
+package dev.datapagan.heatmap
+
+import android.content.Context
+import com.google.ar.core.ArCoreApk
+import kotlin.coroutines.resume
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
+
+internal enum class WalkSupport {
+    Checking,
+    Supported,
+    Unsupported,
+    Unknown,
+}
+
+// An explicit choice always wins, even if a capability result arrives late.
+internal fun surveyStartMode(support: WalkSupport, chosen: String?) =
+    chosen ?: if (support == WalkSupport.Supported) "Walk & Scan" else "Draw"
+
+private const val WALK_SUPPORT_TIMEOUT_MS = 3000L
+
+internal suspend fun checkWalkSupport(app: Context): WalkSupport =
+    withTimeoutOrNull(WALK_SUPPORT_TIMEOUT_MS) {
+        suspendCancellableCoroutine<WalkSupport> { continuation ->
+            try {
+                ArCoreApk.getInstance().checkAvailabilityAsync(app.applicationContext) { available
+                    ->
+                    val result =
+                        when {
+                            available.isSupported -> WalkSupport.Supported
+                            available.isUnsupported -> WalkSupport.Unsupported
+                            else -> WalkSupport.Unknown
+                        }
+                    if (continuation.isActive) continuation.resume(result)
+                }
+            } catch (_: RuntimeException) {
+                if (continuation.isActive) continuation.resume(WalkSupport.Unknown)
+            }
+        }
+    } ?: WalkSupport.Unknown

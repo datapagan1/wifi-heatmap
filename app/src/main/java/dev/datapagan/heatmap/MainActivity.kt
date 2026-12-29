@@ -510,7 +510,9 @@ private fun Create(
     var name by rememberSaveable {
         mutableStateOf("Floor ${floors.count { it.property==house }+1}")
     }
-    var mode by rememberSaveable { mutableStateOf("Walk & Scan") }
+    var chosenMode by rememberSaveable { mutableStateOf<String?>(null) }
+    val walkSupport by produceState(WalkSupport.Checking) { value = checkWalkSupport(vm.app) }
+    val mode = surveyStartMode(walkSupport, chosenMode)
     var uri by remember { mutableStateOf<Uri?>(null) }
     var pdf by remember { mutableStateOf(false) }
     var page by rememberSaveable { mutableStateOf("1") }
@@ -550,13 +552,22 @@ private fun Create(
         )
         Text("Start with", style = MaterialTheme.typography.titleLarge)
         listOf(
-                "Walk & Scan" to "Use your camera to map walls and signal.",
+                "Walk & Scan" to
+                    when (walkSupport) {
+                        WalkSupport.Supported ->
+                            "Use your camera to map walls and signal (experimental)."
+                        WalkSupport.Checking -> "Camera mapping · checking device support."
+                        WalkSupport.Unsupported ->
+                            "ARCore is not supported on this phone. Draw or import instead."
+                        WalkSupport.Unknown ->
+                            "Camera compatibility not confirmed. Draw or import are available."
+                    },
                 "Import" to "Choose a PNG, JPEG or PDF floor plan.",
                 "Draw" to "Sketch rooms and doors on a grid.",
             )
             .forEach { (title, desc) ->
                 Surface(
-                    onClick = { mode = title },
+                    onClick = { chosenMode = title },
                     enabled = !busy,
                     shape = RoundedCornerShape(22.dp),
                     color =
