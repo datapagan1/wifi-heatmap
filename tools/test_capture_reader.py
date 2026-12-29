@@ -24,7 +24,7 @@ class CaptureReaderTest(unittest.TestCase):
         d = self.directory
         (d / "manifest.json").write_text(json.dumps({
             "schema_version": 1, "run_id": "fixture", "start_elapsed_ns": 100,
-            "start_wall_ms": 1000, "mode": "STANDALONE", "depth_requested": "RAW", "streams": ["poses", "wifi", "depth"],
+            "start_wall_ms": 1000, "mode": "STANDALONE", "streams": {k:"ENABLED" for k in ("poses", "wifi", "raw_depth", "smoothed_depth")},
         }))
         # Same simple fixture and payload as the Kotlin writer test.
         write_rows(d / "poses.csv", POSE_FIELDS, [
@@ -39,7 +39,7 @@ class CaptureReaderTest(unittest.TestCase):
                  network="UNVERIFIED", rssi_dbm=-60, frequency_mhz=5180),
             dict(id=1, elapsed_ns=140, wall_ms=1002, network="UNVERIFIED"),
         ])
-        base = dict(elapsed_ns=110, frame_ns=50, depth_ns=49, pose_id=0,
+        base = dict(elapsed_ns=110, frame_ns=50, depth_ns=49, pose_id=0, segment=0,
                     width=2, height=1, fx=2, fy=2, cx=1, cy=.5, depth_bytes=4)
         write_rows(d / "depth.csv", DEPTH_FIELDS, [
             dict(base, id=0, kind="RAW", offset=0, confidence_bytes=2),
@@ -51,7 +51,7 @@ class CaptureReaderTest(unittest.TestCase):
     def complete(self):
         (self.directory / "complete.json").write_text(json.dumps({
             "end_elapsed_ns": 150, "reason": "STOPPED", "pose_count": 2, "wifi_count": 2,
-            "depth_count": 2, "dropped_poses": 1, "dropped_wifi": 0, "dropped_depth": 2,
+            "depth_count": 2, "dropped_poses": 1, "dropped_wifi": 0, "dropped_depth": 2, "dropped_raw_depth": 2, "dropped_smoothed_depth": 0,
         }))
 
     def test_shared_fixture_written_by_kotlin(self):
@@ -64,9 +64,10 @@ class CaptureReaderTest(unittest.TestCase):
 
     def test_complete_reconstruction_and_counts(self):
         summary = read_capture(self.directory)
+        self.assertEqual(summary.pop("stream_status")["raw_depth"], {"state":"ENABLED", "count":1})
         self.assertEqual(summary, {"complete": True, "pose_count": 2, "wifi_count": 2,
                                   "depth_count": 2, "unindexed_depth_bytes": 0,
-                                  "dropped_poses": 1, "dropped_wifi": 0, "dropped_depth": 2, "reason": "STOPPED"})
+                                  "dropped_poses": 1, "dropped_wifi": 0, "dropped_depth": 2, "dropped_raw_depth": 2, "dropped_smoothed_depth": 0, "reason": "STOPPED"})
         output = self.directory / "frame.ply"
         write_frame_ply(self.directory, 0, output)
         text = output.read_text()
@@ -83,7 +84,7 @@ class CaptureReaderTest(unittest.TestCase):
     def test_unknown_stream_and_storage_full_marker(self):
         manifest = self.directory / "manifest.json"
         data = json.loads(manifest.read_text())
-        data["streams"].append("future_sensor")
+        data["streams"]["future_sensor"] = "UNAVAILABLE"
         manifest.write_text(json.dumps(data))
         complete = self.directory / "complete.json"
         final = json.loads(complete.read_text())
@@ -157,4 +158,37 @@ class CaptureReaderTest(unittest.TestCase):
             read_capture(d)
         p.write_text(valid.replace(",110,50,49,0,", ",110,51,49,0,"))
         with self.assertRaisesRegex(ValueError, "associated pose frame differ"):
+            read_capture(d)
+        p.write_text(valid.replace(",110,50,49,0,0,", ",110,50,49,0,1,"))
+        with self.assertRaisesRegex(ValueError, "associated pose segment differ"):
+            read_capture(d)
+
+    def test_depth_without_poses_and_source_status(self):
+        d = self.directory
+        path = d / "manifest.json"
+        manifest = json.loads(path.read_text())
+        manifest["streams"].update(poses="DISABLED", wifi="PERMISSION_DENIED")
+        path.write_text(json.dumps(manifest))
+        write_rows(d / "poses.csv", POSE_FIELDS, [])
+        write_rows(d / "wifi.csv", WIFI_FIELDS, [])
+        index = d / "depth.csv"
+        with index.open() as stream:
+            records = list(csv.DictReader(stream))
+        for row in records:
+            row["pose_id"] = ""
+        write_rows(index, DEPTH_FIELDS, records)
+        marker = d / "complete.json"
+        final = json.loads(marker.read_text())
+        final.update(pose_count=0, wifi_count=0, dropped_poses=0)
+        marker.write_text(json.dumps(final))
+        summary = read_capture(d)
+        self.assertEqual(summary["stream_status"]["poses"], {"state":"DISABLED", "count":0})
+        self.assertEqual(summary["stream_status"]["wifi"], {"state":"PERMISSION_DENIED", "count":0})
+        write_frame_ply(d, 0, d / "local.ply")
+        self.assertIn("-0.5 0.25 -1 255", (d / "local.ply").read_text())
+        with self.assertRaisesRegex(ValueError, "no associated pose"):
+            write_frame_ply(d, 0, d / "world.ply", "world")
+        manifest["streams"]["raw_depth"] = "UNAVAILABLE"
+        path.write_text(json.dumps(manifest))
+        with self.assertRaisesRegex(ValueError, "inactive source"):
             read_capture(d)

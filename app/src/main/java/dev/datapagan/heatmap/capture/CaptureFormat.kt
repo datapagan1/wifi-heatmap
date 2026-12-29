@@ -14,11 +14,13 @@ internal data class CaptureInfo(
     val androidVersion: String,
     val arcoreVersion: String?,
     val mode: CaptureMode,
-    val depthRequested: CaptureDepthRequest,
+    val streams: Map<CaptureStream, CaptureStreamState> =
+        CaptureStream.entries.associateWith { CaptureStreamState.ENABLED },
     val poseIntervalNs: Long? = null,
     val depthIntervalNs: Long? = null,
 ) {
     init {
+        require(streams.keys == CaptureStream.entries.toSet())
         require(runId.isNotBlank() && startElapsedNs >= 0 && startWallMs >= 0)
         require(poseIntervalNs == null || poseIntervalNs > 0)
         require(depthIntervalNs == null || depthIntervalNs > 0)
@@ -36,11 +38,19 @@ internal enum class CaptureMode {
     ALIGNED,
 }
 
-internal enum class CaptureDepthRequest {
-    NONE,
-    RAW,
-    SMOOTHED,
-    RAW_AND_SMOOTHED,
+internal enum class CaptureStream(val wire: String) {
+    POSES("poses"),
+    WIFI("wifi"),
+    RAW_DEPTH("raw_depth"),
+    SMOOTHED_DEPTH("smoothed_depth"),
+}
+
+/** Initial source availability, not evidence that any samples were actually acquired. */
+internal enum class CaptureStreamState {
+    ENABLED,
+    DISABLED,
+    PERMISSION_DENIED,
+    UNAVAILABLE,
 }
 
 /** Rigid horizontal AR X/Z to plan X/Y mapping; both frames use metres. */
@@ -169,16 +179,23 @@ internal class CaptureDepth(
     val elapsedNs: Long,
     val frameNs: Long,
     val depthNs: Long,
-    val poseId: Long,
+    val poseId: Long?,
     val kind: CaptureDepthKind,
     val width: Int,
     val height: Int,
     val intrinsics: CaptureIntrinsics,
     val depth: ByteArray,
     val confidence: ByteArray?,
+    val segment: Int = 0,
 ) {
     init {
-        require(elapsedNs >= 0 && frameNs >= 0 && depthNs >= 0 && poseId >= 0)
+        require(
+            elapsedNs >= 0 &&
+                frameNs >= 0 &&
+                depthNs >= 0 &&
+                segment >= 0 &&
+                (poseId == null || poseId >= 0)
+        )
         val pixels = width.toLong() * height
         require(width > 0 && height > 0)
         require(depth.size.toLong() == pixels * BYTES_PER_DEPTH_PIXEL)
@@ -187,9 +204,15 @@ internal class CaptureDepth(
     }
 }
 
-internal data class CaptureDrops(val poses: Long, val wifi: Long, val depth: Long) {
+internal data class CaptureDrops(
+    val poses: Long,
+    val wifi: Long,
+    val rawDepth: Long,
+    val smoothedDepth: Long = 0,
+) {
     init {
-        require(poses >= 0 && wifi >= 0 && depth >= 0)
+        require(poses >= 0 && wifi >= 0 && rawDepth >= 0 && smoothedDepth >= 0)
+        require(rawDepth <= Long.MAX_VALUE - smoothedDepth)
     }
 }
 

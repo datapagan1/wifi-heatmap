@@ -23,13 +23,12 @@ class CaptureWriterTest {
             "35",
             "1.58.0",
             CaptureMode.STANDALONE,
-            CaptureDepthRequest.RAW,
         )
     private val transform = CaptureTransform(1f, 2f, 3f, 0f, 0f, 0f, 1f)
 
     private fun directory() = File(folder.root, "run")
 
-    private fun frame(pose: Long, kind: CaptureDepthKind = CaptureDepthKind.RAW) =
+    private fun frame(pose: Long?, kind: CaptureDepthKind = CaptureDepthKind.RAW) =
         CaptureDepth(
             110,
             50,
@@ -64,8 +63,8 @@ class CaptureWriterTest {
             binary,
         )
         val index = File(dir, "depth.csv").readLines()
-        assertEquals("0,110,50,49,0,RAW,2,1,2.0,2.0,1.0,0.5,0,4,2", index[1])
-        assertEquals("1,110,50,49,0,SMOOTHED,2,1,2.0,2.0,1.0,0.5,6,4,0", index[2])
+        assertEquals("0,110,50,49,0,0,RAW,2,1,2.0,2.0,1.0,0.5,0,4,2", index[1])
+        assertEquals("1,110,50,49,0,0,SMOOTHED,2,1,2.0,2.0,1.0,0.5,6,4,0", index[2])
         val wifi = File(dir, "wifi.csv").readLines()
         assertTrue(wifi[1].startsWith("0,120,1001,0,10,UNVERIFIED,-60,5180,"))
         assertTrue(wifi[2].startsWith("1,140,1002,,,UNVERIFIED,"))
@@ -179,6 +178,34 @@ class CaptureWriterTest {
             writer.finish(10001, CaptureDrops(0, 0, 0))
         }
         assertTrue(File(directory(), "wifi.csv").readLines()[1].startsWith("0,10000,1001,,,"))
+    }
+
+    @Test
+    fun recordsDepthWithoutPoseAndRejectsDisabledSources() {
+        val states =
+            CaptureStream.entries.associateWith {
+                when (it) {
+                    CaptureStream.POSES -> CaptureStreamState.DISABLED
+                    CaptureStream.WIFI -> CaptureStreamState.PERMISSION_DENIED
+                    CaptureStream.SMOOTHED_DEPTH -> CaptureStreamState.UNAVAILABLE
+                    CaptureStream.RAW_DEPTH -> CaptureStreamState.ENABLED
+                }
+            }
+        CaptureWriter.create(directory(), info.copy(streams = states)).use { writer ->
+            assertThrows(IllegalArgumentException::class.java) {
+                writer.pose(CapturePose(110, 50, 0, CaptureTracking.TRACKING, transform, null))
+            }
+            assertThrows(IllegalArgumentException::class.java) {
+                writer.wifi(CaptureWifi(120, 1001, network = CaptureNetwork.UNVERIFIED))
+            }
+            assertThrows(IllegalArgumentException::class.java) {
+                writer.depth(frame(null, CaptureDepthKind.SMOOTHED))
+            }
+            writer.depth(frame(null))
+            writer.finish(120, CaptureDrops(0, 0, 0))
+        }
+        assertTrue(File(directory(), "depth.csv").readLines()[1].startsWith("0,110,50,49,,0,RAW,"))
+        assertTrue(File(directory(), "manifest.json").readText().contains("\"poses\":\"DISABLED\""))
     }
 
     @Test

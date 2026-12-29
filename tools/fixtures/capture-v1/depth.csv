@@ -1,2 +1,2 @@
-id,elapsed_ns,frame_ns,depth_ns,pose_id,kind,width,height,fx,fy,cx,cy,offset,depth_bytes,confidence_bytes
-0,110,50,49,0,RAW,2,1,2.0,2.0,1.0,0.5,0,4,2
+id,elapsed_ns,frame_ns,depth_ns,pose_id,segment,kind,width,height,fx,fy,cx,cy,offset,depth_bytes,confidence_bytes
+0,110,50,49,0,0,RAW,2,1,2.0,2.0,1.0,0.5,0,4,2
