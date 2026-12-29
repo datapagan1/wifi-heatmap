@@ -83,6 +83,45 @@ class RecreateEditTest {
         assertEquals(4, walls)
     }
 
+    // The initial Draw floor is 12 × 9 m and the canvas fits it at 87%.
+    // All four taps deliberately miss the 25 cm lattice by less than half a step.
+    private fun tapMeters(x: Float, y: Float) =
+        ui.onNodeWithContentDescription("Floor plan", substring = true).performTouchInput {
+            val k = .87f * minOf(center.x * 2 / 12f, center.y * 2 / 9f)
+            click(center + Offset((x - 6f) * k, (y - 4.5f) * k))
+        }
+
+    @Test
+    fun offGridAdjacentRoomsSnapAndShareOneWall() {
+        draw()
+        tapMeters(2.55f, 2.56f)
+        tapMeters(5.55f, 5.56f)
+        tapMeters(5.45f, 2.45f)
+        tapMeters(8.44f, 5.44f)
+        val a = Pt(2.5f, 2.5f)
+        val b = Pt(5.5f, 2.5f)
+        val c = Pt(8.5f, 2.5f)
+        val d = Pt(2.5f, 5.5f)
+        val e = Pt(5.5f, 5.5f)
+        val f = Pt(8.5f, 5.5f)
+        val expected =
+            setOf(
+                setOf(a, b),
+                setOf(b, e),
+                setOf(e, d),
+                setOf(d, a),
+                setOf(b, c),
+                setOf(c, f),
+                setOf(f, e),
+            )
+        ui.runOnIdle {
+            val actual = vm.floors.value!!.first().walls
+            assertEquals(7, actual.size)
+            assertEquals(expected, actual.map { setOf(it.a, it.b) }.toSet())
+            assertEquals(1, actual.count { setOf(it.a, it.b) == setOf(b, e) })
+        }
+    }
+
     @Test
     fun anotherFloorStartsClean() {
         draw()
