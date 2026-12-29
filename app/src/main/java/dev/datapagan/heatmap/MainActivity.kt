@@ -208,7 +208,8 @@ fun App(vm: Maps, prefs: Prefs) {
             Modifier.fillMaxSize().padding(padding).imePadding(),
             contentAlignment = Alignment.Center,
         ) {
-            if (floors == null && loadFailed)
+            if (floors == null && loadFailed) {
+                var confirmFresh by rememberSaveable { mutableStateOf(false) }
                 Column(
                     Modifier.padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -218,9 +219,35 @@ fun App(vm: Maps, prefs: Prefs) {
                             "changes may be missing. Check free storage, then retry. Clearing the " +
                             "app's storage would delete the file."
                     )
-                    Button(onClick = { vm.retries.trySend(Unit) }) { Text("Retry") }
+                    Button(onClick = { vm.retries.trySend(false) }) { Text("Retry") }
+                    TextButton(onClick = { confirmFresh = true }) { Text("Start fresh") }
                 }
-            else if (floors == null || (walkSaving && page != Page.Walk))
+                if (confirmFresh)
+                    AlertDialog(
+                        onDismissRequest = { confirmFresh = false },
+                        title = { Text("Start with an empty list?") },
+                        text = {
+                            Text(
+                                "Your old surveys will not appear in the app. The old file is kept on " +
+                                    "this device, but clearing the app's storage or uninstalling " +
+                                    "would delete it."
+                            )
+                        },
+                        confirmButton = {
+                            TextButton(
+                                onClick = {
+                                    confirmFresh = false
+                                    vm.retries.trySend(true)
+                                }
+                            ) {
+                                Text("Start empty")
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { confirmFresh = false }) { Text("Cancel") }
+                        },
+                    )
+            } else if (floors == null || (walkSaving && page != Page.Walk))
                 CircularProgressIndicator()
             else if (pendingDraft == null)
                 when (page) {

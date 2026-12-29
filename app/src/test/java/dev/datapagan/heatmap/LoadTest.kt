@@ -9,11 +9,13 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import java.io.File
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -116,6 +118,80 @@ class LoadTest {
         ui.onNodeWithText("Retry").performClick()
         ui.waitUntil(15000) { vm.floors.value != null }
         assertEquals(listOf(floor), vm.floors.value)
+    }
+
+    private fun damage(): ByteArray {
+        val file = app.getDatabasePath("homes.db")
+        file.parentFile!!.mkdirs()
+        val damaged = ByteArray(8192) { 'x'.code.toByte() }
+        file.writeBytes(damaged)
+        return damaged
+    }
+
+    private fun startFresh() {
+        ui.onNodeWithText("Start fresh").performClick()
+        ui.onNodeWithText("Start empty").performClick()
+    }
+
+    @Test
+    fun startingFreshLeavesTheDamagedFilesUntouched() {
+        val damaged = damage()
+        val file = app.getDatabasePath("homes.db")
+        val vm = Maps(app)
+        show(vm)
+        await("Retry")
+        // Added after the load, because SQLite removes a junk side file when it opens.
+        val wal = File(file.path + "-wal")
+        wal.writeText("side")
+
+        ui.onNodeWithText("Start fresh").performClick()
+        ui.onNodeWithText("Cancel").performClick()
+        ui.onNodeWithText("Start empty").assertDoesNotExist()
+        ui.onNodeWithText("Retry").assertExists()
+        assertFalse(app.getDatabasePath("homes-2.db").exists())
+
+        startFresh()
+        await("New survey")
+        assertEquals(emptyList<Floor>(), vm.floors.value)
+        val floor = Floor(property = "Home", name = "New", surveys = listOf(Survey()))
+        assertTrue(runBlocking { vm.saveWalk(floor) })
+        val restarted = Maps(app)
+        ui.waitUntil(15000) { restarted.floors.value != null }
+        assertEquals(listOf(floor), restarted.floors.value)
+        assertArrayEquals(damaged, file.readBytes())
+        assertEquals("side", wal.readText())
+    }
+
+    @Test
+    fun interruptedFreshStartOpensEmptyOnRestart() {
+        val damaged = damage()
+        // The app was killed after creating the new file and before opening it.
+        app.getDatabasePath("homes-2.db").createNewFile()
+        val vm = Maps(app)
+        ui.waitUntil(15000) { vm.floors.value != null }
+        assertEquals(emptyList<Floor>(), vm.floors.value)
+        assertArrayEquals(damaged, app.getDatabasePath("homes.db").readBytes())
+    }
+
+    @Test
+    fun failedFreshStartReturnsToRetry() {
+        val damaged = damage()
+        // A directory with the next name makes creating the file fail.
+        val blocker = app.getDatabasePath("homes-2.db")
+        assertTrue(blocker.mkdir())
+        val vm = Maps(app)
+        show(vm)
+        await("Retry")
+        startFresh()
+        await("Could not start fresh. Check free storage, then try again.")
+        await("Retry")
+        assertNull(vm.floors.value)
+        assertArrayEquals(damaged, app.getDatabasePath("homes.db").readBytes())
+
+        assertTrue(blocker.delete())
+        startFresh()
+        await("New survey")
+        assertArrayEquals(damaged, app.getDatabasePath("homes.db").readBytes())
     }
 
     @Test
