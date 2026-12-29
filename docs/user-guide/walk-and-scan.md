@@ -1,0 +1,23 @@
+# Camera mapping: Walk & Scan
+
+## Before starting
+
+Use a supported ARCore phone and a safe, well-lit indoor space with visible texture. Keep the phone directed at walls and floor while walking slowly; do not stare at the screen while moving. Do not enter areas where you do not have permission. Keep the phone connected to the intended Wi-Fi SSID.
+
+Stand-alone Walk & Scan estimates wall lines in the AR frame and samples the connection once per second while tracking is fresh. On the existing plan workflow, the plan stays as drawn/imported: choose two recognizable landmarks at least 75 cm apart and mark the phone positions at A and B in order. The alignment checks the measured and plan separations; if it rejects them, check the plan scale and use more widely separated landmarks. The transformation rotates/translates rather than rescaling your measured distances.
+
+## During a walk
+
+- Move slowly, look toward textured surfaces, and revisit areas that appear incomplete. The live preview shows detected planes; rings flag unmatched wall ends. These may be doorways, not missing walls that must be closed.
+- The final fitted and tidied wall estimates can differ from the live planes. Depth capture is optional and hardware-dependent; depth can yield more wall evidence, and furniture (especially tall obstacles) may be mistaken for walls.
+- Readings pause when tracking is lost or stale. Reacquire tracking by facing a textured area and moving slowly. If tracking was interrupted before alignment is complete, mark A again, then B, with a fresh pose.
+- If the connection changes to another known SSID, sampling pauses. Roaming between APs on the same SSID is supported, though AP identity may be unavailable.
+- Use Pause/Resume as needed. Check live status and reading count. To keep existing readings before switching to manual, finish the walk instead of discarding it.
+
+## Finish, check, and correct
+
+Tap **Finish** to save. Inspect the orange estimated walls in Edit, compare actual room shape and doorway widths, and correct errors manually. Corner joining and straightening can resolve nearby wall ends but do not guarantee closed rooms or real dimensional accuracy. Imported plans are not changed by wall estimation. A depth scan locks the floor's physical scale; avoid overriding a measured depth model using arbitrary plan scaling.
+
+Recovery keeps readings and available plan estimates through the last successful checkpoint, not a live AR session or unsaved depth data. See [storage and recovery](privacy-and-recovery.md).
+
+For physical accuracy, use the [tape-measured trial protocol](../walk-validation.md). Simulated tests are not physical-phone measurements.

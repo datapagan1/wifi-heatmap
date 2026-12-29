@@ -1,0 +1,23 @@
+# Getting started
+
+## Requirements and installation
+
+Android 10 (API 29) or newer. Connect to the Wi-Fi network you want to measure. Manual Draw and Import modes work without camera permission or Google Play services. Camera Walk & Scan requires supported ARCore hardware and Google Play Services for AR; it may request installation or an update. ARCore Depth support is device-dependent and needed for depth geometry export. Do not assume every phone supports the experimental workflow.
+
+This project is an early prototype. Build a debug APK using the [contributor setup](../developer/index.md), or download the `debug-apk` artifact from a successful [Android CI run](https://github.com/datapagan1/wifi-heatmap/actions/workflows/ci.yml). The unsigned release rehearsal APK/AAB is not a distributable signed install. Use only a build from a trusted source; for debug installs follow the development instructions. There is no published stable release implied by a green build.
+
+## Choose a survey mode
+
+Open **New survey**, enter a property and floor name, then choose a starting mode:
+
+| Mode | Choose it when |
+| --- | --- |
+| [Walk & Scan](walk-and-scan.md) | You have a compatible phone and want to capture estimated room walls and Wi-Fi readings by walking. |
+| [Draw](manual-and-import.md) | You want a simple floor plan or camera mapping is unavailable. |
+| [Import](manual-and-import.md) | You already have a PNG, JPEG or PDF plan to calibrate and trace. |
+
+Walk & Scan is selected by default only after support is confirmed. During the short compatibility check nothing is selected; you can choose immediately. Draw is the fallback if support cannot be confirmed. An explicit choice is never overridden by a late check. Compatibility checking may contact Google's ARCore service; manual modes do not require the separate AR runtime.
+
+One survey covers one known Wi-Fi network name (SSID). You may roam between access points with the same SSID. Connecting to a different known SSID requires a separate survey. Read [network and measurement limits](metrics.md) before comparing coverage.
+
+Use **Details** to start a new survey on the same saved floor plan; do not overwrite an existing survey to compare before/after changes. Open Layers to switch metrics, tap a measured dot to inspect it, and use Fit to recenter. Settings include units, appearance (including OLED Black), interpolation radius and probe options.

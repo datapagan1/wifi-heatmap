@@ -1,0 +1,31 @@
+# WiFi Heatmap
+
+> Open-source experimental Android indoor Wi-Fi survey and camera mapping app. One known SSID per survey, measured positions and uncertainty-aware heatmap estimates. Manual Draw and Import work independently of Google Play services; optional AR walking requires compatible hardware and ARCore.
+
+Canonical documentation is plain Markdown reviewed in the repository. Links below point to main, not a stable release. Use the actual source revision for implementation details; do not interpret simulated validation as physical accuracy or internal symbols as a public SDK.
+
+## User guide
+
+- [Documentation index](https://raw.githubusercontent.com/datapagan1/wifi-heatmap/main/docs/index.md)
+- [Getting started](https://raw.githubusercontent.com/datapagan1/wifi-heatmap/main/docs/user-guide/index.md)
+- [Walk & Scan](https://raw.githubusercontent.com/datapagan1/wifi-heatmap/main/docs/user-guide/walk-and-scan.md)
+- [Manual and imported plans](https://raw.githubusercontent.com/datapagan1/wifi-heatmap/main/docs/user-guide/manual-and-import.md)
+- [Metrics, bands and uncertainty](https://raw.githubusercontent.com/datapagan1/wifi-heatmap/main/docs/user-guide/metrics.md)
+- [Privacy, storage, recovery and exports](https://raw.githubusercontent.com/datapagan1/wifi-heatmap/main/docs/user-guide/privacy-and-recovery.md)
+
+## Developer and contributor guide
+
+- [Contributor setup](https://raw.githubusercontent.com/datapagan1/wifi-heatmap/main/docs/developer/index.md)
+- [Architecture and data flow](https://raw.githubusercontent.com/datapagan1/wifi-heatmap/main/docs/developer/architecture.md)
+- [Data model, units and persistence](https://raw.githubusercontent.com/datapagan1/wifi-heatmap/main/docs/developer/data-model.md)
+- [Testing and release workflow](https://raw.githubusercontent.com/datapagan1/wifi-heatmap/main/docs/developer/testing-release.md)
+- [Synthetic heatmap validation](https://raw.githubusercontent.com/datapagan1/wifi-heatmap/main/docs/heatmap-validation.md)
+- [Physical walk accuracy protocol](https://raw.githubusercontent.com/datapagan1/wifi-heatmap/main/docs/walk-validation.md)
+
+## Code and contribution rules
+
+- [AGENTS.md](https://raw.githubusercontent.com/datapagan1/wifi-heatmap/main/AGENTS.md)
+- [CONTRIBUTING.md](https://raw.githubusercontent.com/datapagan1/wifi-heatmap/main/CONTRIBUTING.md)
+- [Kotlin implementation](https://github.com/datapagan1/wifi-heatmap/tree/main/app/src/main/java/dev/datapagan/heatmap)
+- [Native wall fitter](https://raw.githubusercontent.com/datapagan1/wifi-heatmap/main/app/src/main/jni/walls.cpp)
+- [Generated Kotlin code reference ticket](https://github.com/datapagan1/wifi-heatmap/issues/84) (pending generation)
