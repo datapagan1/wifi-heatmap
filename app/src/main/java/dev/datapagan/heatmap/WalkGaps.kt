@@ -56,51 +56,55 @@ internal fun wallGaps(walls: List<Wall>): List<List<Wall>> {
     // Shortest first. Only the first is asked about, so an end never gets two at once.
     val corners =
         ends
-            .flatMapIndexed { i, p -> ends.drop(i + 1).mapNotNull { cornerOf(p, it, straight) } }
+            .flatMapIndexed { i, p -> ends.drop(i + 1).mapNotNull { cornerOf(p, it) } }
             .sortedBy { legs -> legs.sumOf { (it.b - it.a).length().toDouble() } }
     return straight.map(::listOf) + corners
 }
 
 // An unmatched end, the direction its wall runs on in, and every other wall.
-private class OpenEnd(val at: Pt, val u: Pt, val others: List<Wall>)
+private class OpenEnd(val at: Pt, val u: Pt, val others: List<Wall>) {
+    // Each wall stops the line at its own end if that lies on it, or else where they cross.
+    val stop: Pt? =
+        others
+            .mapNotNull { wall ->
+                listOf(wall.a, wall.b)
+                    .filter { u.dot(it - at) > 0 && abs(u.cross(it - at)) <= OFF_LINE_METRES }
+                    .minByOrNull { u.dot(it - at) } ?: wall.hit(at, u)?.let { at + u * it }
+            }
+            .minByOrNull { u.dot(it - at) }
+
+    // Whether the line still runs on at the corner c, with q the other wall's end.
+    fun passes(c: Pt, q: Pt) = stop == null || stop != q && u.dot(stop - c) > END_TOLERANCE_METRES
+}
 
 private fun Wall.unit() = (b - a) * (1f / (b - a).length())
 
-private fun gapFrom(from: OpenEnd): Wall? {
-    val end = from.at
-    val u = from.u
-    // Each wall stops the line at its own end if that lies on it, or else where they cross.
-    return from.others
-        .mapNotNull { wall ->
-            listOf(wall.a, wall.b)
-                .filter { u.dot(it - end) > 0 && abs(u.cross(it - end)) <= OFF_LINE_METRES }
-                .minByOrNull { u.dot(it - end) } ?: wall.hit(end, u)?.let { end + u * it }
-        }
-        .minByOrNull { u.dot(it - end) }
-        ?.let { Wall(end, it, estimated = true) }
+private fun gapFrom(from: OpenEnd): Wall? =
+    from.stop
+        ?.let { Wall(from.at, it, estimated = true) }
         ?.takeIf {
             (it.b - it.a).length() in END_TOLERANCE_METRES..MAX_GAP_METRES &&
                 it.isClearOf(from.others)
         }
-}
 
 // Two walls to where both lines meet ahead. A leg too short to be a wall is left to the straight
-// gap from the other end, as is a corner that a straight gap already reaches.
-private fun cornerOf(p: OpenEnd, q: OpenEnd, straight: List<Wall>): List<Wall>? {
+// gap from the other end, as is a corner at or beyond the first thing either line reaches.
+private fun cornerOf(p: OpenEnd, q: OpenEnd): List<Wall>? {
     val sine = p.u.cross(q.u)
     val along = (q.at - p.at).cross(q.u) / sine
     val other = (q.at - p.at).cross(p.u) / sine
-    val c = p.at + p.u * along
-    val ends = listOf(p.at, q.at)
-    val offered = straight.any {
-        it.a in ends && (it.b in ends || (it.b - c).length() <= END_TOLERANCE_METRES)
-    }
     val leg = END_TOLERANCE_METRES..MAX_GAP_METRES
-    val fits = along in leg && other in leg
-    if (abs(sine) < PARALLEL_SINE || offered || !fits) return null
+    // Cheap checks first: every pair of open ends comes through here.
+    if (abs(sine) < PARALLEL_SINE || along !in leg || other !in leg) return null
+    val c = p.at + p.u * along
     val first = Wall(p.at, c, estimated = true)
     val second = Wall(q.at, c, estimated = true)
-    return listOf(first, second).takeIf { first.isClearOf(p.others) && second.isClearOf(q.others) }
+    return listOf(first, second).takeIf {
+        p.passes(c, q.at) &&
+            q.passes(c, p.at) &&
+            first.isClearOf(p.others) &&
+            second.isClearOf(q.others)
+    }
 }
 
 // How far along the unit direction u the line from p meets this wall.

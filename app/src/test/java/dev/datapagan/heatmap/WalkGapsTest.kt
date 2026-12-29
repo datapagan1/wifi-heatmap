@@ -217,10 +217,27 @@ class WalkGapsTest {
     }
 
     @Test
+    fun aNearerWallEndStopsTheCorner() {
+        for (door in listOf(false, true)) for (y in listOf(-1f, 1f)) {
+            // Its end only touches the leg from (3, 0), which a straight gap already joins.
+            val junction = Wall(Pt(3.5f, 0f), Pt(3.5f, y), door)
+            assertEquals(true, setOf(cut, junction.a) in ends(cornerless + junction))
+            assertEquals(emptyList<List<Wall>>(), corners(cornerless + junction))
+        }
+        // A wall end past the corner does not.
+        val beyond = Wall(Pt(4.5f, 0f), Pt(5f, 0f))
+        assertEquals(1, corners(cornerless + beyond).size)
+    }
+
+    @Test
     fun cornersThatAStraightGapCoversAreNotOffered() {
         // A 5 cm leg would be no wall: the other end reaches this one instead.
         val short = scanned(Wall(a, Pt(3.95f, 0f)), Wall(rise, c))
         assertEquals(listOf(listOf(Wall(rise, Pt(3.95f, 0f), estimated = true))), wallGaps(short))
+        // Nor when the straight gap joins the same two ends, past where the lines meet.
+        val bend = scanned(Wall(Pt(-1f, 0f), a), Wall(Pt(1.6f, .28f), Pt(1f, .14f)))
+        assertEquals(listOf(Pt(1f, .14f)), straight(bend).map { it.b })
+        assertEquals(emptyList<List<Wall>>(), corners(bend))
         // Nor when a wall end just beside that other line takes its straight gap elsewhere.
         val stub = Wall(Pt(4.1f, .5f), Pt(5f, .5f))
         assertEquals(emptyList<List<Wall>>(), corners(listOf(short[0], short[1], stub)))
