@@ -33,6 +33,7 @@ Prefer a black background? Choose **Settings → OLED Black**. The map legend ke
 ## What to keep in mind
 
 - Android can repeat cached signal readings. A router may ignore ping even when Wi-Fi works. A speed test measures the entire internet path, including your provider.
+- Connected RSSI has no measurement timestamp in Android. During frequent polling, a value that stays unchanged for at least 5 seconds is flagged as possibly stale. This is a warning, not proof: stable readings are retained in the heatmap. CSV exports include the observed unchanged duration in milliseconds (blank for older surveys).
 - AR estimates can drift or mistake furniture for walls. Closing the app before finishing can lose a walk. On hand-drawn plans, overlapping walls between adjacent rooms can still block a doorway. Scale changes apply to all surveys on the floor and are locked after a depth scan.
 - Plans and measurements stay in the app's private storage until you export them. Uninstalling clears that storage. Network IDs are off by default. Camera footage isn't saved.
 - Ping uses the local router unless you set another host. Speed tests require consent. The default provider, [M-Lab](https://www.measurementlab.net/privacy/), publishes and retains test results indefinitely, including your public IP address and test time. Data limits apply separately to each direction and exclude overhead and traffic already in flight.

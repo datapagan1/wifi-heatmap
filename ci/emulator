@@ -18,6 +18,12 @@ hw.lcd.width=720
 hw.lcd.height=1600
 hw.lcd.density=280
 EOF
+# Android 12 can show a default-SIM selection dialog after boot and interrupt
+# instrumentation. This Wi-Fi-only test does not need a cellular modem.
+if [[ "$1" == 31 ]]; then
+  sed -Ei '/^hw\.gsmModem[[:space:]]*=/d' "$config"
+  echo 'hw.gsmModem=no' >> "$config"
+fi
 sudo setfacl -m "u:$(id -un):rw" /dev/kvm
 adb start-server
 "$ANDROID_HOME/emulator/emulator" -avd heatmap -no-metrics -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader \

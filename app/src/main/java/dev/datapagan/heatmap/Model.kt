@@ -72,7 +72,12 @@ data class Sample(
     val up: Float? = null,
     val target: String? = null,
     val automatic: Boolean = false,
-)
+    // Null for surveys recorded before the freshness heuristic was introduced.
+    val rssiUnchangedMs: Long? = null,
+) {
+    val rssiPossiblyStale: Boolean
+        get() = rssiUnchangedMs?.let { it >= RSSI_STALE_AFTER_MS } == true
+}
 
 @Serializable
 data class Survey(
