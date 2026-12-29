@@ -189,6 +189,7 @@ fun Workspace(
                         TextButton({ job?.cancel() }) { Text("Cancel test") }
                     } else {
                         Choices(listOf("Survey", "Edit", "Layers", "Details"), mode, ::change)
+                        Text(s.networkLabel(), style = MaterialTheme.typography.bodySmall)
                         when (mode) {
                             "Align" ->
                                 Text(
@@ -203,11 +204,6 @@ fun Workspace(
                                         else "Point selected · stay still while measuring.",
                                     style = MaterialTheme.typography.bodyMedium,
                                 )
-                                if (s.ssid == null)
-                                    Text(
-                                        "Measuring needs precise location access to verify the Wi-Fi name.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                    )
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     if (selected == null)
                                         Button({
@@ -359,7 +355,7 @@ fun Workspace(
             confirmButton = {
                 Button({
                     consent = false
-                    request { record(true) }
+                    record(true)
                 }) {
                     Text("Agree & test")
                 }
@@ -461,16 +457,6 @@ private fun Details(
     Text(
         "${DateFormat.getDateTimeInstance().format(Date(s.started))}  ·  ${s.samples.size} readings"
     )
-    Text(
-        s.ssid?.let { "Wi-Fi · ${it.removeSurrounding("\"")}" }
-            ?: if (s.samples.isEmpty()) "Wi-Fi · not measured yet"
-            else "Wi-Fi · unknown (older survey)"
-    )
-    if (s.ssid == null && s.samples.isNotEmpty())
-        Text(
-            "Start a new survey to add verified readings.",
-            style = MaterialTheme.typography.bodySmall,
-        )
     OutlinedButton({
         vm.save(f.copy(surveys = f.surveys + Survey()))
         select(f.surveys.size)

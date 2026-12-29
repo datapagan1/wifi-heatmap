@@ -1,5 +1,6 @@
 package dev.datapagan.heatmap
 
+import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.Canvas
@@ -41,18 +42,37 @@ fun WalkScreen(
     }
     val walk = remember { Walk(context) { state = it } }
     val samples = remember { mutableStateListOf<Sample>() }
+    val path = remember { mutableStateListOf<Pt>() }
+    val scope = rememberCoroutineScope()
     var base by
         remember(f.id) {
             mutableStateOf(
                 f.surveys.lastOrNull()?.takeIf { it.samples.isEmpty() && !it.geometry } ?: Survey()
             )
         }
-    val path = remember { mutableStateListOf<Pt>() }
-    val scope = rememberCoroutineScope()
+    var lastCheckpoint by remember { mutableStateOf(0L) }
     var lastGood by remember { mutableStateOf(state) }
     var signal by remember { mutableStateOf("Waiting for Wi-Fi") }
     val ready = active && !paused && !saving && transform != null
     SideEffect { walk.collecting = !paused && !saving }
+    fun checkpoint(force: Boolean = false) {
+        val now = SystemClock.elapsedRealtime()
+        val alignment = transform?.takeIf { samples.isNotEmpty() }
+        val due =
+            force || lastCheckpoint == 0L || now - lastCheckpoint >= WALK_CHECKPOINT_INTERVAL_MS
+        if (!saving && alignment != null && due) {
+            val latest = state.takeIf { it.position != null } ?: lastGood
+            val survey =
+                base.copy(
+                    samples = samples.projectForWalk(alignment, latest.floor),
+                    geometry = false,
+                )
+            vm.checkpoint(
+                f.copy(walkDraft = walkDraft(survey, latest.walls, path, landmarks != null))
+            )
+            lastCheckpoint = now
+        }
+    }
     DisposableEffect(owner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
@@ -61,6 +81,7 @@ fun WalkScreen(
                     walk.start()
                 }
                 Lifecycle.Event.ON_PAUSE -> {
+                    checkpoint(force = true)
                     active = false
                     walk.stop()
                     state = Tracking("Paused")
@@ -93,6 +114,7 @@ fun WalkScreen(
                         if (prefs.identifiers) reading.sample else reading.sample.copy(bssid = null)
                     val i = samples.size
                     samples.add(raw)
+                    checkpoint()
                     signal =
                         "${raw.rssi} dBm" + if (raw.rssiPossiblyStale) " · possibly stale" else ""
                     launch {
@@ -121,12 +143,7 @@ fun WalkScreen(
         walk.stop()
         scope.launch {
             try {
-                val mapped = samples.map {
-                    it.copy(
-                        p = alignment.map(it.p),
-                        height = if (ground == null) null else it.height?.minus(ground),
-                    )
-                }
+                val mapped = samples.projectForWalk(alignment, ground)
                 val geometry = walk.cloud.size > 0 && ground != null
                 val walls =
                     if (geometry)
@@ -148,22 +165,15 @@ fun WalkScreen(
                         }
                     else latest.walls
                 val survey = base.copy(samples = mapped, geometry = geometry)
-                val updated = f.copy(surveys = f.surveys.filterNot { it.id == base.id } + survey)
-                val result =
-                    if (landmarks != null) updated
-                    else {
-                        val points = walls.flatMap { listOf(it.a, it.b) } + path
-                        val origin = Pt(points.minOf { it.x } - .6f, points.minOf { it.y } - .6f)
-                        updated.copy(
-                            walls = walls,
-                            origin = origin,
-                            width = points.maxOf { it.x } - origin.x + .6f,
-                            height = points.maxOf { it.y } - origin.y + .6f,
-                        )
-                    }
-                vm.save(result)
-                exit()
-                message("Saved ${mapped.size} readings. Check orange wall estimates in Edit.")
+                val draft = walkDraft(survey, walls, path, landmarks != null)
+                if (vm.saveWalk(draft.recover(f))) {
+                    exit()
+                    message("Saved ${mapped.size} readings. Check orange wall estimates in Edit.")
+                } else {
+                    saving = false
+                    walk.start()
+                    message("Could not save walk. Check free space and retry.")
+                }
             } catch (_: Exception) {
                 saving = false
                 walk.start()
@@ -172,7 +182,7 @@ fun WalkScreen(
         }
     }
     fun leave() {
-        if (path.isEmpty()) exit() else confirm = true
+        if (path.isEmpty() && samples.isEmpty()) exit() else confirm = true
     }
     BackHandler { if (!saving) leave() }
     Box(Modifier.fillMaxSize()) {
@@ -189,6 +199,7 @@ fun WalkScreen(
                     style = MaterialTheme.typography.titleLarge,
                 )
                 Text("$signal  ·  ${samples.size} readings")
+                Text(base.networkLabel(), style = MaterialTheme.typography.bodySmall)
                 Text(
                     if (state.depth) "${state.count} depth points"
                     else "Plane tracking · no depth cloud"
@@ -253,7 +264,13 @@ fun WalkScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     TextButton({ leave() }, enabled = !saving) { Text("Manual") }
                     if (transform != null) {
-                        FilledTonalButton({ paused = !paused }, enabled = !saving) {
+                        FilledTonalButton(
+                            {
+                                if (!paused) checkpoint(force = true)
+                                paused = !paused
+                            },
+                            enabled = !saving,
+                        ) {
                             Text(if (paused) "Resume" else "Pause")
                         }
                         Button({ finish() }, enabled = path.isNotEmpty() && !saving) {
@@ -266,10 +283,30 @@ fun WalkScreen(
     }
     if (confirm)
         AlertDialog(
-            onDismissRequest = { confirm = false },
+            onDismissRequest = { if (!saving) confirm = false },
             title = { Text("Discard this walk?") },
             text = { Text("Finish the walk first to save your readings.") },
-            confirmButton = { TextButton(exit) { Text("Discard") } },
-            dismissButton = { TextButton({ confirm = false }) { Text("Stay") } },
+            confirmButton = {
+                TextButton(
+                    {
+                        if (saving) return@TextButton
+                        saving = true
+                        scope.launch {
+                            if (vm.saveWalk(f.copy(walkDraft = null))) exit()
+                            else {
+                                saving = false
+                                confirm = false
+                                message("Could not discard walk. Check free space and retry.")
+                            }
+                        }
+                    },
+                    enabled = !saving,
+                ) {
+                    Text("Discard")
+                }
+            },
+            dismissButton = {
+                TextButton({ if (!saving) confirm = false }, enabled = !saving) { Text("Stay") }
+            },
         )
 }

@@ -75,9 +75,17 @@ private val key = stringPreferencesKey("prefs")
 @HiltViewModel
 class Maps @Inject constructor(val app: Application) : ViewModel() {
     private val db = Room.databaseBuilder(app, MapsDb::class.java, "homes.db").build()
-    private val pending = Channel<Floor>(Channel.UNLIMITED)
+
+    private data class SaveRequest(
+        val floor: Floor,
+        val result: CompletableDeferred<Boolean>? = null,
+    )
+
+    private val pending = Channel<SaveRequest>(Channel.UNLIMITED)
     val floors = MutableStateFlow<List<Floor>?>(null)
     val error = MutableStateFlow<String?>(null)
+    private val _walkSaving = MutableStateFlow(false)
+    val walkSaving = _walkSaving.asStateFlow()
     val prefs =
         app.settings.data
             .map {
@@ -92,23 +100,52 @@ class Maps @Inject constructor(val app: Application) : ViewModel() {
             } catch (e: Exception) {
                 error.value = "Could not open saved surveys. Restart to retry."
             }
-            for (floor in pending) {
-                try {
-                    val parts =
-                        Json.encodeToString(floor).chunked(120000).mapIndexed { i, text ->
-                            Part(floor.id, i, text)
-                        }
-                    db.plans().replace(floor.id, parts)
-                } catch (e: Exception) {
-                    error.value = "Could not save ${floor.name}. Check free storage."
+            for (request in pending) {
+                val floor = request.floor
+                val saved =
+                    try {
+                        val parts =
+                            Json.encodeToString(floor).chunked(120000).mapIndexed { i, text ->
+                                Part(floor.id, i, text)
+                            }
+                        db.plans().replace(floor.id, parts)
+                        true
+                    } catch (e: Exception) {
+                        error.value = "Could not save ${floor.name}. Check free storage."
+                        false
+                    }
+                request.result?.let { result ->
+                    // The activity awaiting this result may have been recreated. Publish the
+                    // durable resolution from the queue, not its potentially cancelled caller.
+                    if (saved) publish(floor)
+                    _walkSaving.value = false
+                    result.complete(saved)
                 }
             }
         }
     }
 
-    fun save(floor: Floor) {
+    private fun publish(floor: Floor) {
         floors.update { list -> list?.filterNot { it.id == floor.id }?.plus(floor) }
-        pending.trySend(floor)
+    }
+
+    fun save(floor: Floor) {
+        publish(floor)
+        pending.trySend(SaveRequest(floor))
+    }
+
+    fun checkpoint(floor: Floor) {
+        // Keep the draft in the retained view model, too. App hides only the active walk's draft.
+        if (!_walkSaving.value) save(floor)
+    }
+
+    suspend fun saveWalk(floor: Floor): Boolean {
+        if (!_walkSaving.compareAndSet(false, true)) return false
+        val result = CompletableDeferred<Boolean>()
+        return if (pending.trySend(SaveRequest(floor, result)).isFailure) {
+            _walkSaving.value = false
+            false
+        } else result.await()
     }
 
     fun settings(p: Prefs) {

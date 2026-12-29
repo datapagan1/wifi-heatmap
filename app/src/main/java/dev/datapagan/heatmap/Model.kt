@@ -122,7 +122,11 @@ data class Survey(
     val geometry: Boolean = false,
     // Survey identity is local metadata, not an exported sample identifier.
     val ssid: String? = null,
-)
+    val hasUnverifiedReadings: Boolean = false,
+) {
+    val networkNotVerified: Boolean
+        get() = hasUnverifiedReadings || (ssid == null && samples.isNotEmpty())
+}
 
 @Serializable
 data class Floor(
@@ -135,6 +139,7 @@ data class Floor(
     val walls: List<Wall> = emptyList(),
     val surveys: List<Survey> = listOf(Survey()),
     val origin: Pt = Pt(0f, 0f),
+    val walkDraft: WalkDraft? = null,
 ) {
     fun scaled(f: Float): Floor {
         require(f.isFinite() && width * f in .1f..1000f && height * f in .1f..1000f)

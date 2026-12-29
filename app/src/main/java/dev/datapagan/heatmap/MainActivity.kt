@@ -17,6 +17,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.geometry.*
@@ -100,18 +101,26 @@ enum class Page {
     Walk,
 }
 
+private val pageSaver =
+    Saver<Page, String>(
+        save = { if (it == Page.Walk) Page.Map.name else it.name },
+        restore = Page::valueOf,
+    )
+
 @Composable
 fun App(vm: Maps, prefs: Prefs) {
     val floors by vm.floors.collectAsStateWithLifecycle()
     val error by vm.error.collectAsStateWithLifecycle()
+    val walkSaving by vm.walkSaving.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    var page by rememberSaveable { mutableStateOf(Page.Home) }
+    var page by rememberSaveable(stateSaver = pageSaver) { mutableStateOf(Page.Home) }
     var id by rememberSaveable { mutableStateOf("") }
-    var settingsBack by rememberSaveable { mutableStateOf(Page.Home) }
+    var settingsBack by rememberSaveable(stateSaver = pageSaver) { mutableStateOf(Page.Home) }
     var draw by rememberSaveable { mutableStateOf(false) }
     var landmarks by remember { mutableStateOf<Wall?>(null) }
     val f = floors?.find { it.id == id }
+    val pendingDraft = floors?.recoverableDraft(if (page == Page.Walk) id else null)
     val diag = remember { Diagnostics(vm.app) }
     fun message(text: String) {
         scope.launch {
@@ -152,8 +161,9 @@ fun App(vm: Maps, prefs: Prefs) {
         val needed = buildList {
             if (ar) add(Manifest.permission.CAMERA)
             if (
-                vm.app.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) !=
-                    PackageManager.PERMISSION_GRANTED
+                prefs.identifiers &&
+                    vm.app.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) !=
+                        PackageManager.PERMISSION_GRANTED
             ) {
                 add(Manifest.permission.ACCESS_COARSE_LOCATION)
                 add(Manifest.permission.ACCESS_FINE_LOCATION)
@@ -192,8 +202,8 @@ fun App(vm: Maps, prefs: Prefs) {
             Modifier.fillMaxSize().padding(padding).imePadding(),
             contentAlignment = Alignment.Center,
         ) {
-            if (floors == null) CircularProgressIndicator()
-            else
+            if (floors == null || (walkSaving && page != Page.Walk)) CircularProgressIndicator()
+            else if (pendingDraft == null)
                 when (page) {
                     Page.Home ->
                         Home(floors!!, { page = Page.Create }, ::settings) {
@@ -228,6 +238,48 @@ fun App(vm: Maps, prefs: Prefs) {
                         if (f != null) WalkScreen(vm, f, prefs, diag, landmarks, ::back, ::message)
                 }
         }
+    }
+    if (pendingDraft != null) {
+        val draft = pendingDraft.walkDraft!!
+        var saving by remember(pendingDraft.id) { mutableStateOf(false) }
+        var failed by remember(pendingDraft.id) { mutableStateOf(false) }
+        fun resolve(keep: Boolean) {
+            if (saving || walkSaving) return
+            saving = true
+            failed = false
+            scope.launch {
+                val resolved =
+                    if (keep) draft.recover(pendingDraft) else pendingDraft.copy(walkDraft = null)
+                if (!vm.saveWalk(resolved)) {
+                    saving = false
+                    failed = true
+                }
+            }
+        }
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("Recover interrupted walk?") },
+            text = {
+                Column {
+                    Text("${pendingDraft.property} · ${pendingDraft.name}")
+                    Text(
+                        "Keep ${draft.survey.samples.size} readings as a survey? Live tracking and depth data " +
+                            "can't be restored."
+                    )
+                    if (failed) Text("Could not save your choice. Check free storage and retry.")
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !saving && !walkSaving, onClick = { resolve(true) }) {
+                    Text("Keep survey")
+                }
+            },
+            dismissButton = {
+                TextButton(enabled = !saving && !walkSaving, onClick = { resolve(false) }) {
+                    Text("Discard")
+                }
+            },
+        )
     }
 }
 
@@ -586,10 +638,11 @@ private fun Settings(p: Prefs, save: (Prefs) -> Unit, back: () -> Unit) {
             save(p.copy(identifiers = it))
         }
         Text(
-            "Android requires precise location to read the Wi-Fi name. The app does not collect " +
-                "Android location coordinates. The survey stores the Wi-Fi name privately to prevent " +
-                "mixing networks. Enabling this option also saves access point IDs and test destinations " +
-                "and includes them in CSV. Plans stay on this device."
+            "Location permission is optional. Android may hide the Wi-Fi name without it; readings " +
+                "still work and the survey is marked network not verified. If available, the name is " +
+                "stored privately to distinguish networks, not exported. The app does not collect " +
+                "Android location coordinates. Enabling this option also saves access point IDs " +
+                "and test destinations and includes them in CSV."
         )
     }
 }

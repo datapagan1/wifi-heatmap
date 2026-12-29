@@ -21,14 +21,17 @@ internal fun knownSsid(ssid: String?) = ssid?.takeUnless {
 
 internal fun Survey.bindSsid(current: String?): Survey {
     val name = knownSsid(current)
-    check(name != null) {
-        "Wi-Fi name unavailable. Allow precise location and turn on location services."
-    }
-    check(ssid != null || samples.isEmpty()) {
-        "This older survey has no verified Wi-Fi name. Start a new survey in Details."
-    }
-    check(ssid == null || ssid == name) {
+    check(ssid == null || name == null || ssid == name) {
         "Different Wi-Fi network. Reconnect to the survey's Wi-Fi or start a new survey in Details."
     }
-    return if (ssid == null) copy(ssid = name) else this
+    // A later visible SSID constrains future known readings, not any earlier unknown readings.
+    return copy(ssid = ssid ?: name, hasUnverifiedReadings = networkNotVerified || name == null)
 }
+
+internal fun Survey.networkLabel(): String = buildList {
+    add("Wi-Fi")
+    ssid?.let { add(it.removeSurrounding("\"")) }
+    if (networkNotVerified) add("network not verified")
+    else if (ssid == null) add("not measured yet")
+}
+    .joinToString(" · ")
