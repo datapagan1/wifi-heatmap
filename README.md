@@ -63,7 +63,7 @@ The [roadmap discussion](https://github.com/datapagan1/wifi-heatmap/issues/16) r
 | [04 · Plans and sharing](https://github.com/datapagan1/wifi-heatmap/milestone/4) | Improve editing, accessibility, OLED layouts, comparisons and exports. |
 | [05 · Beta and stable release](https://github.com/datapagan1/wifi-heatmap/milestone/5) | Review privacy, performance, upgrades and beta feedback before release. |
 
-The experimental [live AR signal view](docs/ar-overlay.md) places measured RSSI points in the camera view. It is not a directional RF image; continuous floor interpolation remains future work.
+The experimental [live AR signal view](docs/ar-overlay.md) places measured RSSI points in the camera view. An optional translucent field estimates coverage only on the detected floor within a bounded local tile. It is not directional RF imaging, and physical validation remains pending.
 
 Camera mapping with Walk & Scan is the current priority, including [building complete rooms](https://github.com/datapagan1/wifi-heatmap/issues/69). It stays experimental until its accuracy is measured on real phones. Draw and Import remain available without it.
 

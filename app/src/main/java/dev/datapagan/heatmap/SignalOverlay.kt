@@ -55,6 +55,7 @@ private const val POINT_SIZE_DP = 14f
 private const val NEAR_METERS = .1f
 private const val FAR_METERS = 100f
 private const val MATRIX_SIZE = 16
+private const val MAX_PENDING_GL_ERRORS = 8
 private const val COLOR_MAX = 255
 private const val RED_SHIFT = 16
 private const val GREEN_SHIFT = 8
@@ -139,45 +140,70 @@ internal class SignalOverlay(private val density: Float) {
     private val mvp = FloatArray(MATRIX_SIZE)
     private var pointSize = POINT_SIZE_DP * density
 
-    fun capture(session: Session, pose: Pose): SignalPosition? = runCatching {
-        if (renderFailed) return@runCatching null
-        // Reuse a nearby tracked anchor, rather than one anchor for every sample.
-        fun distanceSquared(anchor: Anchor): Float {
-            val p = anchor.pose
-            val x = p.tx() - pose.tx()
-            val y = p.ty() - pose.ty()
-            val z = p.tz() - pose.tz()
-            return x * x + y * y + z * z
+    fun capture(session: Session, pose: Pose, fieldEnabled: Boolean = false): SignalPosition? =
+        runCatching {
+            if (renderFailed && !fieldEnabled) return@runCatching null
+            // Reuse a nearby tracked anchor, rather than one anchor for every sample.
+            fun distanceSquared(anchor: Anchor): Float {
+                val p = anchor.pose
+                val x = p.tx() - pose.tx()
+                val y = p.ty() - pose.ty()
+                val z = p.tz() - pose.tz()
+                return x * x + y * y + z * z
+            }
+            val nearest =
+                anchors.indices
+                    .filter { anchors[it].trackingState == TrackingState.TRACKING }
+                    .minByOrNull { distanceSquared(anchors[it]) }
+                    ?.takeIf {
+                        distanceSquared(anchors[it]) <= ANCHOR_RADIUS_METERS * ANCHOR_RADIUS_METERS
+                    }
+            val index =
+                nearest
+                    ?: if (
+                        anchors.size < MAX_SIGNAL_ANCHORS &&
+                            anchors.none {
+                                it.trackingState == TrackingState.PAUSED &&
+                                    distanceSquared(it) <=
+                                        ANCHOR_RADIUS_METERS * ANCHOR_RADIUS_METERS
+                            }
+                    ) {
+                        val anchor = session.createAnchor(pose)
+                        anchors += anchor
+                        anchors.lastIndex
+                    } else return@runCatching null
+            anchorLocalPosition(index, anchors[index].pose, pose)
         }
-        val nearest =
-            anchors.indices
-                .filter { anchors[it].trackingState == TrackingState.TRACKING }
-                .minByOrNull { distanceSquared(anchors[it]) }
-                ?.takeIf {
-                    distanceSquared(anchors[it]) <= ANCHOR_RADIUS_METERS * ANCHOR_RADIUS_METERS
-                }
-        val index =
-            nearest
-                ?: if (
-                    anchors.size < MAX_SIGNAL_ANCHORS &&
-                        anchors.none {
-                            it.trackingState == TrackingState.PAUSED &&
-                                distanceSquared(it) <= ANCHOR_RADIUS_METERS * ANCHOR_RADIUS_METERS
-                        }
-                ) {
-                    val anchor = session.createAnchor(pose)
-                    anchors += anchor
-                    anchors.lastIndex
-                } else return@runCatching null
-        anchorLocalPosition(index, anchors[index].pose, pose)
-    }
         .getOrNull()
 
     fun mark(position: SignalPosition?, rssi: Int?, stale: Boolean) {
         marks = appendSignalMark(marks, position, rssi, stale)
     }
 
+    // A changed set of tracked source anchors invalidates asynchronous floor work.
+    fun trackedAnchorMask(): Int =
+        anchors.indices.fold(0) { mask, index ->
+            if (anchors[index].trackingState == TrackingState.TRACKING) mask or (1 shl index)
+            else mask
+        }
+
+    // Stale readings remain visible as hollow dots, but are never used as floor field support.
+    fun floorReadings(floor: Pose): List<FloorSignalReading> {
+        val inverse = floor.inverse()
+        return marks.mapNotNull { mark ->
+            if (mark.stale) return@mapNotNull null
+            val p = mark.position
+            val anchor =
+                anchors.getOrNull(p.anchor)?.takeIf {
+                    it.trackingState == TrackingState.TRACKING
+                } ?: return@mapNotNull null
+            val relative = inverse.compose(anchor.pose)
+            floorReadingPosition(relative, p.x, p.y, p.z)?.let { FloorSignalReading(it, mark.rssi) }
+        }
+    }
+
     fun create() = renderGuard.initialize {
+        clearArGlErrors()
         program = linkProgram()
         check(program != 0) { "Could not initialize signal overlay" }
         val range = FloatArray(2)
@@ -193,6 +219,7 @@ internal class SignalOverlay(private val density: Float) {
     }
 
     private fun drawMarks(camera: Camera) {
+        clearArGlErrors()
         val snapshot = marks
         if (snapshot !== drawnMarks) {
             batches = signalBatches(snapshot).mapValues { (_, points) -> vertices(points) }
@@ -260,69 +287,69 @@ internal class SignalOverlay(private val density: Float) {
                 rewind()
             }
 
-    private fun shader(type: Int, source: String): Int {
-        val id = glCreateShader(type)
-        glShaderSource(id, source)
-        glCompileShader(id)
-        val status = IntArray(1)
-        glGetShaderiv(id, GL_COMPILE_STATUS, status, 0)
-        if (status[0] == GL_TRUE) return id
-        Log.w("SignalOverlay", "Shader compilation failed")
-        glDeleteShader(id)
+    private fun linkProgram(): Int =
+        arProgram(
+            """
+            attribute vec3 position;
+            attribute vec4 color;
+            uniform mat4 mvp;
+            uniform float pointSize;
+            varying vec4 tint;
+            void main() {
+                tint = color;
+                gl_Position = mvp * vec4(position, 1.0);
+                gl_PointSize = pointSize;
+            }
+            """
+                .trimIndent(),
+            """
+            precision mediump float;
+            varying vec4 tint;
+            void main() {
+                float radius = length(gl_PointCoord * 2.0 - 1.0);
+                if (radius > 1.0 || (tint.a < 0.5 && radius < 0.55)) discard;
+                vec3 rgb = radius > 0.84 ? vec3(0.08) : tint.rgb;
+                gl_FragColor = vec4(rgb, 1.0);
+            }
+            """
+                .trimIndent(),
+        )
+}
+
+internal fun clearArGlErrors() {
+    repeat(MAX_PENDING_GL_ERRORS) { if (glGetError() == GL_NO_ERROR) return }
+}
+
+private fun arShader(type: Int, source: String): Int {
+    val id = glCreateShader(type)
+    glShaderSource(id, source)
+    glCompileShader(id)
+    val status = IntArray(1)
+    glGetShaderiv(id, GL_COMPILE_STATUS, status, 0)
+    if (status[0] == GL_TRUE) return id
+    glDeleteShader(id)
+    return 0
+}
+
+internal fun arProgram(vertexCode: String, fragmentCode: String): Int {
+    val vertex = arShader(GL_VERTEX_SHADER, vertexCode)
+    val fragment = arShader(GL_FRAGMENT_SHADER, fragmentCode)
+    if (vertex == 0 || fragment == 0) {
+        if (vertex != 0) glDeleteShader(vertex)
+        if (fragment != 0) glDeleteShader(fragment)
         return 0
     }
-
-    private fun linkProgram(): Int {
-        val vertex =
-            shader(
-                GL_VERTEX_SHADER,
-                """
-                attribute vec3 position;
-                attribute vec4 color;
-                uniform mat4 mvp;
-                uniform float pointSize;
-                varying vec4 tint;
-                void main() {
-                    tint = color;
-                    gl_Position = mvp * vec4(position, 1.0);
-                    gl_PointSize = pointSize;
-                }
-                """
-                    .trimIndent(),
-            )
-        val fragment =
-            shader(
-                GL_FRAGMENT_SHADER,
-                """
-                precision mediump float;
-                varying vec4 tint;
-                void main() {
-                    float radius = length(gl_PointCoord * 2.0 - 1.0);
-                    if (radius > 1.0 || (tint.a < 0.5 && radius < 0.55)) discard;
-                    vec3 rgb = radius > 0.84 ? vec3(0.08) : tint.rgb;
-                    gl_FragColor = vec4(rgb, 1.0);
-                }
-                """
-                    .trimIndent(),
-            )
-        if (vertex == 0 || fragment == 0) {
-            if (vertex != 0) glDeleteShader(vertex)
-            if (fragment != 0) glDeleteShader(fragment)
-            return 0
-        }
-        val id = glCreateProgram()
-        glAttachShader(id, vertex)
-        glAttachShader(id, fragment)
-        glLinkProgram(id)
-        glDeleteShader(vertex)
-        glDeleteShader(fragment)
-        val status = IntArray(1)
-        glGetProgramiv(id, GL_LINK_STATUS, status, 0)
-        return if (status[0] == GL_TRUE) id
-        else {
-            Log.w("SignalOverlay", "Program linking failed")
-            glDeleteProgram(id)
-            0
-        }
+    val id = glCreateProgram()
+    glAttachShader(id, vertex)
+    glAttachShader(id, fragment)
+    glLinkProgram(id)
+    glDeleteShader(vertex)
+    glDeleteShader(fragment)
+    val status = IntArray(1)
+    glGetProgramiv(id, GL_LINK_STATUS, status, 0)
+    return if (status[0] == GL_TRUE) id
+    else {
+        glDeleteProgram(id)
+        0
     }
 }
