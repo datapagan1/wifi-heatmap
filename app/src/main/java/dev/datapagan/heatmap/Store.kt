@@ -24,7 +24,11 @@ import kotlinx.serialization.json.Json
 data class Part(val floorId: String, val position: Int, val payload: String)
 
 internal fun decodeFloor(parts: List<Part>): Floor {
+    // With a part missing, the rest can still parse as a different, valid floor.
+    require(parts.withIndex().all { (i, part) -> part.position == i })
     val floor = Json.decodeFromString<Floor>(parts.joinToString("") { it.payload })
+    // Empty surveys would crash Home; a mismatched id could overwrite another record.
+    require(floor.surveys.isNotEmpty() && floor.id == parts[0].floorId)
     return floor.copy(walls = floor.walls.resolveOpenings())
 }
 
@@ -85,6 +89,9 @@ class Maps @Inject constructor(val app: Application) : ViewModel() {
     private val pending = Channel<SaveRequest>(Channel.UNLIMITED)
     val floors = MutableStateFlow<List<Floor>?>(null)
     val error = MutableStateFlow<String?>(null)
+    val unreadable = MutableStateFlow(0)
+    val loadFailed = MutableStateFlow(false)
+    internal val retries = Channel<Unit>(Channel.CONFLATED)
     private val _writes = MutableStateFlow<Map<String, FloorWrite>>(emptyMap())
     internal val writes = _writes.asStateFlow()
     private val _walkSaving = MutableStateFlow(false)
@@ -98,10 +105,25 @@ class Maps @Inject constructor(val app: Application) : ViewModel() {
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
-            try {
-                floors.value = db.plans().all().groupBy { it.floorId }.values.map(::decodeFloor)
-            } catch (e: Exception) {
-                error.value = "Could not open saved surveys. Restart to retry."
+            // No write runs before a successful load: this loop precedes the only consumer.
+            while (floors.value == null) {
+                try {
+                    val records = db.plans().all().groupBy { it.floorId }.values
+                    floors.value = records.mapNotNull {
+                        try {
+                            decodeFloor(it)
+                        } catch (e: Exception) {
+                            unreadable.value++
+                            null
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    loadFailed.value = true
+                    retries.receive()
+                    loadFailed.value = false
+                }
             }
             for (request in pending) {
                 val floor = request.floor
