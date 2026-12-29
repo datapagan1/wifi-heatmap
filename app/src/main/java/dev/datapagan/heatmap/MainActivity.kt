@@ -212,7 +212,11 @@ fun App(vm: Maps, prefs: Prefs) {
                     Modifier.padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Text("Could not open saved surveys. Check free storage, then retry.")
+                    Text(
+                        "Could not open saved surveys. The survey file has been kept, but recent " +
+                            "changes may be missing. Check free storage, then retry. Clearing the " +
+                            "app's storage would delete the file."
+                    )
                     Button(onClick = { vm.retries.trySend(Unit) }) { Text("Retry") }
                 }
             else if (floors == null || (walkSaving && page != Page.Walk))

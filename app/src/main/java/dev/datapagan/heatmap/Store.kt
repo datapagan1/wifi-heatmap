@@ -7,6 +7,9 @@ import androidx.datastore.preferences.preferencesDataStore
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.room.*
+import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.sqlite.db.SupportSQLiteOpenHelper
+import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import dagger.hilt.android.HiltAndroidApp
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.io.File
@@ -52,6 +55,37 @@ abstract class MapsDb : RoomDatabase() {
     abstract fun plans(): Plans
 }
 
+// AndroidX's default onCorruption deletes the file, and Room then starts empty.
+private class KeepDamaged(private val room: SupportSQLiteOpenHelper.Callback) :
+    SupportSQLiteOpenHelper.Callback(room.version) {
+    override fun onConfigure(db: SupportSQLiteDatabase) = room.onConfigure(db)
+
+    override fun onCreate(db: SupportSQLiteDatabase) = room.onCreate(db)
+
+    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) =
+        room.onUpgrade(db, oldVersion, newVersion)
+
+    override fun onDowngrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) =
+        room.onDowngrade(db, oldVersion, newVersion)
+
+    override fun onOpen(db: SupportSQLiteDatabase) = room.onOpen(db)
+
+    override fun onCorruption(db: SupportSQLiteDatabase) = Unit
+}
+
+private val keepDamagedFactory = SupportSQLiteOpenHelper.Factory {
+    FrameworkSQLiteOpenHelperFactory()
+        .create(
+            SupportSQLiteOpenHelper.Configuration(
+                it.context,
+                it.name,
+                KeepDamaged(it.callback),
+                it.useNoBackupDirectory,
+                allowDataLossOnRecovery = false,
+            )
+        )
+}
+
 @Serializable
 data class Prefs(
     val theme: String = "System",
@@ -78,7 +112,10 @@ private val key = stringPreferencesKey("prefs")
 
 @HiltViewModel
 class Maps @Inject constructor(val app: Application) : ViewModel() {
-    private val db = Room.databaseBuilder(app, MapsDb::class.java, "homes.db").build()
+    private val db =
+        Room.databaseBuilder(app, MapsDb::class.java, "homes.db")
+            .openHelperFactory(keepDamagedFactory)
+            .build()
 
     private data class SaveRequest(
         val floor: Floor,
