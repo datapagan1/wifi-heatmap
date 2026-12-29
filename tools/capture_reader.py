@@ -1,0 +1,290 @@
+"""Validate a WiFi Heatmap v1 capture, or reconstruct one recorded depth frame as PLY.
+
+The capture is local, personal data. The CLI reports counts, never identifiers or positions.
+"""
+import argparse
+import csv
+import json
+import math
+from pathlib import Path
+import struct
+
+MAX_BYTES = 1_073_741_824
+MAX_JSON = 16_384
+MAX_LINE = 4096
+MAX_POSES = 2_000_000
+MAX_PIXELS = 4_194_304
+POSE_FIELDS = "id,elapsed_ns,frame_ns,segment,tracking,x,y,z,qx,qy,qz,qw,anchor_x,anchor_y,anchor_z,anchor_qx,anchor_qy,anchor_qz,anchor_qw,ground_y_m,plan_tx_m,plan_ty_m,plan_cos,plan_sin".split(",")
+WIFI_FIELDS = "id,elapsed_ns,wall_ms,pose_id,pose_age_ns,network,rssi_dbm,frequency_mhz,link_mbps,unchanged_ms,ap_identity_available,ping_ms,loss_pct,down_mbps,up_mbps,ping_outcome,ping_start_ns,ping_end_ns,speed_start_ns,speed_end_ns,plan_x_m,plan_y_m,height_m".split(",")
+DEPTH_FIELDS = "id,elapsed_ns,frame_ns,depth_ns,pose_id,kind,width,height,fx,fy,cx,cy,offset,depth_bytes,confidence_bytes".split(",")
+TRANSFORM = ("x", "y", "z", "qx", "qy", "qz", "qw")
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def read_json(path):
+    with path.open("rb") as stream:
+        raw = stream.read(MAX_JSON + 1)
+    require(len(raw) <= MAX_JSON, f"{path.name}: metadata too large")
+    result = json.loads(raw)
+    require(isinstance(result, dict), f"{path.name}: expected object")
+    return result
+
+
+def rows(path, fields, complete):
+    """Only newline-terminated rows are records. A torn last row is recoverable if incomplete."""
+    with path.open("rb") as stream:
+        expected = ",".join(fields).encode() + b"\n"
+        require(stream.readline(MAX_LINE + 1) == expected, f"{path.name}: invalid header")
+        sequence = 0
+        while raw := stream.readline(MAX_LINE + 1):
+            require(len(raw) <= MAX_LINE, f"{path.name}: row too large")
+            if not raw.endswith(b"\n"):
+                require(not complete, f"{path.name}: truncated row in completed capture")
+                break
+            values = next(csv.reader([raw.decode("utf-8").rstrip("\n")], strict=True))
+            require(len(values) == len(fields), f"{path.name}: wrong field count")
+            row = dict(zip(fields, values))
+            require(integer(row, "id") == sequence, f"{path.name}: non-contiguous IDs")
+            sequence += 1
+            yield row
+
+
+def integer(row, key, optional=False):
+    value = row[key]
+    if value == "" and optional:
+        return None
+    require(value.isascii() and value.isdecimal(), f"{key}: expected non-negative integer")
+    result = int(value)
+    require(result <= 2**63 - 1, f"{key}: out of range")
+    return result
+
+
+def number(row, key, optional=False):
+    value = row[key]
+    if value == "" and optional:
+        return None
+    n = float(value)
+    require(math.isfinite(n), f"{key}: nonfinite")
+    return n
+
+
+def transform(row, prefix=""):
+    fields = [number(row, prefix + k, optional=True) for k in TRANSFORM]
+    if all(v is None for v in fields):
+        return None
+    require(all(v is not None for v in fields), "Partial transform")
+    return tuple(fields)
+
+
+def read_pose_index(directory, complete, start):
+    # Store only the time/frame/tracking relationship for cross-stream references.
+    poses = []
+    for row in rows(directory / "poses.csv", POSE_FIELDS, complete):
+        require(len(poses) < MAX_POSES, "Pose index exceeds reader bound")
+        elapsed = integer(row, "elapsed_ns")
+        frame = integer(row, "frame_ns", optional=True)
+        integer(row, "segment")
+        require(elapsed >= start, "Pose predates run")
+        require(row["tracking"] in ("TRACKING", "PAUSED", "STOPPED"), "Unknown tracking state")
+        camera = transform(row)
+        anchor = transform(row, "anchor_")
+        number(row, "ground_y_m", optional=True)
+        alignment = [number(row, k, optional=True) for k in ("plan_tx_m", "plan_ty_m", "plan_cos", "plan_sin")]
+        require(all(v is None for v in alignment) or all(v is not None for v in alignment), "Partial plan registration")
+        require((camera is not None) == (row["tracking"] == "TRACKING"), "Tracking/pose mismatch")
+        require(camera is not None or anchor is None, "Anchor without camera pose")
+        poses.append((elapsed, frame, camera is not None))
+    return poses
+
+
+def wifi_count(directory, complete, start, poses):
+    count, latest = 0, start
+    for row in rows(directory / "wifi.csv", WIFI_FIELDS, complete):
+        elapsed = integer(row, "elapsed_ns")
+        integer(row, "wall_ms")
+        require(elapsed >= start, "Wi-Fi event predates run")
+        require(row["network"] in ("VERIFIED", "UNVERIFIED", "CHANGED", "UNAVAILABLE"), "Unknown network state")
+        pose_id = integer(row, "pose_id", optional=True)
+        age = integer(row, "pose_age_ns", optional=True)
+        require((pose_id is None) == (age is None), "Incomplete Wi-Fi pose association")
+        if pose_id is not None:
+            require(pose_id < len(poses) and poses[pose_id][2], "Invalid Wi-Fi pose reference")
+            require(elapsed - poses[pose_id][0] == age, "Wrong Wi-Fi pose age")
+        for key in ("rssi_dbm", "frequency_mhz", "link_mbps", "ping_ms", "loss_pct", "down_mbps", "up_mbps", "plan_x_m", "plan_y_m", "height_m"):
+            number(row, key, optional=True)
+        integer(row, "unchanged_ms", optional=True)
+        require(row["ap_identity_available"] in ("", "true", "false"), "Invalid identity state")
+        require(row["ping_outcome"] in ("", "Unavailable", "ConnectionChanged", "Measured"), "Invalid ping outcome")
+        require(bool(row["plan_x_m"]) == bool(row["plan_y_m"]), "Incomplete plan position")
+        for first, last in (("ping_start_ns", "ping_end_ns"), ("speed_start_ns", "speed_end_ns")):
+            began = integer(row, first, optional=True)
+            ended = integer(row, last, optional=True)
+            require(began is None or began >= elapsed, "Probe predates measurement")
+            require(ended is None or began is not None and ended >= began, "Invalid probe range")
+            latest = max(latest, ended or elapsed)
+        count += 1
+    return count, latest
+
+
+def depth_records(directory, complete, start, poses):
+    size = (directory / "depth.bin").stat().st_size
+    offset = 0
+    for row in rows(directory / "depth.csv", DEPTH_FIELDS, complete):
+        width, height = integer(row, "width"), integer(row, "height")
+        pixels = width * height
+        require(0 < pixels <= MAX_PIXELS, "Invalid depth dimensions")
+        require(row["kind"] in ("RAW", "SMOOTHED"), "Unknown depth source")
+        depth, confidence = integer(row, "depth_bytes"), integer(row, "confidence_bytes")
+        require(depth == 2 * pixels, "Invalid depth length")
+        require(confidence == (pixels if row["kind"] == "RAW" else 0), "Invalid confidence length")
+        require(integer(row, "offset") == offset, "Non-contiguous depth offset")
+        end = offset + depth + confidence
+        if end > size:
+            require(not complete, "Truncated depth in completed capture")
+            # Only the valid indexed prefix is recoverable; never invent missing depth.
+            break
+        elapsed = integer(row, "elapsed_ns")
+        frame = integer(row, "frame_ns")
+        integer(row, "depth_ns")
+        require(elapsed >= start, "Depth predates run")
+        pose_id = integer(row, "pose_id")
+        require(pose_id < len(poses) and poses[pose_id][2], "Invalid depth pose reference")
+        require(poses[pose_id][1] == frame, "Depth and associated pose frame differ")
+        require(number(row, "fx") > 0 and number(row, "fy") > 0, "Invalid focal length")
+        number(row, "cx")
+        number(row, "cy")
+        yield row, end
+        offset = end
+    require(not complete or offset == size, "Unindexed depth bytes in completed capture")
+
+
+def read_capture(directory):
+    directory = Path(directory)
+    paths = [directory / name for name in ("manifest.json", "poses.csv", "wifi.csv", "depth.csv", "depth.bin")]
+    marker = directory / "complete.json"
+    if marker.is_file():
+        paths.append(marker)
+    size = sum(p.stat().st_size for p in paths)
+    require(size <= MAX_BYTES, "Capture exceeds format size bound")
+    manifest = read_json(paths[0])
+    require(manifest.get("schema_version") == 1, "Unsupported capture version")
+    require(manifest.get("mode") in ("MANUAL", "STANDALONE", "ALIGNED"), "Unknown capture mode")
+    require(manifest.get("depth_requested") in ("NONE", "RAW", "SMOOTHED", "RAW_AND_SMOOTHED"), "Unknown requested depth source")
+    max_bytes = manifest.get("max_bytes")
+    require(type(max_bytes) is int and size <= max_bytes <= MAX_BYTES, "Capture exceeds declared size bound")
+    start = manifest.get("start_elapsed_ns")
+    require(type(start) is int and start >= 0, "Invalid run start")
+    complete = marker.is_file()
+    poses = read_pose_index(directory, complete, start)
+    wifi, latest = wifi_count(directory, complete, start, poses)
+    latest = max(latest, max((p[0] for p in poses), default=start))
+    depth, indexed = 0, 0
+    for row, indexed in depth_records(directory, complete, start, poses):
+        latest = max(latest, integer(row, "elapsed_ns"))
+        depth += 1
+    result = {
+        "complete": complete,
+        "pose_count": len(poses),
+        "wifi_count": wifi,
+        "depth_count": depth,
+        "unindexed_depth_bytes": paths[4].stat().st_size - indexed,
+    }
+    if complete:
+        final = read_json(marker)
+        for k in ("pose_count", "wifi_count", "depth_count"):
+            require(type(final.get(k)) is int and final[k] == result[k], f"Completion {k} mismatch")
+        for k in ("dropped_poses", "dropped_wifi", "dropped_depth"):
+            require(type(final.get(k)) is int and final[k] >= 0, "Invalid drop count")
+            result[k] = final[k]
+        require(type(final.get("end_elapsed_ns")) is int and final["end_elapsed_ns"] >= latest, "Invalid run end")
+    return result
+
+
+def camera_points(depth, confidence, width, height, fx, fy, cx, cy):
+    """Reconstruct valid samples in the recorded camera frame: right, up, backwards, metres."""
+    require(len(depth) == width * height * 2, "Wrong depth payload length")
+    require(not confidence or len(confidence) == width * height, "Wrong confidence payload length")
+    for i, (millimetres,) in enumerate(struct.iter_unpack("<H", depth)):
+        if millimetres == 0 or confidence and confidence[i] == 0:
+            continue
+        x, y = i % width, i // width
+        z = millimetres / 1000
+        yield ((x - cx) * z / fx, -(y - cy) * z / fy, -z, confidence[i] if confidence else None)
+
+
+def rotate(q, point):
+    """Rotate a vector by an observed xyzw quaternion, normalized for computation only."""
+    norm = math.sqrt(sum(v * v for v in q))
+    require(math.isfinite(norm) and norm > 0, "Invalid quaternion")
+    x, y, z, w = (v / norm for v in q)
+    px, py, pz = point
+    tx, ty, tz = 2 * (y * pz - z * py), 2 * (z * px - x * pz), 2 * (x * py - y * px)
+    return (px + w * tx + y * tz - z * ty, py + w * ty + z * tx - x * tz,
+            pz + w * tz + x * ty - y * tx)
+
+
+def pose_point(observed, point, inverse=False):
+    translation, q = observed[:3], observed[3:]
+    if inverse:
+        centered = tuple(p - t for p, t in zip(point, translation))
+        return rotate((-q[0], -q[1], -q[2], q[3]), centered)
+    return tuple(p + t for p, t in zip(rotate(q, point), translation))
+
+
+def write_frame_ply(directory, frame_id, output, space="camera"):
+    """Export a single frame in camera, frame-world or valid anchor-relative coordinates."""
+    require(space in ("camera", "world", "anchor"), "Unknown coordinate space")
+    summary = read_capture(directory)
+    require(0 <= frame_id < summary["depth_count"], "Frame not present")
+    directory = Path(directory)
+    row = next(r for r in rows(directory / "depth.csv", DEPTH_FIELDS, summary["complete"]) if integer(r, "id") == frame_id)
+    pose_id = integer(row, "pose_id")
+    pose = next(r for r in rows(directory / "poses.csv", POSE_FIELDS, summary["complete"]) if integer(r, "id") == pose_id)
+    camera, anchor = transform(pose), transform(pose, "anchor_")
+    require(space != "anchor" or anchor is not None, "Frame has no valid anchor transform")
+    with (directory / "depth.bin").open("rb") as stream:
+        stream.seek(integer(row, "offset"))
+        depth = stream.read(integer(row, "depth_bytes"))
+        confidence = stream.read(integer(row, "confidence_bytes"))
+    def points():
+        for x, y, z, quality in camera_points(
+            depth, confidence, integer(row, "width"), integer(row, "height"),
+            *[number(row, k) for k in ("fx", "fy", "cx", "cy")]
+        ):
+            point = (x, y, z)
+            if space != "camera":
+                point = pose_point(camera, point)
+            if space == "anchor":
+                point = pose_point(anchor, point, inverse=True)
+            yield (*point, quality)
+    count = sum(1 for _ in points())
+    with Path(output).open("x", encoding="ascii") as ply:
+        ply.write("ply\nformat ascii 1.0\n")
+        ply.write(f"comment {space} frame metres; capture segment {pose['segment']}; not globally aligned\n")
+        ply.write(f"element vertex {count}\nproperty float x\nproperty float y\nproperty float z\n")
+        if confidence:
+            ply.write("property uchar confidence\n")
+        ply.write("end_header\n")
+        for x, y, z, quality in points():
+            ply.write(f"{x:.8g} {y:.8g} {z:.8g}" + (f" {quality}" if quality is not None else "") + "\n")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("directory", type=Path)
+    parser.add_argument("--depth-frame", type=int)
+    parser.add_argument("--ply-out", type=Path)
+    parser.add_argument("--space", choices=("camera", "world", "anchor"), default="camera")
+    args = parser.parse_args()
+    require((args.depth_frame is None) == (args.ply_out is None), "Specify both PLY arguments")
+    if args.ply_out:
+        write_frame_ply(args.directory, args.depth_frame, args.ply_out, args.space)
+    print(json.dumps(read_capture(args.directory), indent=2))
+
+
+if __name__ == "__main__":
+    main()
