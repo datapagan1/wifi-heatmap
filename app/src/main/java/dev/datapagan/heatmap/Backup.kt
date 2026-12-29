@@ -43,24 +43,22 @@ internal fun Floor.backupName() =
 private fun Maps.writeBackup(uri: Uri, floor: Floor) {
     accept(floor.walkDraft == null, "Keep or discard the interrupted walk first.")
     val clean = floor.forBackup()
-    val entries = buildMap {
-        put(
-            MANIFEST_ENTRY,
-            Json.encodeToString(Manifest(BACKUP_VERSION, clean)).encodeToByteArray(),
+    val entries = mutableMapOf<String, ByteArray>()
+    var total = 0L
+    // Checks each size before reading, so that a large floor is refused without loading all of it.
+    fun add(name: String, size: Long, read: () -> ByteArray) {
+        total += size
+        accept(
+            size <= limit(name) && total <= MAX_BACKUP_BYTES && entries.size < MAX_BACKUP_ENTRIES,
+            "This floor is too large to back up.",
         )
-        fun add(name: String, file: File) {
-            accept(file.length() <= limit(name), "This floor is too large to back up.")
-            put(name, file.readBytes())
-        }
-        if (clean.image) add(PLAN_ENTRY, image(clean))
-        clean.surveys.forEachIndexed { i, s -> if (s.geometry) add(geometryEntry(i), cloud(s)) }
+        entries[name] = read()
     }
-    accept(
-        entries.size <= MAX_BACKUP_ENTRIES &&
-            entries.all { it.value.size <= limit(it.key) } &&
-            entries.values.sumOf { it.size.toLong() } <= MAX_BACKUP_BYTES,
-        "This floor is too large to back up.",
-    )
+    fun add(name: String, file: File) = add(name, file.length(), file::readBytes)
+    val manifest = Json.encodeToString(Manifest(BACKUP_VERSION, clean)).encodeToByteArray()
+    add(MANIFEST_ENTRY, manifest.size.toLong()) { manifest }
+    if (clean.image) add(PLAN_ENTRY, image(clean))
+    clean.surveys.forEachIndexed { i, s -> if (s.geometry) add(geometryEntry(i), cloud(s)) }
     validate(entries)
     ZipOutputStream(app.contentResolver.openOutputStream(uri, "wt")!!.buffered()).use { zip ->
         entries.forEach { (name, bytes) ->
@@ -88,7 +86,6 @@ private suspend fun Maps.addBackup(entries: Map<String, ByteArray>, source: Floo
             name = freeName(source, floors.value.orEmpty()),
             walls = source.walls.resolveOpenings(), // as a reload would
             surveys = source.surveys.map { it.copy(id = UUID.randomUUID().toString()) },
-            walkDraft = null,
         )
     val created = mutableListOf<File>()
     var stored = false

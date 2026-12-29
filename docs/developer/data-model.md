@@ -47,7 +47,7 @@ The whole archive is limited to 64 MiB and 256 entries. A floor may have at most
 
 Backup removes `Sample.bssid`, `Sample.target`, `Survey.ssid` and `walkDraft`, and sets `hasUnverifiedReadings` on surveys with readings. It refuses a floor with an unfinished walk draft. App settings are not included.
 
-Restore validates every entry before writing, gives the floor and surveys new IDs, writes the files and then the record, and removes its own files if the record is not stored. Entry names are only compared with the expected ones, never used as paths. Other entries are ignored, except that path-like names (`..`, a leading `/` or a backslash) and duplicates are rejected. If the process is killed during a restore, unused files can remain in private storage; no floor appears.
+Restore validates every entry before writing, removes the same private fields again in case the file was edited, gives the floor and surveys new IDs, writes the files and then the record, and removes its own files if the record is not stored. Entry names are only compared with the expected ones, never used as paths. Other entries are ignored, except that path-like names (`..`, a leading `/` or a backslash) and duplicates are rejected. If the process is killed during a restore, unused files can remain in private storage; no floor appears.
 
 Raise `version` when an older app could not read a new backup, including when a serialized field is added. Keep reading older versions.
 

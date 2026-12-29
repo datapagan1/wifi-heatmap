@@ -72,15 +72,14 @@ private fun InputStream.readAtMost(limit: Int, keep: Boolean): Pair<Int, ByteArr
 // Entry names are only compared, never used as file paths. Unknown entries are read and dropped.
 internal fun readEntries(input: InputStream): Map<String, ByteArray> {
     val entries = mutableMapOf<String, ByteArray>()
-    var count = 0
+    val seen = mutableSetOf<String>()
     var total = 0
     ZipInputStream(input).use { zip ->
         while (true) {
             val name = zip.nextEntry?.name ?: break
-            accept(++count <= MAX_BACKUP_ENTRIES)
+            accept(seen.add(name) && seen.size <= MAX_BACKUP_ENTRIES)
             accept(!name.startsWith('/') && '\\' !in name && ".." !in name.split('/'))
             val known = expectedName.matches(name)
-            accept(name !in entries)
             val room = MAX_BACKUP_BYTES - total
             val (size, bytes) =
                 zip.readAtMost(if (known) minOf(limit(name), room) else room, keep = known)
@@ -133,7 +132,7 @@ internal fun validate(entries: Map<String, ByteArray>): Floor {
     accept(entries.keys == (scans + plan + MANIFEST_ENTRY).toSet())
     entries[PLAN_ENTRY]?.let(::checkPlan)
     scans.forEach { checkGeometry(entries.getValue(it)) }
-    return floor
+    return floor.forBackup() // the file may have been edited to claim otherwise
 }
 
 // Identifiers and the network name stay on this phone. A survey with readings stays unverified.

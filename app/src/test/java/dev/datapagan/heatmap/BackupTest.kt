@@ -12,6 +12,7 @@ import java.io.DataOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.OutputStream
+import java.io.RandomAccessFile
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
@@ -19,6 +20,7 @@ import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -155,6 +157,12 @@ class BackupTest {
             }
         }
 
+    // ZipOutputStream refuses duplicate names, so rename an entry to one of the same length.
+    private fun renamed(file: File, from: String, to: String) = file.apply {
+        val bytes = Charsets.ISO_8859_1
+        writeText(readText(bytes).replace(from, to), bytes)
+    }
+
     @Test
     fun restoresACompleteCopyThatCanBeEditedAndReloaded() {
         assertEquals("Backup saved.", backup())
@@ -231,6 +239,41 @@ class BackupTest {
     }
 
     @Test
+    fun aTooLargeFloorIsRefusedBeforeAllOfItIsRead() {
+        fun scans(n: Int) = floor.copy(image = false, surveys = List(n) { Survey(geometry = true) })
+        val fits = MAX_BACKUP_BYTES / MAX_GEOMETRY_BYTES
+        val large = scans(fits + 2)
+        // The last file is missing: reaching it would report a different problem.
+        large.surveys.dropLast(1).forEach {
+            RandomAccessFile(vm.cloud(it), "rw").use { f ->
+                f.setLength(MAX_GEOMETRY_BYTES.toLong())
+            }
+        }
+        val refused = "Could not save the backup. This floor is too large to back up."
+        assertEquals(refused, backup(large))
+        assertEquals("Backup saved.", backup(large.copy(surveys = large.surveys.take(fits))))
+        val many = scans(MAX_BACKUP_ENTRIES + 1)
+        many.surveys.dropLast(1).forEach { vm.cloud(it).createNewFile() }
+        assertEquals(refused, backup(many))
+    }
+
+    @Test
+    fun restoreDoesNotTrustIdentifiersInTheFile() {
+        backup()
+        val edited = Json.encodeToString(Manifest(BACKUP_VERSION, floor)).encodeToByteArray()
+        secrets.forEach { assertTrue(it in edited.decodeToString()) }
+        val file =
+            zip(
+                entries().toList().filterNot { it.first == "floor.json" } + ("floor.json" to edited)
+            )
+        assertEquals("Restored Ground (restored).", restore(file))
+        val copy = load().floors.value!!.single { it.id != floor.id }
+        val stored = Json.encodeToString(copy)
+        secrets.forEach { assertFalse(it, it in stored) }
+        assertTrue(copy.surveys[0].hasUnverifiedReadings)
+    }
+
+    @Test
     fun aFailedWriteIsReported() {
         val uri = Uri.parse("content://test/backup")
         shadowOf(app.contentResolver)
@@ -277,14 +320,9 @@ class BackupTest {
         rejected("malformed", with("floor.json", "{".encodeToByteArray()))
         rejected("deep", with("floor.json", "[".repeat(100_000).encodeToByteArray()))
         good.forEach { (name, _) -> rejected("no $name", zip(good.filterNot { it.first == name })) }
-        // ZipOutputStream refuses duplicate names, so rename a same-length entry afterwards.
-        val twice = zip(good + ("plan.pn_" to plan)).readBytes().toString(Charsets.ISO_8859_1)
-        rejected(
-            "duplicate",
-            raw.apply {
-                writeBytes(twice.replace("plan.pn_", "plan.png").toByteArray(Charsets.ISO_8859_1))
-            },
-        )
+        rejected("duplicate", renamed(zip(good + ("plan.pn_" to plan)), "plan.pn_", "plan.png"))
+        val notes = zip(good + listOf("note1" to cloud, "note2" to cloud))
+        rejected("duplicate unknown", renamed(notes, "note2", "note1"))
         listOf("../floor.json", "/plan.png", "a/../../x", "a\\b").forEach {
             rejected(it, zip(good + (it to plan)))
         }
