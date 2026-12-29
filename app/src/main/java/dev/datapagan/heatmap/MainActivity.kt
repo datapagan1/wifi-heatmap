@@ -111,6 +111,7 @@ private val pageSaver =
 fun App(vm: Maps, prefs: Prefs) {
     val floors by vm.floors.collectAsStateWithLifecycle()
     val error by vm.error.collectAsStateWithLifecycle()
+    val walkSaving by vm.walkSaving.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var page by rememberSaveable(stateSaver = pageSaver) { mutableStateOf(Page.Home) }
@@ -119,7 +120,7 @@ fun App(vm: Maps, prefs: Prefs) {
     var draw by rememberSaveable { mutableStateOf(false) }
     var landmarks by remember { mutableStateOf<Wall?>(null) }
     val f = floors?.find { it.id == id }
-    val pendingDraft = floors?.firstOrNull { it.walkDraft != null }
+    val pendingDraft = floors?.recoverableDraft(if (page == Page.Walk) id else null)
     val diag = remember { Diagnostics(vm.app) }
     fun message(text: String) {
         scope.launch {
@@ -201,7 +202,7 @@ fun App(vm: Maps, prefs: Prefs) {
             Modifier.fillMaxSize().padding(padding).imePadding(),
             contentAlignment = Alignment.Center,
         ) {
-            if (floors == null) CircularProgressIndicator()
+            if (floors == null || (walkSaving && page != Page.Walk)) CircularProgressIndicator()
             else if (pendingDraft == null)
                 when (page) {
                     Page.Home ->
@@ -243,7 +244,7 @@ fun App(vm: Maps, prefs: Prefs) {
         var saving by remember(pendingDraft.id) { mutableStateOf(false) }
         var failed by remember(pendingDraft.id) { mutableStateOf(false) }
         fun resolve(keep: Boolean) {
-            if (saving) return
+            if (saving || walkSaving) return
             saving = true
             failed = false
             scope.launch {
@@ -269,12 +270,14 @@ fun App(vm: Maps, prefs: Prefs) {
                 }
             },
             confirmButton = {
-                TextButton(enabled = !saving, onClick = { resolve(true) }) {
+                TextButton(enabled = !saving && !walkSaving, onClick = { resolve(true) }) {
                     Text("Keep survey")
                 }
             },
             dismissButton = {
-                TextButton(enabled = !saving, onClick = { resolve(false) }) { Text("Discard") }
+                TextButton(enabled = !saving && !walkSaving, onClick = { resolve(false) }) {
+                    Text("Discard")
+                }
             },
         )
     }

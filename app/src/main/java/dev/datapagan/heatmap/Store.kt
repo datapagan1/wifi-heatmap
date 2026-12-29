@@ -84,6 +84,8 @@ class Maps @Inject constructor(val app: Application) : ViewModel() {
     private val pending = Channel<SaveRequest>(Channel.UNLIMITED)
     val floors = MutableStateFlow<List<Floor>?>(null)
     val error = MutableStateFlow<String?>(null)
+    private val _walkSaving = MutableStateFlow(false)
+    val walkSaving = _walkSaving.asStateFlow()
     val prefs =
         app.settings.data
             .map {
@@ -112,25 +114,38 @@ class Maps @Inject constructor(val app: Application) : ViewModel() {
                         error.value = "Could not save ${floor.name}. Check free storage."
                         false
                     }
-                request.result?.complete(saved)
+                request.result?.let { result ->
+                    // The activity awaiting this result may have been recreated. Publish the
+                    // durable resolution from the queue, not its potentially cancelled caller.
+                    if (saved) publish(floor)
+                    _walkSaving.value = false
+                    result.complete(saved)
+                }
             }
         }
     }
 
-    fun save(floor: Floor) {
+    private fun publish(floor: Floor) {
         floors.update { list -> list?.filterNot { it.id == floor.id }?.plus(floor) }
+    }
+
+    fun save(floor: Floor) {
+        publish(floor)
         pending.trySend(SaveRequest(floor))
     }
 
     fun checkpoint(floor: Floor) {
-        pending.trySend(SaveRequest(floor))
+        // Keep the draft in the retained view model, too. App hides only the active walk's draft.
+        if (!_walkSaving.value) save(floor)
     }
 
     suspend fun saveWalk(floor: Floor): Boolean {
+        if (!_walkSaving.compareAndSet(false, true)) return false
         val result = CompletableDeferred<Boolean>()
-        if (pending.trySend(SaveRequest(floor, result)).isFailure || !result.await()) return false
-        floors.update { list -> list?.filterNot { it.id == floor.id }?.plus(floor) }
-        return true
+        return if (pending.trySend(SaveRequest(floor, result)).isFailure) {
+            _walkSaving.value = false
+            false
+        } else result.await()
     }
 
     fun settings(p: Prefs) {

@@ -9,6 +9,18 @@ import org.junit.Test
 
 class WalkDraftTest {
     @Test
+    fun onlyAnActiveWalkHidesItsOwnRecoveryDraft() {
+        val active = Floor("Home", "Ground", walkDraft = WalkDraft(Survey()))
+        val other = Floor("Home", "Upper", walkDraft = WalkDraft(Survey()))
+        val healthy = Floor("Home", "Garage")
+
+        assertNull(listOf(healthy, active).recoverableDraft(active.id))
+        assertEquals(active, listOf(healthy, active).recoverableDraft())
+        assertEquals(other, listOf(active, other).recoverableDraft(active.id))
+        assertNull(listOf(healthy).recoverableDraft())
+    }
+
+    @Test
     fun interruptedWalkRoundTripsAndRecoversIntoExistingFloor() {
         val calibrated =
             Survey(geometry = true, samples = listOf(Sample(Pt(1f, 2f), height = 1.4f)))

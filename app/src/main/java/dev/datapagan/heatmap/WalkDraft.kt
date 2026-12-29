@@ -5,6 +5,10 @@ import kotlinx.serialization.Serializable
 private const val WALK_BOUNDS_PADDING = .6f
 internal const val WALK_CHECKPOINT_INTERVAL_MS = 5_000L
 
+internal fun List<Floor>.recoverableDraft(activeWalkId: String? = null): Floor? = firstOrNull {
+    it.walkDraft != null && it.id != activeWalkId
+}
+
 internal fun List<Sample>.projectForWalk(alignment: Registration, ground: Float?) = map {
     it.copy(
         p = alignment.map(it.p),
