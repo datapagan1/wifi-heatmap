@@ -12,6 +12,7 @@ import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -86,5 +87,51 @@ class LoadTest {
         app.deleteDatabase("homes.db")
         ui.onNodeWithText("Retry").performClick()
         await("New survey")
+    }
+
+    @Test
+    fun damagedDatabaseIsKeptAndCanBeReplaced() {
+        val floor = Floor(property = "Home", name = "Saved", surveys = listOf(Survey()))
+        withDb { it.put(listOf(Part(floor.id, 0, Json.encodeToString(floor)))) }
+        val file = app.getDatabasePath("homes.db")
+        val valid = file.readBytes()
+        app.deleteDatabase("homes.db")
+        val damaged = ByteArray(8192) { 'x'.code.toByte() }
+        file.writeBytes(damaged)
+
+        val vm = Maps(app)
+        show(vm)
+        await("Retry")
+        assertNull(vm.floors.value)
+        assertArrayEquals(damaged, file.readBytes())
+        ui.onNodeWithText("Retry").performClick()
+        ui.waitUntil(15000) { !vm.loadFailed.value }
+        ui.waitUntil(15000) { vm.loadFailed.value }
+        await("Retry")
+        assertNull(vm.floors.value)
+        assertArrayEquals(damaged, file.readBytes())
+
+        app.deleteDatabase("homes.db")
+        file.writeBytes(valid)
+        ui.onNodeWithText("Retry").performClick()
+        ui.waitUntil(15000) { vm.floors.value != null }
+        assertEquals(listOf(floor), vm.floors.value)
+    }
+
+    @Test
+    fun damagedPagesAreKept() {
+        // Large enough to span many pages, so the header and schema stay readable.
+        val floor = Floor(property = "Home", name = "x".repeat(100000), surveys = listOf(Survey()))
+        withDb { it.put(listOf(Part(floor.id, 0, Json.encodeToString(floor)))) }
+        val file = app.getDatabasePath("homes.db")
+        val damaged = file.readBytes()
+        damaged.fill('x'.code.toByte(), damaged.size / 2)
+        file.writeBytes(damaged)
+
+        val vm = Maps(app)
+        show(vm)
+        await("Retry")
+        assertNull(vm.floors.value)
+        assertArrayEquals(damaged, file.readBytes())
     }
 }

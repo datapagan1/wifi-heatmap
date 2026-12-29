@@ -10,7 +10,7 @@ Find out where your home Wi-Fi gets weak. Map your current connection on a floor
 
 **Early prototype for Android 10 and newer.** Manual surveys work without a camera or Google Play services. Experimental **Walk & Scan** requires an ARCore-compatible phone and the separate Google Play Services for AR runtime. Android may prompt you to install or update it when you start a walk. Room geometry export also requires ARCore Depth and a detected floor.
 
-![Example signal heatmap with a wall between two areas](app/src/test/screenshots/landscape-map.png)
+![The app showing a Wi-Fi signal survey of a six-room home. Signal is strong in the top-left room, weak in the bottom-right room and blank where nothing was measured.](docs/heatmap.png)
 
 *Example with simulated readings. Dots mark measurements. Colors between dots are estimates. Yellow means stronger signal, purple means weaker signal and blank areas have no estimate.*
 
