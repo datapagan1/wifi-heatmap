@@ -6,9 +6,17 @@
 ![Android 10 and newer](https://img.shields.io/badge/Android-10%2B-26734D)
 [![LGPL 2.1](https://img.shields.io/badge/license-LGPL_2.1-blue)](LICENSE)
 
-Find out where your home Wi-Fi gets weak. Map your current connection on a floor plan, move your router, then repeat the survey to see what changed.
+**WiFi Heatmap is an open-source Android app for mapping indoor Wi-Fi coverage.** Walk through a home, office or other indoor space, record the connection at known positions, and see where coverage is strong, weak or not yet measured. Repeat a survey after changing access-point placement to see how coverage changes.
 
-**Early prototype for Android 10 and newer.** Manual surveys work without a camera or Google Play services. Experimental **Walk & Scan** requires an ARCore-compatible phone and the separate Google Play Services for AR runtime. Android may prompt you to install or update it when you start a walk. Room geometry export also requires ARCore Depth and a detected floor.
+## What it does
+
+- **Camera-first floor mapping:** experimental Walk & Scan estimates walls from AR camera tracking and collects Wi-Fi readings as you move. Detected walls and openings remain estimates that you can inspect and edit.
+- **Manual fallbacks:** draw rooms and doors or import a PNG, JPEG or PDF plan and calibrate its scale. Manual surveys do not require a camera or Google Play services.
+- **One network, multiple access points:** a survey maps a single Wi-Fi name (SSID); roaming across access points with the same SSID is supported. A different known SSID is not merged into that survey.
+- **Coverage and connection metrics:** visualize signal strength, latency, packet loss, download and upload throughput where measurements exist. Colored estimates between readings are not measurements; unsampled areas remain distinct.
+- **Local control:** saved plans and readings stay on the device until exported; CSV, PNG and PLY exports are available. Active speed tests require consent.
+
+**Early prototype for Android 10 and newer.** Walk & Scan requires an ARCore-compatible phone and the separate Google Play Services for AR runtime. Android may prompt you to install or update that runtime. Room geometry export requires ARCore Depth and a detected floor; camera-derived plans can be incomplete or inaccurate. The app maps the current Wi-Fi connection; it is not a scanner for every nearby network or an AP identity/security detector. Physical accuracy and release readiness are still under validation.
 
 ![The app showing a Wi-Fi signal survey of a six-room home. Signal is strong in the top-left room, weak in the bottom-right room and blank where nothing was measured.](docs/heatmap.png)
 
@@ -67,6 +75,6 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 ./gradlew testDebugUnitTest lintDebug
 ```
 
-You can also download the **debug-apk** artifact from a successful [Android CI run](https://github.com/datapagan1/wifi-heatmap/actions/workflows/ci.yml).
+You can also download the **debug-apk** artifact from a successful [Android CI run](https://github.com/datapagan1/wifi-heatmap/actions/workflows/ci.yml). Normal CI also builds unsigned release APK/AAB rehearsal artifacts; these are not signed or published releases.
 
-See [Contributing](CONTRIBUTING.md) for pull requests, testing, dependency updates and releases.
+See [Contributing](CONTRIBUTING.md) for pull requests, testing, dependency updates and releases; [synthetic heatmap validation](docs/heatmap-validation.md) explains the estimator checks and their limitations. The [documentation roadmap](https://github.com/datapagan1/wifi-heatmap/issues/82) tracks the user guide, contributor handbook, and generated code reference.
