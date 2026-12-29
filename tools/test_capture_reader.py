@@ -106,6 +106,19 @@ class CaptureReaderTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "truncated row"):
             read_capture(d)
 
+    def test_interrupted_cross_file_missing_pose_recover_prefix(self):
+        d = self.directory
+        pose_file = d / "poses.csv"
+        header = pose_file.read_bytes().splitlines(keepends=True)[0]
+        pose_file.write_bytes(header)
+        with self.assertRaisesRegex(ValueError, "Invalid Wi-Fi pose reference"):
+            read_capture(d)
+        (d / "complete.json").unlink()
+        result = read_capture(d)
+        self.assertFalse(result["complete"])
+        self.assertEqual((result["pose_count"], result["wifi_count"], result["depth_count"]), (0, 0, 0))
+        self.assertEqual(result["unindexed_depth_bytes"], 10)
+
     def test_reject_invalid_reference_and_bad_completion(self):
         d = self.directory
         p = d / "wifi.csv"

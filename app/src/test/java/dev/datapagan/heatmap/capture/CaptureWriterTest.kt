@@ -51,7 +51,7 @@ class CaptureWriterTest {
             val pose =
                 writer.pose(CapturePose(110, 50, 0, CaptureTracking.TRACKING, transform, transform))
             assertEquals(0L, pose)
-            writer.wifi(CaptureWifi(120, 1001, pose, 10, CaptureNetwork.UNVERIFIED, -60, 5180))
+            writer.wifi(CaptureWifi(120, 1001, pose, CaptureNetwork.UNVERIFIED, -60, 5180))
             writer.depth(frame(pose))
             writer.depth(frame(pose, CaptureDepthKind.SMOOTHED))
             writer.pose(CapturePose(130, 51, 0, CaptureTracking.PAUSED, null, null))
@@ -81,7 +81,7 @@ class CaptureWriterTest {
         CaptureWriter.create(dir, info).use { writer ->
             val pose =
                 writer.pose(CapturePose(110, 50, 0, CaptureTracking.TRACKING, transform, transform))
-            writer.wifi(CaptureWifi(120, 1001, pose, 10, CaptureNetwork.UNVERIFIED, -60, 5180))
+            writer.wifi(CaptureWifi(120, 1001, pose, CaptureNetwork.UNVERIFIED, -60, 5180))
             writer.depth(frame(pose))
             writer.pose(CapturePose(130, 51, 0, CaptureTracking.PAUSED, null, null))
             writer.finish(150, CaptureDrops(1, 0, 0))
@@ -140,11 +140,52 @@ class CaptureWriterTest {
     }
 
     @Test
+    fun rejectsBadAssociationsWithoutDamagingRecording() {
+        val dir = directory()
+        CaptureWriter.create(dir, info).use { writer ->
+            val old =
+                writer.pose(CapturePose(110, 50, 0, CaptureTracking.TRACKING, transform, null))
+            val paused = writer.pose(CapturePose(115, 51, 0, CaptureTracking.PAUSED, null, null))
+            val newer =
+                writer.pose(CapturePose(120, 52, 0, CaptureTracking.TRACKING, transform, null))
+            assertThrows(IllegalArgumentException::class.java) {
+                writer.wifi(CaptureWifi(130, 1001, paused, CaptureNetwork.UNVERIFIED))
+            }
+            assertThrows(IllegalArgumentException::class.java) {
+                writer.wifi(CaptureWifi(100, 1001, old, CaptureNetwork.UNVERIFIED))
+            }
+            assertThrows(IllegalArgumentException::class.java) { writer.depth(frame(newer)) }
+            writer.wifi(CaptureWifi(130, 1001, old, CaptureNetwork.UNVERIFIED))
+            writer.depth(frame(old))
+            writer.finish(140, CaptureDrops(0, 0, 0))
+        }
+        assertTrue(File(dir, "wifi.csv").readLines()[1].startsWith("0,130,1001,0,20,"))
+        assertEquals(2, File(dir, "depth.csv").readLines().size)
+    }
+
+    @Test
+    fun expiredPoseCanOnlyBeRecordedAsUnassociatedWifi() {
+        CaptureWriter.create(directory(), info).use { writer ->
+            val old =
+                writer.pose(CapturePose(110, 50, 0, CaptureTracking.TRACKING, transform, null))
+            repeat(RECENT_POSE_LINKS) {
+                writer.pose(CapturePose(120L + it, null, 0, CaptureTracking.PAUSED, null, null))
+            }
+            assertThrows(IllegalArgumentException::class.java) {
+                writer.wifi(CaptureWifi(10000, 1001, old, CaptureNetwork.UNVERIFIED))
+            }
+            writer.wifi(CaptureWifi(10000, 1001, network = CaptureNetwork.UNVERIFIED))
+            writer.finish(10001, CaptureDrops(0, 0, 0))
+        }
+        assertTrue(File(directory(), "wifi.csv").readLines()[1].startsWith("0,10000,1001,,,"))
+    }
+
+    @Test
     fun rejectsInvalidInputAndFuturePose() {
         CaptureWriter.create(directory(), info).use { writer ->
             assertThrows(IllegalArgumentException::class.java) { writer.depth(frame(0)) }
             assertThrows(IllegalArgumentException::class.java) {
-                writer.wifi(CaptureWifi(120, 1001, 0, 10, CaptureNetwork.UNVERIFIED))
+                writer.wifi(CaptureWifi(120, 1001, 0, CaptureNetwork.UNVERIFIED))
             }
             assertThrows(IllegalArgumentException::class.java) {
                 CaptureDepth(

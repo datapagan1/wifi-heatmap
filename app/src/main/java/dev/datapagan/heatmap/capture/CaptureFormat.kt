@@ -112,7 +112,6 @@ internal data class CaptureWifi(
     val elapsedNs: Long,
     val wallMs: Long,
     val poseId: Long? = null,
-    val poseAgeNs: Long? = null,
     val network: CaptureNetwork,
     val rssi: Int? = null,
     val frequency: Int? = null,
@@ -134,9 +133,7 @@ internal data class CaptureWifi(
 ) {
     init {
         require(elapsedNs >= 0 && wallMs >= 0)
-        require((poseId == null) == (poseAgeNs == null))
         require(poseId == null || poseId >= 0)
-        require(poseAgeNs == null || poseAgeNs >= 0)
         require(
             listOf(ping, loss, down, up, planX, planY, height).filterNotNull().all(Float::isFinite)
         )

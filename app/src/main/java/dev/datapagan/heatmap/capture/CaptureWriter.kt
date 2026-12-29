@@ -19,6 +19,7 @@ private const val DEPTH_HEADER =
     "id,elapsed_ns,frame_ns,depth_ns,pose_id,kind,width,height,fx,fy,cx,cy,offset,depth_bytes,confidence_bytes\n"
 private const val TRANSFORM_FIELDS = 7
 private const val COMPLETION_RESERVE = 512L
+internal const val RECENT_POSE_LINKS = 4096
 
 /**
  * Single background-writer contract. The caller must not call concurrently or mutate frame bytes.
@@ -37,6 +38,7 @@ private constructor(
     private var depthCount = 0L
     private var depthOffset = 0L
     private var latestElapsedNs = info.startElapsedNs
+    private val poseLinks = arrayOfNulls<PoseLink>(RECENT_POSE_LINKS)
     private var closed = false
     private var failed = false
 
@@ -90,21 +92,30 @@ private constructor(
                     event.planAlignment?.sine,
                 )
         append(fields, sinks.poses)
+        poseLinks[poseSlot(poseCount)] =
+            PoseLink(poseCount, event.elapsedNs, event.frameNs, event.camera != null)
         latestElapsedNs = maxOf(latestElapsedNs, event.elapsedNs)
         return poseCount++
     }
 
     fun wifi(event: CaptureWifi): Long {
         require(event.elapsedNs >= info.startElapsedNs)
-        require(event.poseId == null || event.poseId < poseCount)
-        append(wifiFields(wifiCount, event), sinks.wifi)
+        val age =
+            event.poseId?.let {
+                val pose = requireTrackedPose(it)
+                require(event.elapsedNs >= pose.elapsedNs) { "Wi-Fi event predates its pose" }
+                event.elapsedNs - pose.elapsedNs
+            }
+        append(wifiFields(wifiCount, event, age), sinks.wifi)
         latestElapsedNs =
             maxOf(latestElapsedNs, event.elapsedNs, event.pingEndNs ?: 0, event.speedEndNs ?: 0)
         return wifiCount++
     }
 
     fun depth(event: CaptureDepth): Long {
-        require(event.elapsedNs >= info.startElapsedNs && event.poseId < poseCount)
+        require(event.elapsedNs >= info.startElapsedNs)
+        val pose = requireTrackedPose(event.poseId)
+        require(pose.frameNs == event.frameNs) { "Depth frame does not match its pose" }
         val row = csv(depthFields(depthCount, depthOffset, event))
         val size = event.depth.size.toLong() + (event.confidence?.size ?: 0)
         writing(size + row.size) {
@@ -158,6 +169,14 @@ private constructor(
         }
     }
 
+    private fun requireTrackedPose(id: Long): PoseLink {
+        val link = poseLinks[poseSlot(id)]
+        require(link != null && link.id == id && link.tracked) {
+            "Pose unavailable or too old to link"
+        }
+        return link
+    }
+
     private fun append(fields: List<Any?>, sink: FileOutputStream) {
         val row = csv(fields)
         writing(row.size.toLong()) { sink.write(row) }
@@ -177,6 +196,15 @@ private constructor(
         }
     }
 }
+
+private data class PoseLink(
+    val id: Long,
+    val elapsedNs: Long,
+    val frameNs: Long?,
+    val tracked: Boolean,
+)
+
+private fun poseSlot(id: Long) = (id % RECENT_POSE_LINKS).toInt()
 
 private fun captureManifest(info: CaptureInfo, maxBytes: Long) = buildJsonObject {
     put("schema_version", CAPTURE_VERSION)
@@ -201,13 +229,13 @@ private fun csv(fields: List<Any?>) =
 private fun transformFields(pose: CaptureTransform?) =
     pose?.values() ?: List(TRANSFORM_FIELDS) { null }
 
-private fun wifiFields(id: Long, event: CaptureWifi) =
+private fun wifiFields(id: Long, event: CaptureWifi, age: Long?) =
     listOf(
         id,
         event.elapsedNs,
         event.wallMs,
         event.poseId,
-        event.poseAgeNs,
+        age,
         event.network,
         event.rssi,
         event.frequency,

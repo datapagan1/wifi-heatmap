@@ -112,6 +112,8 @@ def wifi_count(directory, complete, start, poses):
         age = integer(row, "pose_age_ns", optional=True)
         require((pose_id is None) == (age is None), "Incomplete Wi-Fi pose association")
         if pose_id is not None:
+            if pose_id >= len(poses) and not complete:
+                break  # Only the valid prefix survived a cross-file interrupted write.
             require(pose_id < len(poses) and poses[pose_id][2], "Invalid Wi-Fi pose reference")
             require(elapsed - poses[pose_id][0] == age, "Wrong Wi-Fi pose age")
         for key in ("rssi_dbm", "frequency_mhz", "link_mbps", "ping_ms", "loss_pct", "down_mbps", "up_mbps", "plan_x_m", "plan_y_m", "height_m"):
@@ -152,6 +154,8 @@ def depth_records(directory, complete, start, poses):
         integer(row, "depth_ns")
         require(elapsed >= start, "Depth predates run")
         pose_id = integer(row, "pose_id")
+        if pose_id >= len(poses) and not complete:
+            break
         require(pose_id < len(poses) and poses[pose_id][2], "Invalid depth pose reference")
         require(poses[pose_id][1] == frame, "Depth and associated pose frame differ")
         require(number(row, "fx") > 0 and number(row, "fy") > 0, "Invalid focal length")
