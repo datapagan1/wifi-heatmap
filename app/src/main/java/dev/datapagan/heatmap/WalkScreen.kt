@@ -141,9 +141,8 @@ fun WalkScreen(
                     signal =
                         "${raw.rssi} dBm" + if (raw.rssiPossiblyStale) " · possibly stale" else ""
                     launch {
-                        val result = runCatching { diag.ping(reading, prefs) }.getOrNull()
-                        if (isActive && result != null)
-                            samples[i] = result.withIdentifiers(prefs.identifiers)
+                        val result = raw.walkPing(prefs.probe) { diag.ping(reading, prefs) }
+                        if (isActive) samples[i] = result.withIdentifiers(prefs.identifiers)
                     }
                 } catch (e: CancellationException) {
                     throw e
