@@ -164,7 +164,7 @@ fun WalkScreen(
                         }
                     else latest.walls
                 val survey = base.copy(samples = mapped, geometry = geometry)
-                val draft = walkDraft(survey, walls, path, landmarks != null)
+                val draft = walkDraft(survey, tidyWalls(walls), path, landmarks != null)
                 if (vm.saveWalk(draft.recover(f))) {
                     exit()
                     message("Saved ${mapped.size} readings. Check orange wall estimates in Edit.")

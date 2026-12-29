@@ -31,7 +31,7 @@ class Registration(val from: Pt, val to: Pt, val cosine: Float, val sine: Float)
 fun mergeWalls(lines: List<Wall>): List<Wall> {
     val result = mutableListOf<Wall>()
     for (line in lines) {
-        if ((line.a - line.b).length() < .35f) continue
+        if ((line.a - line.b).length() < MIN_WALL_METERS) continue
         var next = line
         val iter = result.iterator()
         while (iter.hasNext()) {
@@ -72,6 +72,115 @@ private fun Wall.doorwayTo(next: Wall): Wall? {
     return Wall(start, to).takeIf {
         length in .2f..DOORWAY_METERS && continues(start - from) && continues(end - to)
     }
+}
+
+// Simulated wall ends are out by 3-9 cm and 1.5 degrees, and sparse scans by more. These limits
+// cover that, stay well under a doorway and leave angled walls alone.
+private const val SQUARE_RADIANS = .07f
+private const val JOIN_METERS = .25f
+private const val OPENING_JOIN_METERS = .1f // for an end that faces an opening
+
+private const val OPENING_METERS = .5f // a collinear wall this far ahead is across an opening
+private const val PARALLEL_SINE = .2f
+private const val CROSSING_SINE = .3f // nearer to parallel, the crossing point is unstable
+private const val MIN_WALL_METERS = .35f
+
+// For scanned walls only: straighten to the main direction, then join ends that nearly meet.
+internal fun tidyWalls(walls: List<Wall>) = joinCorners(straighten(walls))
+
+private fun Wall.unit() = (b - a) * (1f / (b - a).length())
+
+private fun straighten(walls: List<Wall>): List<Wall> {
+    val lengths = walls.map { (it.b - it.a).length() }
+    val angles = walls.map { atan2(it.b.y - it.a.y, it.b.x - it.a.x) }
+    fun off(i: Int, main: Float) = (angles[i] - main).IEEErem((PI / 2).toFloat())
+    fun support(main: Float) = walls.indices.filter { abs(off(it, main)) < SQUARE_RADIANS }
+    // The direction with the most wall length behind it, so angled walls do not pull it.
+    val best =
+        angles.maxByOrNull { main -> support(main).sumOf { lengths[it].toDouble() } }
+            ?: return walls
+    val near = support(best)
+    val main =
+        best +
+            (near.sumOf { (off(it, best) * lengths[it]).toDouble() } /
+                    near.sumOf { lengths[it].toDouble() })
+                .toFloat()
+    return walls.mapIndexed { i, wall ->
+        val turn = -off(i, main)
+        if (abs(turn) >= SQUARE_RADIANS) wall
+        else {
+            val middle = wall.a + (wall.b - wall.a) * (1f / 2)
+            val rotation = Registration(middle, middle, cos(turn), sin(turn))
+            wall.copy(a = rotation.map(wall.a), b = rotation.map(wall.b))
+        }
+    }
+}
+
+private class End(val wall: Int, val first: Boolean, val move: Float)
+
+// The end of walls[i] that may move to the point p on its line, if any.
+private fun endNear(walls: List<Wall>, i: Int, p: Pt): End? {
+    val wall = walls[i]
+    val first = (wall.a - p).length() < (wall.b - p).length()
+    val end = if (first) wall.a else wall.b
+    val out = if (first) wall.unit() * -1f else wall.unit()
+    val move = (p - end).length()
+    val facesOpening =
+        (p - end).dot(out) > 0 &&
+            walls.any { other ->
+                abs(out.cross(other.unit())) < PARALLEL_SINE &&
+                    listOf(other.a, other.b).any {
+                        (it - end).dot(out) > OPENING_METERS &&
+                            abs(out.cross(it - end)) < JOIN_METERS
+                    }
+            }
+    val reach = if (facesOpening) OPENING_JOIN_METERS else JOIN_METERS
+    return if (move <= reach) End(i, first, move) else null
+}
+
+// Ends to move onto the crossing of two walls: both at an L, only the ending one at a T.
+private fun junction(walls: List<Wall>, i: Int, j: Int): Pair<Pt, List<End>>? {
+    val u = walls[i].unit()
+    val v = walls[j].unit()
+    val sine = u.cross(v)
+    // Nearly parallel lines cross far away.
+    val p =
+        walls[i]
+            .takeIf { abs(sine) >= CROSSING_SINE }
+            ?.let { it.a + u * ((walls[j].a - it.a).cross(v) / sine) } ?: return null
+    fun inside(wall: Wall) = (p - wall.a).dot(p - wall.b) < 0
+    val first = endNear(walls, i, p)
+    val second = endNear(walls, j, p)
+    val ends =
+        when {
+            first != null && second != null -> listOf(first, second)
+            first != null && inside(walls[j]) -> listOf(first)
+            second != null && inside(walls[i]) -> listOf(second)
+            else -> emptyList()
+        }
+    return ends.takeIf { it.isNotEmpty() }?.let { p to it }
+}
+
+private fun joinCorners(walls: List<Wall>): List<Wall> {
+    val result = walls.toMutableList()
+    val moved = HashSet<Pair<Int, Boolean>>()
+    walls.indices
+        .flatMap { i -> (i + 1 until walls.size).mapNotNull { j -> junction(walls, i, j) } }
+        .sortedBy { (_, ends) -> ends.maxOf { it.move } }
+        .forEach { (p, ends) ->
+            if (ends.any { it.wall to it.first in moved }) return@forEach
+            val joined = ends.map {
+                it to if (it.first) result[it.wall].copy(a = p) else result[it.wall].copy(b = p)
+            }
+            // Never shrink a wall below what mergeWalls keeps.
+            if (joined.any { (_, wall) -> (wall.b - wall.a).length() < MIN_WALL_METERS })
+                return@forEach
+            joined.forEach { (end, wall) ->
+                result[end.wall] = wall
+                moved += end.wall to end.first
+            }
+        }
+    return result
 }
 
 private const val SAME_WALL_METERS = .18f
