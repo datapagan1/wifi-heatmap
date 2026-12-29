@@ -134,30 +134,43 @@ private fun Floor.without(removal: Removal) =
         copy(surveys = surveys.filterNot { it.id == gone.id }.ifEmpty { listOf(Survey()) })
     }
 
-// Run only after the database no longer refers to these files.
-private fun Maps.removeFiles(floor: Floor, removal: Removal) {
+private fun Maps.doomed(floor: Floor, removal: Removal): List<File> {
     val surveys =
         removal.survey?.let(::listOf) ?: (floor.surveys + listOfNotNull(floor.walkDraft?.survey))
-    val files = surveys.map(::cloud) + listOfNotNull(image(floor).takeIf { removal.survey == null })
-    val left = files.filter { runCatching { !it.delete() && it.exists() }.getOrDefault(true) }
-    if (left.isNotEmpty())
-        error.value =
-            "Deleted, but some files could not be removed. The app will try again when it next starts."
+    return surveys.map(::cloud) + listOfNotNull(image(floor).takeIf { removal.survey == null })
 }
 
-private val storedFile =
-    Regex("""([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.(png|xyz)""")
+private fun Maps.used(floors: List<Floor>) =
+    floors
+        .flatMap { f -> (f.surveys + listOfNotNull(f.walkDraft?.survey)).map(::cloud) + image(f) }
+        .toSet()
 
-// Removes plans and depth files left by an interrupted or failed delete.
-private fun sweep(dir: File, floors: List<Floor>) {
-    val plans = floors.map { it.id }.toSet()
-    val clouds =
-        floors.flatMap { it.surveys + listOfNotNull(it.walkDraft?.survey) }.map { it.id }.toSet()
-    runCatching {
-        dir.listFiles()?.forEach { file ->
-            val (id, type) = storedFile.matchEntire(file.name)?.destructured ?: return@forEach
-            if (file.isFile && id !in if (type == "png") plans else clouds) file.delete()
-        }
+// Beside a file that is about to be deleted, so an interrupted delete can be finished later.
+private fun marker(file: File) = File("${file.path}.deleted")
+
+// Run only after the database change. The marker stays for as long as an unused file does.
+private fun finishDelete(file: File, used: Set<File>) = runCatching {
+    val done = file in used || file.delete() || !file.exists()
+    if (done) marker(file).delete()
+    done
+}
+    .getOrDefault(false)
+
+// Returns what to tell the user, if anything.
+// After a fresh start, the older database cannot refer to these files: floors and surveys get new
+// random ids. A future restore must do the same.
+private fun Maps.finishDeletion(doomed: List<File>, used: Set<File>): String? {
+    // An unreadable floor may refer to any depth scan. Its marker leaves it for a later launch.
+    val kept =
+        if (unreadable.value == 0) emptySet()
+        else doomed.filter { it.extension == "xyz" && it !in used }.toSet()
+    return when {
+        !(doomed - kept).map { finishDelete(it, used) }.all { it } ->
+            "Deleted, but some files could not be removed." +
+                if (cleansAtStart) " The app will try again when it next starts." else ""
+        kept.isNotEmpty() ->
+            "Deleted. Depth scans were kept because an unreadable floor may still need them."
+        else -> null
     }
 }
 
@@ -170,6 +183,8 @@ internal class Removal(val survey: Survey?)
 @HiltViewModel
 class Maps @Inject constructor(val app: Application) : ViewModel() {
     private lateinit var db: MapsDb
+    internal var cleansAtStart = false
+        private set
 
     private data class SaveRequest(
         val floor: Floor,
@@ -215,10 +230,15 @@ class Maps @Inject constructor(val app: Application) : ViewModel() {
                             null
                         }
                     }
-                    // Unreadable or older kept data may still need files that look unused. No
-                    // import or walk can be writing before the floors are published.
-                    if (name == "homes.db" && loaded.size == records.size)
-                        sweep(app.filesDir, loaded)
+                    // Unreadable or older kept data may still need a marked file.
+                    cleansAtStart = name == "homes.db" && loaded.size == records.size
+                    if (cleansAtStart) {
+                        val used = used(loaded)
+                        app.filesDir
+                            .listFiles()
+                            ?.filter { it.name.endsWith(".deleted") }
+                            ?.forEach { finishDelete(File(it.path.removeSuffix(".deleted")), used) }
+                    }
                     floors.value = loaded
                 } catch (e: CancellationException) {
                     throw e
@@ -240,8 +260,10 @@ class Maps @Inject constructor(val app: Application) : ViewModel() {
                 val floor = request.floor
                 val removal = request.removal
                 val left = if (removal == null) floor else floor.without(removal)
+                val doomed = removal?.let { doomed(floor, it).filter(File::exists) }.orEmpty()
                 val saved =
                     try {
+                        doomed.forEach { check(marker(it).run { createNewFile() || isFile }) }
                         if (left == null) db.plans().delete(floor.id)
                         else
                             db.plans()
@@ -268,8 +290,11 @@ class Maps @Inject constructor(val app: Application) : ViewModel() {
                         if (left != null) publish(left)
                         else floors.update { list -> list?.filterNot { it.id == floor.id } }
                         request.write?.let { completeWrite(it, true) }
-                        removal?.let { removeFiles(floor, it) }
+                        finishDeletion(doomed, used(floors.value.orEmpty()))?.let {
+                            error.value = it
+                        }
                     } else if (removal != null) {
+                        doomed.forEach { marker(it).delete() }
                         error.value = "Could not delete. Nothing was removed."
                     } else {
                         // The caller may have been destroyed by activity recreation.

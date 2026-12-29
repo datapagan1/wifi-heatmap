@@ -66,6 +66,11 @@ class DeleteTest {
         ui.waitUntil(5000) { !vm.walkSaving.value }
     }
 
+    private fun marker(file: File) = File("${file.path}.deleted")
+
+    private fun markers() =
+        ui.activity.filesDir.listFiles()!!.filter { it.name.endsWith(".deleted") }
+
     private fun reload(): List<Floor> {
         val vm = Maps(ui.activity.application)
         ui.waitUntil(5000) { vm.floors.value != null }
@@ -181,7 +186,7 @@ class DeleteTest {
         openDetails()
         ask("Delete floor")
         tap("Delete")
-        await("Deleted, but some files could not be removed.")
+        await("could not be removed. The app will try again when it next starts.")
         ui.onNodeWithText("Your places").assertExists()
         assertEquals(emptyList<Floor>(), reload())
         assertTrue(inside.exists())
@@ -193,32 +198,100 @@ class DeleteTest {
     }
 
     @Test
-    fun cleanUpKeepsWhatCouldStillBeNeeded() {
+    fun noRetryIsPromisedWhenTheLaunchKeepsFiles() {
+        ready()
+        assertTrue(ui.activity.getDatabasePath("homes-2.db").createNewFile())
+        val vm = Maps(ui.activity.application)
+        ui.waitUntil(5000) { vm.floors.value != null }
+        seed(vm, floor)
+        vm.image(floor).delete()
+        assertTrue(vm.image(floor).mkdir() && File(vm.image(floor), "inside").createNewFile())
+        delete(vm, floor)
+        assertEquals("Deleted, but some files could not be removed.", vm.error.value)
+        assertTrue(!vm.cloud(first).exists())
+    }
+
+    @Test
+    fun depthScansAreKeptWhileAFloorIsUnreadable() {
+        ready()
+        val db = Room.databaseBuilder(ui.activity, MapsDb::class.java, "homes.db").build()
+        try {
+            runBlocking { db.plans().put(listOf(Part("bad", 0, "{"))) }
+            val vm = Maps(ui.activity.application)
+            ui.waitUntil(5000) { vm.floors.value != null }
+            seed(vm, floor)
+            delete(vm, floor)
+            assertEquals(
+                "Deleted. Depth scans were kept because an unreadable floor may still need them.",
+                vm.error.value,
+            )
+            val scans = floor.surveys.map { vm.cloud(it) }
+            assertTrue(!vm.image(floor).exists() && scans.all { it.exists() })
+            assertEquals(scans.map(::marker).toSet(), markers().toSet())
+            runBlocking { db.plans().delete("bad") }
+        } finally {
+            db.close()
+        }
+        assertEquals(emptyList<Floor>(), reload())
+        assertTrue(ui.activity.filesDir.listFiles()!!.none { it.extension == "xyz" })
+        assertTrue(markers().isEmpty())
+    }
+
+    @Test
+    fun aFileStillInUseSurvivesDeletion() {
+        val vm = ready()
+        val sharer = other.copy(surveys = listOf(second), walkDraft = WalkDraft(first))
+        seed(vm, floor, sharer)
+        delete(vm, floor)
+        assertTrue(!vm.image(floor).exists() && files(sharer, vm).all { it.exists() })
+        assertTrue(markers().isEmpty())
+    }
+
+    @Test
+    fun aMarkerThatCannotBeCreatedStopsTheDeletion() {
+        val vm = ready()
+        seed(vm, floor)
+        val blocker = marker(vm.image(floor))
+        assertTrue(blocker.mkdir() && File(blocker, "inside").createNewFile())
+        delete(vm, floor)
+        assertEquals("Could not delete. Nothing was removed.", vm.error.value)
+        assertEquals(listOf(floor), reload())
+        assertTrue(files(floor, vm).all { it.exists() })
+        assertEquals(listOf(blocker), markers())
+    }
+
+    @Test
+    fun launchRemovesOnlyMarkedFilesThatNothingUses() {
         val vm = ready()
         val saved = floor.copy(walkDraft = WalkDraft(Survey()))
         seed(vm, saved)
-        val dir = ui.activity.filesDir
-        fun unused(name: String) = File(dir, name).apply { writeText("x") }
-        val orphans = listOf("png", "xyz").map { unused("${UUID.randomUUID()}.$it") }
-        val foreign = listOf(unused("notes.png"), unused("${UUID.randomUUID()}.txt"))
-        val kept = files(saved, vm) + foreign
+        fun unused(type: String) =
+            File(ui.activity.filesDir, "${UUID.randomUUID()}.$type").apply { writeText("x") }
+        // A staged import and a walk in progress.
+        val unmarked = listOf(unused("png"), unused("xyz"))
+        // Killed after the database change, before the file was removed.
+        val dead = unused("xyz")
+        // Killed before the database change.
+        val used = files(saved, vm)
+        (used + dead).forEach { assertTrue(marker(it).createNewFile()) }
         val db = Room.databaseBuilder(ui.activity, MapsDb::class.java, "homes.db").build()
         try {
             runBlocking { db.plans().put(listOf(Part("bad", 0, "{"))) }
             reload()
-            assertTrue((kept + orphans).all { it.exists() })
+            assertTrue(dead.exists() && marker(dead).exists())
             runBlocking { db.plans().delete("bad") }
         } finally {
             db.close()
         }
         reload()
-        assertTrue(kept.all { it.exists() })
-        assertTrue(orphans.none { it.exists() })
+        assertTrue((used + unmarked).all { it.exists() })
+        assertTrue(!dead.exists() && markers().isEmpty())
 
-        // After Start fresh, the older database still refers to its files.
+        // After Start fresh, the older database may still refer to a marked file.
         assertTrue(ui.activity.getDatabasePath("homes-2.db").createNewFile())
-        orphans.forEach { it.writeText("x") }
+        dead.writeText("x")
+        assertTrue(marker(dead).createNewFile())
         assertEquals(emptyList<Floor>(), reload())
-        assertTrue((kept + orphans).all { it.exists() })
+        assertTrue(dead.exists() && marker(dead).exists())
     }
 }
