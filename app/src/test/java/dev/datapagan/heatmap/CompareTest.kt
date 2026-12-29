@@ -30,7 +30,8 @@ private const val SAME = 0xfff7f7f7.toInt()
 private const val WORSE = 0xff9c4a06.toInt()
 private const val BLANK = 0
 private const val MARKER_HINT = "Tap a marker to inspect. Blank areas have no estimate."
-private const val COMPARE_HINT = "Blank areas are not covered by both surveys."
+private const val COMPARE_HINT =
+    "Stripes mark worse areas. Blank areas are not covered by both surveys."
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -63,6 +64,26 @@ class CompareTest {
             SLIGHTLY_BETTER,
             compare(listOf(signal(.5f, -60)), listOf(signal(.5f, -50))).top(0),
         )
+    }
+
+    @Test
+    fun onlyWorseAreasAreStriped() {
+        fun striped(before: Int, after: Int): Float {
+            val old = Survey(samples = listOf(signal(2f, before)))
+            val new = Survey(samples = listOf(signal(2f, after)))
+            val image = runBlocking { floor.compare(new, old, Layer.Signal, 5f, 240) }.image
+            val pixels = IntArray(image.width * image.height)
+            image.getPixels(pixels, 0, image.width, 0, 0, image.width, image.height)
+            return pixels.count { it == STRIPE_INK } / pixels.size.toFloat()
+        }
+        assertEquals(.33f, striped(-50, -70), .05f)
+        assertEquals(.33f, striped(-50, -53), .05f)
+        assertEquals(0f, striped(-50, -51), 0f)
+        assertEquals(0f, striped(-50, -50), 0f)
+        assertEquals(0f, striped(-70, -50), 0f)
+        assertTrue(Layer.Ping.worse(5f))
+        assertFalse(Layer.Ping.worse(-40f))
+        assertFalse(Layer.Ping.worse(3f))
     }
 
     @Test

@@ -11,6 +11,9 @@ import kotlin.math.*
 import kotlinx.coroutines.*
 
 internal const val MAX_PLAN_EDGE = 2400
+internal const val STRIPE_INK = 0xff1a1a1a.toInt()
+private const val STRIPES = 40 // along the longer side
+private const val STRIPE_GAP = .6f // between pixel steps at the resolution used, for even stripes
 private const val BAND_BASELINE = 55 // below the PNG legend
 private const val WORD_RISE = 40 // legend words, above the values
 
@@ -94,6 +97,7 @@ suspend fun heat(f: Floor, s: Survey, layer: Layer, radius: Float, res: Int): Ra
     }
 
 // Change from before to after, only where both surveys give an estimate.
+// Worse areas are striped, because worse and better are equally light.
 suspend fun Floor.compare(
     after: Survey,
     before: Survey,
@@ -104,10 +108,16 @@ suspend fun Floor.compare(
     withContext(Dispatchers.Default) {
         val new = Field(layer, after.samples, walls, radius)
         val old = Field(layer, before.samples, walls, radius)
+        val (lo, hi) = bounds(after)
+        val stripe = max(hi.x - lo.x, hi.y - lo.y) / STRIPES
         shade(this@compare, after, res) { p ->
             val a = new.at(p)
             val b = old.at(p)
-            if (a == null || b == null) null else Color.BLACK or layer.changeRgb(a - b)
+            when {
+                a == null || b == null -> null
+                layer.worse(a - b) && ((p.x + p.y) / stripe).mod(1f) > STRIPE_GAP -> STRIPE_INK
+                else -> Color.BLACK or layer.changeRgb(a - b)
+            }
         }
     }
 
