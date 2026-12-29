@@ -13,7 +13,7 @@ A low throughput value is not proof of weak radio coverage. A router may ignore 
 
 ## Compare two surveys
 
-When a floor has more than one survey, **Layers** offers **Compare with**. Open the newer survey (in **Details**), then choose the earlier one as the baseline. The map shows the open survey minus the baseline: blue is better, light neutral is unchanged and orange-brown is worse. Better means a stronger signal, lower ping or loss, or higher throughput. The colors stop changing at 40% of the layer's legend range, for example 20 dB for signal or 40 ms for ping.
+When a floor has more than one survey, **Layers** offers **Compare with**. Open the newer survey (in **Details**), then choose the earlier one as the baseline. The map shows the open survey minus the baseline: blue is better, light neutral is unchanged and orange-brown is worse. Stripes also mark worse areas, so they can be told apart without color. They start at a tenth of the full color change, for example 2 dB for signal. That limit only keeps the map readable: smaller drops are still estimated and colored, and a stripe does not mean that a change is statistically significant. Better means a stronger signal, lower ping or loss, or higher throughput. The colors stop changing at 40% of the layer's legend range, for example 20 dB for signal or 40 ms for ping.
 
 Only areas with an estimate in both surveys are colored. The band filter applies to both, and the legend warns if their bands or known network names differ, or if either network is not verified. Measured dots are hidden and cannot be selected while comparing. The PNG export does not include the comparison.
 

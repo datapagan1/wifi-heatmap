@@ -354,6 +354,19 @@ internal fun ChangeLegend(layer: Layer, surveys: List<Survey>, after: Survey, be
             ),
             cornerRadius = CornerRadius(30f),
         )
+        var x = size.height
+        while (x + size.height < size.width / 2 * (1 - Layer.STRIPED_CHANGE)) {
+            for ((color, shift) in listOf(STRIPE_EDGE to 0f, STRIPE_INK to 1.5.dp.toPx())) {
+                val from = Offset(x + shift, size.height)
+                drawLine(
+                    Color(color),
+                    from,
+                    from + Offset(size.height, -size.height),
+                    1.5.dp.toPx(),
+                )
+            }
+            x += 6.dp.toPx()
+        }
     }
     val now = bandLabel(layer, after.samples)
     val then = bandLabel(layer, before.samples)
