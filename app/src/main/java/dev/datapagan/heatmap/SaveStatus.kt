@@ -3,6 +3,7 @@ package dev.datapagan.heatmap
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -20,32 +21,31 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 internal fun SaveStatus(vm: Maps) {
     val writes by vm.writes.collectAsStateWithLifecycle()
     val walkSaving by vm.walkSaving.collectAsStateWithLifecycle()
-    if (writes.isNotEmpty()) {
-        val failed = writes.values.filter { it.failed }
-        Surface(
-            color =
-                if (failed.isEmpty()) MaterialTheme.colorScheme.surfaceContainer
-                else MaterialTheme.colorScheme.errorContainer
-        ) {
+    FailedSaveBar(writes.values, !walkSaving, vm::retryFailedWrites)
+}
+
+@Suppress("FunctionNaming")
+@Composable
+internal fun FailedSaveBar(writes: Collection<FloorWrite>, canRetry: Boolean, retry: () -> Unit) {
+    // Pending-only writes must not resize the canvas during drawing or periodic walk checkpoints.
+    val unresolved = writes.filter { it.failed || it.retrying }
+    if (unresolved.isNotEmpty()) {
+        val failed = unresolved.any { it.failed }
+        Surface(color = MaterialTheme.colorScheme.errorContainer) {
             Row(
-                Modifier.fillMaxWidth().padding(12.dp),
+                Modifier.fillMaxWidth().navigationBarsPadding().padding(12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    if (failed.isEmpty()) "Saving changes…"
-                    else
-                        "Unsaved changes: ${failed.joinToString { it.floor.name }}. Retry before closing.",
+                    if (failed)
+                        "Unsaved changes: ${unresolved.joinToString { it.floor.name }}. Retry before closing."
+                    else "Retrying save: ${unresolved.joinToString { it.floor.name }}…",
                     Modifier.weight(1f),
-                    color =
-                        if (failed.isEmpty()) MaterialTheme.colorScheme.onSurface
-                        else MaterialTheme.colorScheme.onErrorContainer,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
                     style = MaterialTheme.typography.bodyMedium,
                 )
-                if (failed.isNotEmpty())
-                    TextButton(onClick = vm::retryFailedWrites, enabled = !walkSaving) {
-                        Text("Retry save")
-                    }
+                TextButton(onClick = retry, enabled = canRetry && failed) { Text("Retry save") }
             }
         }
     }

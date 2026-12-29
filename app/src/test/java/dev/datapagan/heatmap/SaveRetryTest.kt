@@ -14,6 +14,7 @@ import androidx.room.Room
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -134,6 +135,33 @@ class SaveRetryTest {
             val saved = requireNotNull(stored(db, floor.id))
             assertEquals(listOf(previous, draft), saved.surveys)
             assertNull(saved.walkDraft)
+        } finally {
+            allowWrites(db)
+            db.close()
+        }
+    }
+
+    @Test
+    fun failedWalkResolutionReportsWithoutOverwritingUnseenOutcome() {
+        ready()
+        // Independent Maps instance with no UI collector, like a retained VM between activities.
+        val vm = Maps(ui.activity.application)
+        ui.waitUntil(5000) { vm.floors.value != null }
+        val floor = Floor("Home", "Walk failure", walkDraft = WalkDraft(Survey()))
+        val db = Room.databaseBuilder(ui.activity, MapsDb::class.java, "homes.db").build()
+        try {
+            saveAndWait(vm, db, floor)
+            failWrites(db, floor.id)
+            val resolved = floor.walkDraft!!.recover(floor)
+            assertFalse(runBlocking { vm.saveWalk(resolved) })
+            assertEquals(
+                "Could not save the walk. Recovery may contain only the last checkpoint.",
+                vm.error.value,
+            )
+            vm.error.value = "CSV export saved."
+            assertFalse(runBlocking { vm.saveWalk(resolved) })
+            assertEquals("CSV export saved.", vm.error.value)
+            assertEquals(floor, stored(db, floor.id))
         } finally {
             allowWrites(db)
             db.close()

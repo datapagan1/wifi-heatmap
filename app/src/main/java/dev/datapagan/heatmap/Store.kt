@@ -127,6 +127,12 @@ class Maps @Inject constructor(val app: Application) : ViewModel() {
                     if (saved) {
                         publish(floor)
                         request.write?.let { completeWrite(it, true) }
+                    } else {
+                        // The caller may have been destroyed by activity recreation.
+                        error.compareAndSet(
+                            null,
+                            "Could not save the walk. Recovery may contain only the last checkpoint.",
+                        )
                     }
                     _walkSaving.value = false
                     result.complete(saved)
@@ -144,7 +150,8 @@ class Maps @Inject constructor(val app: Application) : ViewModel() {
     }
 
     private fun enqueue(floor: Floor) {
-        val write = FloorWrite(floor)
+        val previous = _writes.value[floor.id]
+        val write = FloorWrite(floor, retrying = previous?.let { it.failed || it.retrying } == true)
         _writes.update { it + (floor.id to write) }
         if (pending.trySend(SaveRequest(floor, write = write)).isFailure)
             completeWrite(write, false)

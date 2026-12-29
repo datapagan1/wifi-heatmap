@@ -25,9 +25,12 @@ class FloorWriteTest {
     @Test
     fun retryHasNewIdentityEvenForIdenticalData() {
         val original = FloorWrite(Floor("House", "Ground"))
-        val retry = FloorWrite(original.floor)
+        val retry = FloorWrite(original.floor, retrying = true)
         val state = mapOf(retry.floor.id to retry)
         assertEquals(state, completeFloorWrite(state, original, false))
+        val failedAgain = completeFloorWrite(state, retry, false).getValue(retry.floor.id)
+        assertTrue(failedAgain.failed)
+        assertFalse(failedAgain.retrying)
         assertTrue(completeFloorWrite(state, retry, true).isEmpty())
     }
 }

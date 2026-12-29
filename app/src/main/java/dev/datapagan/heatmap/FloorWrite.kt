@@ -5,6 +5,7 @@ package dev.datapagan.heatmap
 internal data class FloorWrite(
     val floor: Floor,
     val failed: Boolean = false,
+    val retrying: Boolean = false,
     val token: Any = Any(),
 )
 
@@ -17,6 +18,6 @@ internal fun completeFloorWrite(
     return when {
         writes[id]?.token !== write.token -> writes
         saved -> writes - id
-        else -> writes + (id to write.copy(failed = true))
+        else -> writes + (id to write.copy(failed = true, retrying = false))
     }
 }

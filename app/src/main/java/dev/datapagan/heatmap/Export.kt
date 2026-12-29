@@ -1,6 +1,63 @@
 package dev.datapagan.heatmap
 
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.lifecycle.viewModelScope
 import java.io.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** Everything one export writes, fixed when the destination is picked. */
+internal data class ExportRequest(
+    val kind: String,
+    val floor: Floor,
+    val survey: Survey,
+    val bitmap: Bitmap?,
+    val layer: Layer,
+    val prefs: Prefs,
+    val alpha: Float,
+) {
+    val label
+        get() = if (kind == "Wi-Fi" || kind == "Geometry") "$kind PLY" else kind
+}
+
+// Runs in viewModelScope and reports through vm.error, so the outcome outlives the activity.
+internal fun Maps.export(uri: Uri, request: ExportRequest) = viewModelScope.launch {
+    var outcome = "${request.label} export saved."
+    try {
+        withContext(Dispatchers.IO) {
+            app.contentResolver.openOutputStream(uri, "wt")!!.use { out ->
+                with(request) {
+                    when (kind) {
+                        "PNG" -> png(floor, survey, bitmap, layer, prefs.radius, alpha, out)
+                        "CSV" -> out.bufferedWriter().use { csv(survey, prefs.identifiers, it) }
+                        else ->
+                            out.bufferedWriter().use {
+                                ply(survey, if (kind == "Geometry") cloud(survey) else null, it)
+                            }
+                    }
+                }
+            }
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        outcome = "Could not save the ${request.label} export. The file may be incomplete."
+    }
+    // Wait for the UI to clear the previous message instead of overwriting it.
+    while (!error.compareAndSet(null, outcome)) error.first { it == null }
+}
+
+// Some spreadsheets run cells starting with these characters as formulas. A leading ' asks
+// them to keep text, but does not guarantee safety in every program.
+private fun text(v: String?): String {
+    var s = v.orEmpty()
+    if (s.isNotEmpty() && s[0] in "=+-@\t\r\n\uFF1D\uFF0B\uFF0D\uFF20") s = "'$s"
+    return if (s.any { it in ",\"\r\n" }) "\"${s.replace("\"", "\"\"")}\"" else s
+}
 
 fun csv(s: Survey, ids: Boolean, out: Writer) {
     out.appendLine(
@@ -26,7 +83,7 @@ fun csv(s: Survey, ids: Boolean, out: Writer) {
             )
         out.appendLine(
             fields.joinToString(",") { v -> v?.toString().orEmpty() } +
-                (if (ids) ",${it.bssid.orEmpty()},${it.target.orEmpty()}" else "") +
+                (if (ids) ",${text(it.bssid)},${text(it.target)}" else "") +
                 ",${it.rssiUnchangedMs?.toString().orEmpty()}"
         )
     }
