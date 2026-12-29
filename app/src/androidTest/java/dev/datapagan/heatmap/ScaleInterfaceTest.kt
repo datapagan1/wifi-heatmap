@@ -4,6 +4,7 @@ import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasSetTextAction
@@ -21,11 +22,22 @@ import java.util.UUID
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 
 class ScaleInterfaceTest {
     @get:Rule val ui = createAndroidComposeRule<ComponentActivity>()
+
+    @Before
+    fun avoidBrokenApi37TaskSnapshotReadback() {
+        // API 37's emulator gralloc aborts system_server on real task-preview readback.
+        // This is test-only; the activity still renders normally and every UI assertion runs.
+        if (Build.VERSION.SDK_INT >= 37) {
+            ui.activityRule.scenario.onActivity { it.setRecentsScreenshotEnabled(false) }
+        }
+    }
+
     private val app = ApplicationProvider.getApplicationContext<Application>()
 
     private fun fixture(depth: Boolean = false) =

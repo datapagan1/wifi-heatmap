@@ -2,6 +2,7 @@ package dev.datapagan.heatmap
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.os.Build
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsSelected
@@ -14,11 +15,21 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import org.junit.Assert.assertEquals
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 
 class DeviceTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
+
+    @Before
+    fun avoidBrokenApi37TaskSnapshotReadback() {
+        // API 37's emulator gralloc aborts system_server on real task-preview readback.
+        // This is test-only; the activity still renders normally and every UI assertion runs.
+        if (Build.VERSION.SDK_INT >= 37) {
+            ui.activityRule.scenario.onActivity { it.setRecentsScreenshotEnabled(false) }
+        }
+    }
 
     @Test
     fun manualSurveyWorksWithoutCameraPermission() {
