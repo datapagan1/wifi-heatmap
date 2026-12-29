@@ -13,6 +13,7 @@ import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import dagger.hilt.android.HiltAndroidApp
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.io.File
+import java.io.IOException
 import javax.inject.Inject
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
@@ -86,26 +87,21 @@ private val keepDamagedFactory = SupportSQLiteOpenHelper.Factory {
         )
 }
 
-// Renames only, in the given order. If one fails, the files already moved go back.
-internal fun moveAside(files: List<File>, dir: File): Boolean {
-    if (!dir.mkdir()) return false
-    val moved = files.takeWhile { it.renameTo(File(dir, it.name)) }
-    val done = moved.size == files.size
-    if (!done) {
-        moved.forEach { File(dir, it.name).renameTo(it) }
-        dir.delete() // Only succeeds if empty.
-    }
-    return done
+// The highest number is in use. Starting fresh adds the next file and never touches older ones.
+private fun databaseFile(app: Context, next: Int = 0): File {
+    val first = app.getDatabasePath("homes.db")
+    val dir = first.parentFile!!
+    // A failed listing must not silently bring back an older file.
+    val files = dir.listFiles() ?: if (dir.exists()) throw IOException() else emptyArray()
+    val name = Regex("""homes-(\d+)\.db""")
+    val used =
+        files
+            .filter { it.isFile }
+            .mapNotNull { name.matchEntire(it.name)?.groupValues?.get(1)?.toIntOrNull() }
+            .maxOrNull() ?: 1
+    val number = used + next
+    return if (number == 1) first else File(dir, "homes-$number.db")
 }
-
-// The database goes last: SQLite discards side files that are left without it.
-private fun moveDatabaseAside(database: File) =
-    moveAside(
-        listOf("-wal", "-shm", "-journal", "")
-            .map { File(database.path + it) }
-            .filter { it.exists() },
-        File(database.parentFile, "damaged-${System.currentTimeMillis()}"),
-    )
 
 @Serializable
 data class Prefs(
@@ -131,14 +127,9 @@ data class Prefs(
 private val Context.settings by preferencesDataStore("options")
 private val key = stringPreferencesKey("prefs")
 
-private fun openDb(app: Context) =
-    Room.databaseBuilder(app, MapsDb::class.java, "homes.db")
-        .openHelperFactory(keepDamagedFactory)
-        .build()
-
 @HiltViewModel
 class Maps @Inject constructor(val app: Application) : ViewModel() {
-    private var db = openDb(app)
+    private lateinit var db: MapsDb
 
     private data class SaveRequest(
         val floor: Floor,
@@ -151,7 +142,7 @@ class Maps @Inject constructor(val app: Application) : ViewModel() {
     val error = MutableStateFlow<String?>(null)
     val unreadable = MutableStateFlow(0)
     val loadFailed = MutableStateFlow(false)
-    // true: move the saved files aside first and start with an empty list.
+    // true: leave the saved file as it is and start with an empty list.
     internal val retries = Channel<Boolean>(Channel.CONFLATED)
     private val _writes = MutableStateFlow<Map<String, FloorWrite>>(emptyMap())
     internal val writes = _writes.asStateFlow()
@@ -169,6 +160,10 @@ class Maps @Inject constructor(val app: Application) : ViewModel() {
             // No write runs before a successful load: this loop precedes the only consumer.
             while (floors.value == null) {
                 try {
+                    db =
+                        Room.databaseBuilder(app, MapsDb::class.java, databaseFile(app).name)
+                            .openHelperFactory(keepDamagedFactory)
+                            .build()
                     val records = db.plans().all().groupBy { it.floorId }.values
                     floors.value = records.mapNotNull {
                         try {
@@ -181,16 +176,16 @@ class Maps @Inject constructor(val app: Application) : ViewModel() {
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
+                    // Do not hold on to a file that a fresh start may leave behind.
+                    if (::db.isInitialized) runCatching { db.close() }
                     loadFailed.value = true
                     val startFresh = retries.receive()
                     loadFailed.value = false
-                    if (startFresh) {
-                        // A closed Room instance cannot reopen, so rebuild even if the move fails.
-                        db.close()
-                        if (!moveDatabaseAside(app.getDatabasePath("homes.db")))
-                            error.value =
-                                "Could not start fresh. Check free storage, then try again."
-                        db = openDb(app)
+                    try {
+                        // An empty file is a valid new database, so creating it is the only step.
+                        if (startFresh) check(databaseFile(app, next = 1).createNewFile())
+                    } catch (_: Exception) {
+                        error.value = "Could not start fresh. Check free storage, then try again."
                     }
                 }
             }
