@@ -12,7 +12,7 @@ Use a branch and a pull request for every change. Codex and Claude may review an
 
 | Workflow | When it runs | What to look for |
 | --- | --- | --- |
-| [Android CI](.github/workflows/ci.yml) | PRs and main | Wrapper validation, ktfmt, Detekt, secret scan, C++ tests, Android lint, debug APK, simulations, visual checks and JaCoCo coverage |
+| [Android CI](.github/workflows/ci.yml) | PRs and main | Wrapper validation, ktfmt, Detekt, secret scan, C++ tests, Android lint, debug APK, simulations, visual checks, JaCoCo coverage and unsigned release APK/AAB rehearsal |
 | [Android devices](.github/workflows/devices.yml) | Android-related PRs and nightly | JNI wall extraction and manual survey navigation on API 29, 31, 33, 35 and 37.0 |
 | [Security](.github/workflows/security.yml) | PRs, main and weekly | CI rejects Google Play services libraries in the resolved release dependencies and scans those dependencies with OSV. CodeQL needs GitHub Code Scanning and the repository variable `ENABLE_CODEQL=true`. |
 | [Release](.github/workflows/release.yml) | Version tags on main history | Repeats all checks and builds release APK and AAB files. Signing and distribution require separate setup. |
@@ -39,6 +39,17 @@ ci/tool osv-scanner scan source -L app/build/security/runtime.cdx.json
 - **Devices** — Use `./gradlew connectedDebugAndroidTest` on a fresh development device. CI uses standard Android images without Google Play services. For those x86_64 emulators, build both APKs with `./gradlew --build-cache -PemulatorOnly=true assembleDebug assembleDebugAndroidTest`. The device job can reuse Gradle build outputs on later commits to the same in-repository PR. Regular debug and release builds retain all four architectures. Emulators do not verify Wi-Fi accuracy or AR tracking. Before distribution compare a scanned room with tape measurements, test tracking loss, permission denial, roaming and interrupted speed tests, then inspect both PLY exports together. PLY coordinates are meters with Z up. Unknown heights are projected to zero.
 
 ## Releases
+
+Normal PR/main Android CI has a separate `release-build` job. Download the
+`release-rehearsal-unsigned` artifact (APK, AAB, SHA256SUMS) from the successful
+workflow run. It uses a fixed rehearsal version 0.1.0 (code 100), not the version
+of an authorized release. Both this job and the tagged workflow use
+`ci/release-build` to build release variants, run release lint, verify the APK's
+package/version, min/target SDK and merged permissions, and check archive integrity
+and all four native wall-fitter ABIs in the APK and AAB. Rehearsal artifacts are
+unsigned, not installable production packages, and never published. The script can
+be run locally with the Android toolchain: `ci/release-build 100 0.1.0`.
+
 
 A maintainer tags a reviewed commit on main with a version such as `v0.2.0`. Use increasing three-part versions with at most two digits for minor and patch. The Android version code is `major * 10000 + minor * 100 + patch`. The default workflow stops after validation and unsigned artifacts.
 
