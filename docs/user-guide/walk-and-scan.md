@@ -6,6 +6,10 @@ Use a supported ARCore phone and a safe, well-lit indoor space with visible text
 
 Stand-alone Walk & Scan estimates wall lines in the AR frame and samples the connection once per second while tracking is fresh. On the existing plan workflow (a floor that already has walls or readings, including a previous scan), the plan stays as saved: choose two recognizable landmarks at least 75 cm apart and mark the phone positions at A and B in order. The alignment checks the measured and plan separations; if it rejects them, check the plan scale and use more widely separated landmarks. The transformation rotates/translates rather than rescaling your measured distances.
 
+![Diagram showing how corresponding landmarks A and B on the plan and in the room establish a rigid alignment.](../images/landmark-alignment.svg)
+
+*Mark the same two locations on the saved plan and in the room. The alignment does not change plan scale.*
+
 ## During a walk
 
 - Move slowly, look toward textured surfaces, and revisit areas that appear incomplete. The live preview shows detected planes; rings flag unmatched wall ends on standalone walks only. These may be doorways, not missing walls that must be closed.
