@@ -67,3 +67,33 @@ walls and measurements until explicit user acceptance.
 No home data is needed for testing or exchange. Keep artifacts on the phone
 or an explicitly user-controlled workstation; a saved derived result is not
 an authorization to upload the underlying private recording.
+
+## Android fingerprint boundary (#246)
+
+The initial local Kotlin boundary, `readFingerprintCheckedCandidate`, parses
+version 1 metadata and checks the exact declared source/derived file sets and
+SHA-256 fingerprints against the **explicitly selected** segment. The manifest
+is itself read from the package, checked again after hashing, and limited to
+1 MiB of manifest metadata (not recording or geometry size). Hashing streams
+in 64 KiB blocks and accepts a cancellable checkpoint. For this first boundary,
+local directory and regular-file paths only are supported; provider content
+must first be deliberately staged into private app storage. Unknown package
+files/directories, symlinks, out-of-root paths, mixed roles, incomplete model
+metadata and source mismatch fail. Fingerprints are identity, not signatures.
+
+This is **not yet an Android reconstruction importer or plan validation**.
+Actual capture stream/segment observation counts and the candidate plan contents
+require separate validation before preview, as do transformations for refined
+poses. No UI, automatic acceptance, mutation, network access, permission, or
+engine launch is added. A partial candidate and appearance-only splat must
+remain distinguishable from a metric plan. The checked result cannot certify
+geometry quality or replace confirmed/manual walls.
+
+The cross-language synthetic ZIP under app unit-test resources comes from the
+existing `test_reconstruct_recording.ReconstructRecordingTest.planar_capture`
+fixture and the real host pipeline: 2 m surface, 400 derived vertices, one
+estimated wall, one observed route edge. The Python test regenerates the source
+and output, compares every payload byte (manifest semantic JSON equality because
+unordered observation keys can differ), then Kotlin uses the independently
+generated package to test fingerprints and failure paths. No home or other
+personal data is included.

@@ -6,6 +6,7 @@ import shutil
 import struct
 import tempfile
 import unittest
+import zipfile
 from unittest.mock import patch
 
 from capture_reader import DEPTH_FIELDS, POSE_FIELDS, read_capture
@@ -88,6 +89,21 @@ class ReconstructRecordingTest(unittest.TestCase):
             stream.write("\n")
         with self.assertRaisesRegex(ValueError,"content"):
             verify_manifest(self.source,self.output)
+
+    def test_android_golden_package_matches_actual_pipeline(self):
+        self.planar_capture()
+        self.run_pipeline()
+        golden=Path(__file__).parent.parent/"app/src/test/resources/reconstruction-candidate-v1.zip"
+        expected={f"{role}/{p.name}":p.read_bytes() for role,root in
+                  (("capture",self.source),("result",self.output)) for p in root.iterdir()}
+        with zipfile.ZipFile(golden) as archive:
+            self.assertEqual(set(archive.namelist()),set(expected))
+            self.assertEqual(len(archive.namelist()),len(expected))
+            for name,data in expected.items():
+                if name=="result/reconstruction.json":
+                    self.assertEqual(json.loads(archive.read(name)),json.loads(data))
+                else:
+                    self.assertEqual(archive.read(name),data)
 
     def test_recovered_or_empty_is_partial_and_no_other_stream_fallback(self):
         self.planar_capture()
