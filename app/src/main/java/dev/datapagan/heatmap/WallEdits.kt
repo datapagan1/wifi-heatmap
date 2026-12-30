@@ -37,15 +37,18 @@ private class Piece(val index: Int, val wall: Wall, val flipped: Boolean) {
             Wall(a, b).direction().dot(Wall(next.a, next.b).direction()) > STRAIGHT_COSINE
 }
 
-/** Without estimated walls and the doors that only they hold. */
+/** Without estimated walls and the doors that only they held. */
 internal fun List<Wall>.withoutEstimates(): List<Wall> {
-    val gone =
-        Run.of(this).flatMapTo(mutableSetOf()) { run ->
-            val solid = run.indices.filterNot { this[it].door }
-            if (solid.isNotEmpty() && solid.all { this[it].estimated }) run.indices
-            else run.indices.filter { this[it].estimated }
+    val kept = filterNot { it.estimated }
+    val (free, before) =
+        listOf(kept, this).map { walls ->
+            Run.of(walls)
+                .map { run -> run.indices.map(walls::get) }
+                .filter { it.all(Wall::door) }
+                .flatten()
+                .toSet()
         }
-    return filterIndexed { i, _ -> i !in gone }
+    return kept - (free - before)
 }
 
 /** One straight wall as the person sees it: its pieces and the doors between them. */
