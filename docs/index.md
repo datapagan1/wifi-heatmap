@@ -17,6 +17,7 @@ WiFi Heatmap is an Android app for surveying the Wi-Fi connection inside a build
 - [Architecture](developer/architecture.md): UI, measurements, AR, persistence and rasterization.
 - [Data and coordinate contracts](developer/data-model.md): survey identity, sample units and storage.
 - [Tests, release and troubleshooting](developer/testing-release.md): CI, validation, unsigned rehearsals and safe release gates.
+- [First physical phone trial](developer/first-phone-trial.md) and [beta readiness](developer/beta-readiness.md): short smoke test and full release evidence gates.
 - [Synthetic heatmap validation](heatmap-validation.md) and [physical AR accuracy protocol](walk-validation.md).
 
 Generate the [Kotlin code reference](developer/index.md#generated-kotlin-reference) locally or download its CI artifact. It covers public and internal implementation declarations, not a supported external SDK.
