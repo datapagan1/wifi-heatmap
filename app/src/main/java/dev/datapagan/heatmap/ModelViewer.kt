@@ -140,26 +140,45 @@ internal data class ModelViewerInput(
     val cloud: File?,
 )
 
-private suspend fun loadModel(
-    input: ModelViewerInput,
-    height: Float,
-    showPoints: Boolean,
-    background: Int,
-    texture: ModelTexture,
-): ModelFrame =
-    withContext(Dispatchers.Default) {
-        val geometry = planModel(input.floor, input.survey, height)
-        val points =
-            input.cloud
-                ?.takeIf { showPoints }
-                ?.let {
-                    runCatching { modelPoints(it, geometry.bounds) }
-                        .onFailure { error ->
-                            if (error is CancellationException) throw error
-                        }
-                }
-        ModelFrame(geometry, texture, points?.getOrNull(), background, points?.isFailure == true)
+@Composable
+private fun rememberModelGeometry(input: ModelViewerInput, height: Float): Result<PlanModel>? {
+    val result =
+        remember(input.floor, input.survey, height) {
+            mutableStateOf<Result<PlanModel>?>(null)
+        }
+    LaunchedEffect(result) {
+        result.value =
+            runCatching {
+                withContext(Dispatchers.Default) { planModel(input.floor, input.survey, height) }
+            }
+                .onFailure { if (it is CancellationException) throw it }
     }
+    return result.value
+}
+
+@Composable
+private fun rememberSavedModelPoints(
+    input: ModelViewerInput,
+    showPoints: Boolean,
+): Result<ModelPoints>? {
+    // Horizontal coordinates depend on plan extent, not the assumed wall height.
+    val result =
+        remember(input.floor, input.survey, input.cloud) {
+            mutableStateOf<Result<ModelPoints>?>(null)
+        }
+    LaunchedEffect(result, showPoints) {
+        val cloud = input.cloud
+        if (showPoints && cloud != null && result.value == null) {
+            result.value =
+                runCatching {
+                    val (lo, hi) = input.floor.bounds(input.survey)
+                    modelPoints(cloud, ModelBounds(lo, hi, ASSUMED_ROOM_HEIGHT))
+                }
+                    .onFailure { if (it is CancellationException) throw it }
+        }
+    }
+    return if (showPoints) result.value else null
+}
 
 private data class ModelLoadState(
     val frame: ModelFrame? = null,
@@ -187,23 +206,30 @@ private fun rememberModelFrame(
     // A changed capture/metric starts a new display. Height/point controls keep the last good
     // frame.
     val state = remember(input) { mutableStateOf(ModelLoadState()) }
-    LaunchedEffect(state, texture.value, height, showPoints, background) {
-        val result = texture.value ?: return@LaunchedEffect
-        val image = result.getOrNull()
-        if (image == null) {
-            state.value = state.value.copy(loading = false, failed = true)
-            return@LaunchedEffect
-        }
-        state.value = state.value.copy(loading = true, failed = false)
-        val next = runCatching {
-            loadModel(input, height, showPoints, background, image)
-        }
-            .onFailure { if (it is CancellationException) throw it }
+    val geometry = rememberModelGeometry(input, height)
+    val points = rememberSavedModelPoints(input, showPoints)
+    val waitingForPoints = showPoints && input.cloud != null && points == null
+    LaunchedEffect(state, texture.value, geometry, points, waitingForPoints, background) {
+        val image = texture.value?.getOrNull()
+        val model = geometry?.getOrNull()
         state.value =
-            next.fold(
-                onSuccess = { ModelLoadState(it, loading = false) },
-                onFailure = { state.value.copy(loading = false, failed = true) },
-            )
+            when {
+                texture.value?.isFailure == true || geometry?.isFailure == true ->
+                    state.value.copy(loading = false, failed = true)
+                image == null || model == null || waitingForPoints ->
+                    state.value.copy(loading = true, failed = false)
+                else ->
+                    ModelLoadState(
+                        ModelFrame(
+                            model,
+                            image,
+                            points?.getOrNull(),
+                            background,
+                            points?.isFailure == true,
+                        ),
+                        loading = false,
+                    )
+            }
     }
     return state.value
 }
