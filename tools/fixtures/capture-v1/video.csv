@@ -1,0 +1,2 @@
+id,clip_id,elapsed_ns,frame_ns,segment,pose_id,pts_us,key_frame,fx,fy,cx,cy,offset,bytes
+0,0,140,50,0,0,45,true,2.0,2.0,1.0,0.5,0,4

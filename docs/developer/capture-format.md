@@ -1,6 +1,6 @@
 # Experimental multimodal capture format v1
 
-This is the recording foundation for [#151](https://github.com/datapagan1/wifi-heatmap/issues/151), not a live capture UI or physical-device validation. A normal survey still stores its existing readings and bounded derived geometry. A capture run is a separate, local acquisition dataset: Wi-Fi observations, recorded depth frames from which point clouds can be reconstructed, and observed localization poses. This version implements Wi-Fi, depth, poses, connected/scan metadata, motion, tracking, light, camera calibration, native feature clouds and tracked planes. The manifest is extensible for a separate video stream. No upload or background collection. An exported recording contains sensitive geometry, times, device metadata and potentially SSIDs/BSSIDs and is **not encrypted** by this format.
+This is the recording foundation for [#151](https://github.com/datapagan1/wifi-heatmap/issues/151), not a live capture UI or physical-device validation. A normal survey still stores its existing readings and bounded derived geometry. A capture run is a separate, local acquisition dataset: Wi-Fi observations, recorded depth frames from which point clouds can be reconstructed, and observed localization poses. This version implements Wi-Fi, depth, poses, connected/scan metadata, motion, tracking, light, camera calibration, native feature clouds, tracked planes and independent camera-only encoded video. No upload or background collection. An exported recording contains sensitive geometry, times, device metadata and potentially SSIDs/BSSIDs and is **not encrypted** by this format.
 
 ## Run layout
 
@@ -15,6 +15,8 @@ A newly created directory contains the following files. The writer is called ser
 | `depth.csv` | Sequential index of depth payload offsets, lengths, calibration and corresponding pose. |
 | `feature_points.csv/.bin` | Native sparse feature-point frames, confidence and IDs. |
 | `planes.csv/.bin` | Plane observations and native polygon payloads. |
+| `video_clips.csv`, `video_config.bin` | Per-clip codec and calibration metadata, codec-specific Annex B configuration bytes. |
+| `video.csv`, `video.bin` | Encoded camera access-unit index and Annex B payload. |
 | `complete.json` | Written only after successful finalization; end elapsed time, stop reason (STOPPED or STORAGE_FULL), exact stream counts and final dropped counts (separate raw/smoothed depth drops and their total). Missing means incomplete. |
 
 CSV uses UTF-8, comma separators, fixed headers and LF-terminated complete records. All values are finite decimal numbers, booleans or named enum values; blank is unavailable, not zero. IDs are zero-based, contiguous **within each stream**, and are not globally ordered across streams. Time uses nanoseconds (`elapsedRealtimeNanos`) and milliseconds (Unix epoch); AR native frame/image nanoseconds remain separate. The start elapsed/wall pair is a mapping reference, not a claim that AR's native clock shares its origin. Preserve source observation timestamps even when events arrive in a different order.
@@ -81,6 +83,44 @@ Record the native point timestamp independently; a cloud may have been produced 
 
 Each stream has an independent manifest status, initial default on where supported, and its own index and binary payload. Counts represent observations (one cloud frame or one plane observation respectively), not vertices. The final marker contains `geometry_counts` and `geometry_drops` by source. Older experimental v1 runs with neither source declared remain readable. The writer emits payload before its index, with bounded working buffers and no artificial point, polygon or run-length quota; the reader checks finite values, actual byte lengths, matching pose/frame references and the recovered prefix.
 
+## Camera-only video
+
+The `video` source records only the AR camera texture encoded by the live feed: no audio,
+additional sensor tracks, identifiers, location or bundled ARCore recording/replay data.
+It has an independent setting and initial source status. The native recorder must honor this
+setting; codec support and concurrent depth/video performance need real-phone tests. A bundled
+ARCore dataset can contain sensor/API/location information, which would violate independent
+source opt-outs. It is not part of this format.
+
+- `video_clips.csv` has contiguous clip IDs, start acquisition elapsed nanoseconds, segment,
+  H264 or H265 codec, coded width/height, clockwise presentation rotation (0/90/180/270
+  degrees), offset and byte length in `video_config.bin`. The latter contains native
+  codec-specific parameter sets in Annex B framing (SPS/PPS and VPS where applicable).
+  Start a new clip when the encoder is restarted, the configuration changes or a segment
+  changes. An empty clip may have configuration but no encoded access units.
+- `video.csv` has contiguous access-unit IDs, clip ID, acquisition elapsed nanoseconds, native
+  AR frame nanoseconds, segment, nullable matching pose ID, actual encoder presentation time
+  in microseconds (`pts_us`), keyframe flag, nullable per-unit `fx,fy,cx,cy` in the
+  **coded pixel coordinates**, offset and byte length in `video.bin`. The four intrinsics
+  are all present or all unavailable. Rotation is presentation metadata, not a substitute
+  for calibration: use texture intrinsics in the actual native encoded orientation, and
+  account for scaling/crop; if the transformation or calibration is unknown, record null.
+- `video.bin` stores each complete encoded access unit in encoder output/decode order.
+  Presentation order may differ; do not assume PTS equals native frame or elapsed time,
+  or fabricate a match. The live feed correlates actual submitted frame timestamps to
+  encoded output; unmatched/dropped units are counted. The first recorded access unit in
+  each clip must be a keyframe. The encoder normalizes any length-prefixed output to Annex B
+  before appending. Codec configuration is separate from frame data. No MP4 index is needed
+  on the phone for retaining a valid prefix; a separate host mux step can create a container.
+- The writer appends each binary payload before its index, with actual storage preflight and
+  no arbitrary recording-wide size/duration limit. Completed runs validate exact
+  `video_clip_count`, `video_count` (access units), and nonnegative `dropped_video`.
+  Interrupted runs keep complete indexed clips and access units with valid configuration,
+  report unindexed config/payload bytes and any lost pose associations; missing configuration
+  ends the dependent video prefix. The reader validates framing/offsets/metadata only,
+  not H.264/H.265 decode fidelity. Older experimental runs lacking the video source remain
+  readable. The shared synthetic fixture checks byte layout, not actual playable video.
+
 ## Storage and interruption
 
 - The writer exclusively creates a new directory. No fixed total bytes, pose-count or pixel-count limits are imposed by the format. The writer checks available storage before each record and reserves filesystem space for its completion marker. On low space it refuses the next whole record before writing; live integration should finish the prefix with STORAGE_FULL and show the user why. If available space changes during a write, an I/O failure leaves an incomplete but recoverable prefix. Queue prioritization and dropped-event accounting belong to the live feed; never silently skip data. The reader checks actual payload lengths and uses a compact pose index and bounded reconstruction buffers, rather than assuming a maximum scan size.
@@ -102,7 +142,7 @@ The first command reports counts only, and initial source statuses, without priv
 
 ```sh
 python3 -m unittest discover -s tools
-./gradlew testDebugUnitTest --tests '*CaptureWriterTest' --tests '*CaptureGeometryTest'
+./gradlew testDebugUnitTest --tests '*CaptureWriterTest' --tests '*CaptureGeometryTest' --tests '*CaptureVideoTest'
 ```
 
 A synthetic fixture under `tools/fixtures/capture-v1` is compared byte-for-byte by the Kotlin writer test and reconstructed by the Python reader test. Tests cover tracking-loss and depth-free pose records, raw/smoothed lengths and offsets, optional RF metrics, incomplete runs, hostile dimensions, and actual PLY point reconstruction.

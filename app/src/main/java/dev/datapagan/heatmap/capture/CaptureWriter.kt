@@ -26,6 +26,7 @@ internal const val RECENT_POSE_LINKS = 4096
 /**
  * Single background-writer contract. The caller must not call concurrently or mutate frame bytes.
  */
+@Suppress("TooManyFunctions") // One serial facade for the independent source streams.
 internal class CaptureWriter
 private constructor(
     private val directory: File,
@@ -38,6 +39,7 @@ private constructor(
     private var depthCount = 0L
     private val auxCounts = AUXILIARY_STREAMS.associateWith { 0L }.toMutableMap()
     private var depthOffset = 0L
+    private val video = VideoTracker()
     private val geometryCounts = GEOMETRY_STREAMS.associateWith { 0L }.toMutableMap()
     private val geometryOffsets = GEOMETRY_STREAMS.associateWith { 0L }.toMutableMap()
     private var latestElapsedNs = info.startElapsedNs
@@ -60,7 +62,9 @@ private constructor(
                     WIFI_HEADER.length +
                     DEPTH_HEADER.length +
                     POINT_HEADER.length +
-                    PLANE_HEADER.length
+                    PLANE_HEADER.length +
+                    VIDEO_CLIP_HEADER.length +
+                    VIDEO_HEADER.length
             require((directory.parentFile?.usableSpace ?: 0L) >= initial + COMPLETION_RESERVE) {
                 "Insufficient space to create capture"
             }
@@ -71,14 +75,19 @@ private constructor(
                 sinks.poses.write(POSE_HEADER.encodeToByteArray())
                 sinks.wifi.write(WIFI_HEADER.encodeToByteArray())
                 sinks.depthIndex.write(DEPTH_HEADER.encodeToByteArray())
-                sinks.geometry
-                    .getValue(CaptureStream.FEATURE_POINTS)
+                sinks.binary
+                    .getValue(CaptureStream.FEATURE_POINTS.wire)
                     .index
                     .write(POINT_HEADER.encodeToByteArray())
-                sinks.geometry
-                    .getValue(CaptureStream.PLANES)
+                sinks.binary
+                    .getValue(CaptureStream.PLANES.wire)
                     .index
                     .write(PLANE_HEADER.encodeToByteArray())
+                sinks.binary
+                    .getValue("video_clips")
+                    .index
+                    .write(VIDEO_CLIP_HEADER.encodeToByteArray())
+                sinks.binary.getValue("video").index.write(VIDEO_HEADER.encodeToByteArray())
                 FileOutputStream(File(directory, "manifest.json")).use {
                     it.write(metadata)
                     it.fd.sync()
@@ -194,13 +203,36 @@ private constructor(
                     listOf(event.count, offset)
             )
         writing(event.size + row.size) {
-            val sink = sinks.geometry.getValue(key)
+            val sink = sinks.binary.getValue(key.wire)
             event.writePayload(sink.payload)
             sink.index.write(row)
         }
         geometryOffsets[key] = offset + event.size
         geometryCounts[key] = id + 1
         latestElapsedNs = maxOf(latestElapsedNs, frame.elapsedNs)
+        return id
+    }
+
+    /** Returns clip ID or access-unit ID, each contiguous in its own index. */
+    fun video(event: CaptureVideo): Long {
+        info.requireEnabled(CaptureStream.VIDEO)
+        require(event.elapsedNs >= info.startElapsedNs)
+        if (event is CaptureVideo.AccessUnit) {
+            event.poseId?.let {
+                val pose = requireTrackedPose(it)
+                require(pose.frameNs == event.frameNs && pose.segment == event.segment)
+            }
+        }
+        val id =
+            video.append(event) { config, fields, bytes ->
+                val sink = sinks.binary.getValue(if (config) "video_clips" else "video")
+                val row = csv(fields)
+                writing(bytes.size.toLong() + row.size) {
+                    sink.payload.write(bytes)
+                    sink.index.write(row)
+                }
+            }
+        latestElapsedNs = maxOf(latestElapsedNs, event.elapsedNs)
         return id
     }
 
@@ -231,6 +263,9 @@ private constructor(
                     AUXILIARY_STREAMS.forEach { put(it.wire, auxCounts.getValue(it)) }
                 },
             )
+            put("video_clip_count", video.clipCount)
+            put("video_count", video.frameCount)
+            put("dropped_video", drops.video)
             put("geometry_counts", streamCounts(GEOMETRY_STREAMS, geometryCounts))
             put("geometry_drops", streamCounts(GEOMETRY_STREAMS, drops.geometry))
             put(
@@ -389,7 +424,7 @@ private constructor(
     val depth: FileOutputStream,
     val depthIndex: FileOutputStream,
     val auxiliary: Map<CaptureStream, FileOutputStream>,
-    val geometry: Map<CaptureStream, IndexedSink>,
+    val binary: Map<String, IndexedSink>,
 ) : Closeable {
     companion object {
         fun open(directory: File): CaptureSinks {
@@ -404,9 +439,18 @@ private constructor(
                         stream("depth.bin"),
                         stream("depth.csv"),
                         AUXILIARY_STREAMS.associateWith { stream("${it.wire}.jsonl") },
-                        GEOMETRY_STREAMS.associateWith {
-                            IndexedSink(stream("${it.wire}.bin"), stream("${it.wire}.csv"))
-                        },
+                        GEOMETRY_STREAMS.associate {
+                            it.wire to
+                                IndexedSink(stream("${it.wire}.bin"), stream("${it.wire}.csv"))
+                        } +
+                            mapOf(
+                                "video_clips" to
+                                    IndexedSink(
+                                        stream("video_config.bin"),
+                                        stream("video_clips.csv"),
+                                    ),
+                                "video" to IndexedSink(stream("video.bin"), stream("video.csv")),
+                            ),
                     )
                 opened = true
                 return sinks
@@ -419,7 +463,7 @@ private constructor(
     private fun files() =
         listOf(poses, wifi, depth, depthIndex) +
             auxiliary.values +
-            geometry.values.flatMap { listOf(it.payload, it.index) }
+            binary.values.flatMap { listOf(it.payload, it.index) }
 
     fun sync() = files().forEach { it.fd.sync() }
 

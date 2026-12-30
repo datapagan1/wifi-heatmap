@@ -67,6 +67,8 @@ class CaptureReaderTest(unittest.TestCase):
         self.assertEqual(summary["stream_status"]["wifi_scan"]["count"], 1)
         self.assertEqual(summary["stream_status"]["feature_points"]["count"], 1)
         self.assertEqual(summary["stream_status"]["planes"]["count"], 1)
+        self.assertEqual(summary["stream_status"]["video"]["count"], 1)
+        self.assertEqual(summary["video_clip_count"], 1)
         self.assertNotIn("α", json.dumps(summary, ensure_ascii=False))
         output = self.directory / "shared.ply"
         write_frame_ply(fixture, 0, output, "anchor")
@@ -98,7 +100,7 @@ class CaptureReaderTest(unittest.TestCase):
         result = read_capture(target)
         self.assertEqual(result["stream_status"]["feature_points"]["count"], 1)
         self.assertEqual(result["stream_status"]["planes"]["count"], 1)
-        self.assertEqual(result["unresolved_pose_links"], {"wifi":1, "depth":1, "feature_points":1, "planes":1})
+        self.assertEqual(result["unresolved_pose_links"], {"wifi":1, "depth":1, "feature_points":1, "planes":1, "video":1})
 
     def test_geometry_wrong_pose_and_completion_counts(self):
         fixture = Path(__file__).parent / "fixtures" / "capture-v1"
@@ -115,6 +117,58 @@ class CaptureReaderTest(unittest.TestCase):
         final["geometry_counts"]["planes"] = 0
         marker.write_text(json.dumps(final))
         with self.assertRaisesRegex(ValueError, "Geometry completion count mismatch"):
+            read_capture(target)
+
+    def test_video_recovery_and_strict_counts(self):
+        fixture = Path(__file__).parent / "fixtures" / "capture-v1"
+        target = self.directory / "video"
+        shutil.copytree(fixture, target)
+        data = target / "video.bin"
+        good = data.read_bytes()
+        data.write_bytes(good + b"extra")
+        with self.assertRaisesRegex(ValueError, "Unindexed video"):
+            read_capture(target)
+        (target / "complete.json").unlink()
+        summary = read_capture(target)
+        self.assertEqual(summary["video_count"], 1)
+        self.assertEqual(summary["unindexed_video_bytes"], 5)
+        data.write_bytes(good[:-1])
+        summary = read_capture(target)
+        self.assertEqual(summary["video_count"], 0)
+        self.assertIn("video", summary["cut_short_streams"])
+        data.write_bytes(good)
+        (target / "video_config.bin").unlink()
+        summary = read_capture(target)
+        self.assertEqual(summary["video_clip_count"], 0)
+        self.assertEqual(summary["video_count"], 0)
+        self.assertEqual(summary["stream_status"]["planes"]["count"], 1)
+
+    def test_video_keyframe_clip_and_marker_validation(self):
+        fixture = Path(__file__).parent / "fixtures" / "capture-v1"
+        target = self.directory / "video"
+        shutil.copytree(fixture, target)
+        index = target / "video.csv"
+        good = index.read_text()
+        index.write_text(good.replace(",true,", ",false,"))
+        with self.assertRaisesRegex(ValueError, "without keyframe"):
+            read_capture(target)
+        index.write_text(good.replace("0,0,140,", "0,1,140,"))
+        with self.assertRaisesRegex(ValueError, "clip reference"):
+            read_capture(target)
+        index.write_text(good)
+        manifest = target / "manifest.json"
+        declared = json.loads(manifest.read_text())
+        declared["streams"]["video"] = "DISABLED"
+        manifest.write_text(json.dumps(declared))
+        with self.assertRaisesRegex(ValueError, "clip start or source"):
+            read_capture(target)
+        declared["streams"]["video"] = "ENABLED"
+        manifest.write_text(json.dumps(declared))
+        marker = target / "complete.json"
+        final = json.loads(marker.read_text())
+        final["video_count"] = 0
+        marker.write_text(json.dumps(final))
+        with self.assertRaisesRegex(ValueError, "Video completion count mismatch"):
             read_capture(target)
 
     def test_complete_reconstruction_and_counts(self):

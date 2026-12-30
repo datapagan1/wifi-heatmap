@@ -106,6 +106,7 @@ class CaptureWriterTest {
                     floatArrayOf(-1f, -1.5f, 1f, -1.5f, 1f, 1.5f),
                 )
             )
+            writeFixtureVideo(writer, pose)
             writer.finish(150, CaptureDrops(1, 0, 0))
         }
         val fixture =
@@ -121,7 +122,8 @@ class CaptureWriterTest {
                 "complete.json",
             ) +
                 AUXILIARY_STREAMS.map { it.wire + ".jsonl" } +
-                GEOMETRY_STREAMS.flatMap { listOf(it.wire + ".csv", it.wire + ".bin") }) {
+                GEOMETRY_STREAMS.flatMap { listOf(it.wire + ".csv", it.wire + ".bin") } +
+                listOf("video_clips.csv", "video_config.bin", "video.csv", "video.bin")) {
             assertArrayEquals(name, File(fixture, name).readBytes(), File(dir, name).readBytes())
         }
     }
@@ -388,4 +390,32 @@ class CaptureWriterTest {
             }
         }
     }
+}
+
+private fun writeFixtureVideo(writer: CaptureWriter, pose: Long) {
+    val clip =
+        writer.video(
+            CaptureVideo.Clip(
+                135,
+                0,
+                CaptureVideoCodec.H264,
+                640,
+                480,
+                90,
+                byteArrayOf(0, 0, 0, 1, 103),
+            )
+        )
+    writer.video(
+        CaptureVideo.AccessUnit(
+            140,
+            0,
+            clip,
+            50,
+            pose,
+            45,
+            true,
+            CaptureIntrinsics(2f, 2f, 1f, .5f),
+            byteArrayOf(0, 0, 1, 101),
+        )
+    )
 }

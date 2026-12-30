@@ -1,0 +1,2 @@
+id,elapsed_ns,segment,codec,width,height,rotation_degrees,offset,bytes
+0,135,0,H264,640,480,90,0,5
