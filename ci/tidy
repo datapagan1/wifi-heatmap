@@ -10,8 +10,9 @@ jni=$PWD/app/src/main/jni out=$PWD/app/build/tidy
 mkdir -p "$out"
 "$ndk/ndk-build" -s -B -C "$out" NDK_PROJECT_PATH="$out" APP_BUILD_SCRIPT="$jni/Android.mk" APP_ABI=arm64-v8a \
     APP_PLATFORM="android-$(gradle minSdk)" APP_STL=c++_static compile_commands.json
-sources() { git ls-files -z -- "$1" ':!app/src/main/jni/argon2/*' | grep -zE '\.(c|cc|cpp|cxx)$'; }
-mapfile -d '' -t app < <(sources app/src/main)
+sources() { git ls-files -z -- "$@" ':!app/src/main/jni/argon2/*' | grep -zE '\.(c|cc|cpp|cxx)$'; }
+# Everything but the host tests has to be in the NDK build, also in a new source set.
+mapfile -d '' -t app < <(sources app ':!app/src/test/*')
 mapfile -d '' -t host < <(sources app/src/test)
 for file in "${app[@]}"; do
     grep -qF "\"$PWD/$file\"" "$out/compile_commands.json" || { echo "$file is not built by Android.mk" >&2; exit 1; }
