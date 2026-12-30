@@ -170,6 +170,9 @@ class Walk(private val activity: Activity, val notify: (Tracking) -> Unit) :
     @Volatile internal var alignment: Registration? = null
     private val health = TrackingHealth()
     internal val timing = WalkTiming()
+    internal val trackingDurations: String
+        get() = health.durations.summary(SystemClock.elapsedRealtime())
+
     internal var cameraTimingInfo = "Camera configuration unavailable"
         private set
 
@@ -212,7 +215,7 @@ class Walk(private val activity: Activity, val notify: (Tracking) -> Unit) :
     fun start() {
         if (running) return
         generation++
-        health.resume()
+        health.resume(SystemClock.elapsedRealtime())
         timing.resume()
         if (thermalAtStart == null) thermalAtStart = thermalStatus(activity)
         lastCameraTimestamp = 0L
@@ -269,10 +272,14 @@ class Walk(private val activity: Activity, val notify: (Tracking) -> Unit) :
 
     fun stop() {
         endRecording() // Leaving the walk or the app ends it.
-        if (!running) return
+        if (!running) {
+            health.durations.pause(SystemClock.elapsedRealtime())
+            return
+        }
         running = false
         generation++
         onPause()
+        health.durations.pause(SystemClock.elapsedRealtime())
         latestTracking = unavailable("Paused")
         floorOverlay.invalidate()
         session?.pause()
@@ -339,7 +346,7 @@ class Walk(private val activity: Activity, val notify: (Tracking) -> Unit) :
             if (timestamp == 0L) {
                 floorOverlay.invalidate()
                 if (latestTracking.position != null) {
-                    health.observe("INTERRUPTED", "NO_CAMERA_FRAME")
+                    health.observe("INTERRUPTED", "NO_CAMERA_FRAME", SystemClock.elapsedRealtime())
                     postTracking(epoch, unavailable("Waiting for a new camera frame"))
                 }
                 return
@@ -355,14 +362,14 @@ class Walk(private val activity: Activity, val notify: (Tracking) -> Unit) :
             if (
                 tracking == TrackingState.TRACKING && now - lastCameraArrival > MAX_TRACKING_AGE_MS
             ) {
-                if (health.observe("INTERRUPTED", "FROZEN_FRAME")) {
+                if (health.observe("INTERRUPTED", "FROZEN_FRAME", SystemClock.elapsedRealtime())) {
                     postTracking(epoch, unavailable("Waiting for a new camera frame"))
                 }
                 floorOverlay.invalidate()
                 return
             }
             cameraPaused = tracking != TrackingState.TRACKING
-            if (cameraPaused && health.observe(tracking.name, reason)) {
+            if (cameraPaused && health.observe(tracking.name, reason, now)) {
                 postTracking(epoch, unavailable(health.message(tracking.name, reason)))
             }
             stage = "PREVIEW_OR_OVERLAY"
@@ -413,7 +420,7 @@ class Walk(private val activity: Activity, val notify: (Tracking) -> Unit) :
                 else null
             // A successful, fresh pose is the recovery boundary, not a camera state observed
             // before a possibly failing frame. Throttled frames cannot fake recovery either.
-            health.observe("TRACKING", "NONE")
+            health.observe("TRACKING", "NONE", SystemClock.elapsedRealtime())
             lastFrameTimestamp = frame.timestamp
             val status =
                 Tracking(
@@ -432,7 +439,10 @@ class Walk(private val activity: Activity, val notify: (Tracking) -> Unit) :
             error = true
             floorOverlay.invalidate()
             val reason = stage
-            if (!cameraPaused && health.observe("INTERRUPTED", reason)) {
+            if (
+                !cameraPaused &&
+                    health.observe("INTERRUPTED", reason, SystemClock.elapsedRealtime())
+            ) {
                 postTracking(epoch, unavailable(health.message("INTERRUPTED", reason)))
             }
         } finally {
@@ -494,6 +504,8 @@ private fun thermalStatus(context: Context): String =
 
 internal fun Walk.trackingReport(context: Context): String =
     latestTracking.health.summary() +
+        "\n" +
+        trackingDurations +
         "\n" +
         cameraTimingInfo +
         "\n" +

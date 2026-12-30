@@ -49,6 +49,8 @@ jobs:
         run: ci/check ./gradlew --continue assembleDebug assembleDebugAndroidTest lintDebug createDebugUnitTestCoverageReport
       - name: Check merged APK permissions
         run: ci/permissions
+      - name: Rehearse repeatable test signing with an ephemeral key
+        run: bash ci/test-internal-sign
       - name: Verify test discovery and report results
         if: always()
         run: python3 ci/results.py
@@ -65,6 +67,36 @@ jobs:
         with:
           name: debug-apk
           path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7
+  internal-test-sign:
+    needs: [quality, android, release-build]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DEBUG_CERT_SHA256 != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: internal-test-signing
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "build-tools;36.0.0"'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: debug-apk
+          path: debug-input
+      - name: Sign internal-test APK and verify certificate
+        run: bash ci/internal-test-sign debug-input/app-debug.apk internal-test
+        env:
+          DEBUG_KEYSTORE_B64: ${{ secrets.DEBUG_KEYSTORE_B64 }}
+          DEBUG_CERT_SHA256: ${{ vars.DEBUG_CERT_SHA256 }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: internal-test-apk
+          path: internal-test/
           if-no-files-found: error
           retention-days: 7
   release-build:

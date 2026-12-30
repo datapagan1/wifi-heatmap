@@ -77,12 +77,14 @@ data class TrackingEvidence(val losses: Int = 0, val reasons: Map<String, Int> =
 
 /** GL-thread observation of ARCore state. Intentional lifecycle pauses are not tracking losses. */
 internal class TrackingHealth {
+    val durations = TrackingDurations()
     private var previous: Pair<String, String>? = null
     private var seenTracking = false
     var evidence = TrackingEvidence()
         private set
 
-    fun resume() {
+    fun resume(nowMs: Long = 0L) {
+        durations.resume(nowMs)
         previous = null
         seenTracking = false
     }
@@ -91,9 +93,10 @@ internal class TrackingHealth {
      * True when a state or reason changes. Publish unavailable states immediately, but only observe
      * TRACKING after successful fresh pose processing, not on camera state alone.
      */
-    fun observe(state: String, reason: String): Boolean {
+    fun observe(state: String, reason: String, nowMs: Long = 0L): Boolean {
         val next = state to reason
         if (next == previous) return false
+        durations.observe(state == "TRACKING", reason, nowMs)
         if (state == "TRACKING") seenTracking = true
         else {
             val loss = if (previous?.first == "TRACKING") 1 else 0

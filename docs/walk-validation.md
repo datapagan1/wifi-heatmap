@@ -87,7 +87,11 @@ it does not establish a cause on its own. Do not send full logcat or private dat
 Open **Tracking report** in Walk & Scan, including if no position can be mapped. A saved walk also
 shows its final report before returning to the floor. Copy the text or crop the screenshot to the
 report only; the camera preview behind it may be private. No frames, positions, identifiers or raw
-logs are included. Timing is in-memory for that walk, not persisted in the survey.
+logs are included. Timing is in-memory for that walk, not persisted in the survey. Foreground active time, initial
+startup before the first usable pose, resume initialization, observed loss time and longest loss
+are measured from monotonic state transitions. Intentional lifecycle gaps are excluded; reasons
+split loss time without counting a changed reason as a new loss. A report during an open loss
+includes elapsed time so far. These are observed app states, not proof of unseen hardware tracking.
 
 - Total callback, `Session.update` (which can wait for the camera), and app work after the update
   are separate elapsed wall-time measurements. Mean, maximum and count over 50 ms are shown for

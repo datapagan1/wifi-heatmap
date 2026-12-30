@@ -17,6 +17,85 @@ Focused development tests should cover the relevant invariants before broader CI
 
 Synthetic model fixtures: [heatmap validation](../heatmap-validation.md). Physical trials: [walk accuracy procedure](../walk-validation.md), with actual supported phones and measured reference points. Report diagnostic vs measured results separately. For any UI snapshot change, compare light/dark, phone/tablet and large text where relevant. Avoid putting private floors, SSIDs, credentials or identifying traces in public CI artifacts.
 
+## Repeatable internal test installs
+
+Ordinary `debug-apk` builds use temporary debug keys, so Android may refuse updates. The optional
+`internal-test-apk` separately re-signs the tested debug APK with an owner-controlled test identity.
+It is **not a release**. It runs only after successful build checks on pushes to `main` when the owner
+enables it. Normal builds, pull requests, forks, tags and emulator jobs never receive this key.
+The regular CI signing rehearsal uses a fresh throwaway key instead. A test key can replace the app
+and access its local data, so use synthetic floors on a test device and never reuse a production or
+personal debug key.
+
+### Owner setup (once)
+
+1. On a trusted local computer with OpenSSL, run the following outside the repository. No Java
+   installation is required. If a browser terminal is necessary, an **owner-controlled** private
+   GitHub Codespace is an alternative: create the files outside its checkout, download the backup
+   securely, and delete the temporary files and Codespace afterwards. Do not generate the key
+   in an online key generator, shared agent session or chat.
+
+   ```sh
+   umask 077
+   work=$(mktemp -d)
+   cd "$work"
+   openssl req -x509 -newkey rsa:3072 -sha256 -nodes -days 3650 \
+     -subj '/CN=WiFi Heatmap INTERNAL TEST ONLY' -keyout key.pem -out cert.pem
+   openssl pkcs12 -export -out wifi-internal-test.p12 \
+     -inkey key.pem -in cert.pem -name androiddebugkey -passout pass:android
+   openssl x509 -in cert.pem -outform DER | openssl dgst -sha256
+   rm -f key.pem cert.pem
+   ```
+
+   The certificate SHA-256 digest is public; record its 64 lowercase hex characters.
+   The conventional debug password is public, not a security boundary: move a secure backup of
+   `wifi-internal-test.p12` to an encrypted vault/storage you control. If lost, the app cannot be
+   updated with the same test identity and another data-safe migration may be necessary.
+2. In GitHub repository **Settings → Environments**, create `internal-test-signing` and set
+   **Deployment branches and tags → Selected branches and tags** to branch `main` only (not tags).
+   An owner reviewer can add another approval gate if supported. Restricting branches does not
+   protect against someone able to alter workflows on trusted main. See
+   [GitHub environments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments).
+   Private repositories require GitHub Pro/Team/Enterprise for environment secrets; if unsupported,
+   stop and discuss alternatives, rather than silently using a repository-wide secret.
+3. Set the environment secret `DEBUG_KEYSTORE_B64` to the single-line Base64 of the keystore.
+   On macOS, `base64 < wifi-internal-test.p12 | tr -d '\n' | pbcopy` copies it without printing it;
+   use a trusted local clipboard equivalent elsewhere. In an owner Codespace, use
+   `base64 < wifi-internal-test.p12 | tr -d '\n' > key-base64.txt`, download that file and the
+   PKCS12 backup from the temporary folder with the owner's editor, then remove the cloud copies
+   and delete the Codespace. Open the text file only on your trusted device, copy the value,
+   paste it only in GitHub's environment secret field, then clear the clipboard and delete the
+   redundant Base64 text file. Base64 is not encryption. Never share it via chat, issue, artifact,
+   source control or logs. Neither reviewer needs to see this value.
+4. Under **Settings → Secrets and variables → Actions → Variables**, add repository variable
+   `DEBUG_CERT_SHA256` = the public digest only after environment restrictions and secret are in
+   place. This single variable enables the job; if unset/empty, it is skipped. If present but
+   malformed, or the key is missing/invalid/mismatched, signing fails instead of falling back to
+   a temporary key. The standard `debug-apk` remains available, signed with a temporary key.
+
+### Verify and migrate safely
+
+After two distinct successful pushes on `main`, sign in to GitHub and download the exact runs'
+`internal-test-apk` ZIPs. Unzip locally, run `sha256sum --check SHA256SUMS`
+(macOS `shasum -a 256 -c SHA256SUMS`) and compare both `CERT-SHA256` files to the owner-pinned
+fingerprint. Verify `BUILD-COMMIT` matches each run; with SDK tools, use
+`apksigner verify --print-certs app-debug.apk` too. Matching certificates establish the signing
+identity, not actual upgrade success. On a disposable supported phone, install the first, create
+a synthetic floor, then install the second over it and verify floors/history and draft recovery
+are intact. Do not downgrade to older builds.
+
+For an existing temporary debug installation Android will reject the different key. Back up
+every floor and confirm the files are usable; export needed research recordings separately to
+private storage (raw ZIPs are unencrypted), and preserve passphrases. Do not uninstall or clear
+storage merely because the update is rejected. Only after confirming the backups are sufficient
+and accepting loss of other unexported local state may the owner choose a one-time migration to a
+fresh install and restore floors. Otherwise preserve the current install and use another test
+device. Do not install ordinary `debug-apk` over an internal-test install. Future production
+releases have their own signing identity and a separate migration.
+
+[Android apksigner documentation](https://developer.android.com/tools/apksigner).
+This workflow is not authorization to sign or publish a production release.
+
 ## Releases
 
 For the candidate decision, use the [beta readiness evidence matrix](beta-readiness.md).
