@@ -81,7 +81,9 @@ class HeatmapValidationTest {
             val negative = measured.copy(p = Pt(-1f, -1f))
             val field = Field(layer, listOf(negative), emptyList(), 3f)
             assertEquals(expected, field.at(Pt(2f, -1f))!!, .0001f)
-            assertNull(field.at(Pt(2.01f, -1f)))
+            assertEquals(expected, field.at(Pt(2.1f, -1f))!!, .0001f)
+            assertTrue(field.estimate(Pt(2.1f, -1f))!!.support < 1f)
+            assertNull(field.at(Pt(2.46f, -1f)))
         }
     }
 

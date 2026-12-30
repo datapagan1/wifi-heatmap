@@ -5,6 +5,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ArFloorRasterTest {
@@ -65,6 +66,24 @@ class ArFloorRasterTest {
                 floorSignalTile(listOf(square), listOf(wall.copy(door = true)), reading, 3f)
             )
         assertNotEquals(0, pixel(opening, Pt(1f, 0f)))
+    }
+
+    @Test
+    fun arTileUsesSameFadingSupportAndEstimatedWallAttenuation() = runBlocking {
+        val reading = FloorSignalReading(Pt(-.95f, .05f), -60)
+        val wall = Wall(Pt(0f, -2f), Pt(0f, 2f), estimated = true)
+        val tile =
+            requireNotNull(floorSignalTile(listOf(square), listOf(wall), listOf(reading), 1f))
+        val field =
+            Field(Layer.Signal, listOf(Sample(reading.p, rssi = reading.rssi)), listOf(wall), 1f)
+        for (column in 50..71) {
+            val p = floorTileCenter(column, 60)
+            val expected = field.estimate(p)?.let { it.argb(Layer.Signal.rgb(it.value), 0x78) } ?: 0
+            assertEquals(expected, tile.pixels[60 * AR_TILE_EDGE + column])
+        }
+        assertEquals(0x78, tile.pixels[60 * AR_TILE_EDGE + 50] ushr 24)
+        assertTrue(tile.pixels[60 * AR_TILE_EDGE + 60] ushr 24 in 1..30)
+        assertEquals(0, tile.pixels[60 * AR_TILE_EDGE + 63])
     }
 
     @Test

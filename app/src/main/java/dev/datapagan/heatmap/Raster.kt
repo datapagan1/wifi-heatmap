@@ -118,7 +118,7 @@ data class Raster(val image: Bitmap, val lo: Pt, val hi: Pt, val blank: Boolean)
 suspend fun heat(f: Floor, s: Survey, layer: Layer, radius: Float, res: Int): Raster =
     withContext(Dispatchers.Default) {
         val field = Field(layer, s.samples, f.walls, radius)
-        shade(f, s, res) { p -> field.at(p)?.let { Color.BLACK or layer.rgb(it) } }
+        shade(f, s, res) { p -> field.estimate(p)?.let { it.argb(layer.rgb(it.value)) } }
     }
 
 /**
@@ -142,13 +142,18 @@ suspend fun Floor.compare(
         val stripe = max(hi.x - lo.x, hi.y - lo.y) / STRIPES
         shade(this@compare, after, res) { p ->
             val phase = ((p.x + p.y) / stripe).mod(1f)
-            val a = new.at(p)
-            val b = old.at(p)
+            val a = new.estimate(p)
+            val b = old.estimate(p)
             when {
                 a == null || b == null -> null
-                layer.striped(a - b) && phase > STRIPE_GAP ->
-                    if (phase > STRIPE_INK_FROM) STRIPE_INK else STRIPE_EDGE
-                else -> Color.BLACK or layer.changeRgb(a - b)
+                else -> {
+                    val delta = a.value - b.value
+                    val rgb =
+                        if (layer.striped(delta) && phase > STRIPE_GAP) {
+                            if (phase > STRIPE_INK_FROM) STRIPE_INK else STRIPE_EDGE
+                        } else layer.changeRgb(delta)
+                    FieldEstimate(delta, min(a.support, b.support)).argb(rgb)
+                }
             }
         }
     }
