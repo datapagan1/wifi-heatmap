@@ -213,9 +213,8 @@ class Walk(
     @Volatile private var generation = 0L
     private var requested = false
     val cloud = Voxels()
-    internal val depthEvidence = DepthEvidence()
     internal val evidencePath = EvidencePath()
-    internal val rawDepthInput = RawDepthInput(depthEvidence)
+    internal val rawDepthInput = RawDepthInput()
     @Volatile
     var collecting = true
         set(value) {
@@ -606,12 +605,7 @@ internal fun Walk.trackingReport(context: Context): String =
         "\n" +
         cameraStates.summary() +
         "\n$imuSummary" +
-        (if (depth && estimateWalls)
-            "\n${depthEvidence.report} · ${rawDepthInput.busySkips} busy skips · " +
-                "${rawDepthInput.oldImages} old/reprojected images · " +
-                "${rawDepthInput.unavailableImages} unavailable · " +
-                "depth ${rawDepthInput.lagMs} ms behind camera"
-        else "") +
+        (if (depth && estimateWalls) "\n${rawDepthInput.report}" else "") +
         wallSummary +
         (if (cloud.saturated) "\nSurvey depth cloud partial (point budget reached)" else "") +
         (if (evidencePath.saturated) "\nWalk path budget reached; evidence walls disabled"

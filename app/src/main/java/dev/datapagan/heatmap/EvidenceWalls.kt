@@ -2,12 +2,14 @@ package dev.datapagan.heatmap
 
 import kotlin.math.ceil
 import kotlin.math.floor
+import kotlin.math.roundToInt
 
 private const val EVIDENCE_CELL = .05f
 private const val EVIDENCE_STRIDE = 11
 private const val FIRST_WALL_BAND = 3
 private const val MAX_OPEN_STEPS = 6 // 30 cm, the most that a wall from depth may bridge
 private const val MIN_PART = .5f
+private const val MIN_EXTENSION = .35f
 private const val ROUTE_STRIDE = 3
 private const val ROUTE_CLEARANCE = .05f
 private const val MAX_ROUTE_STEP = 5f
@@ -20,15 +22,62 @@ private const val MAX_ROUTE_STEP = 5f
 internal fun Walk.estimatedWalls(planes: List<Wall>?): List<Wall> {
     if (planes == null || evidencePath.saturated) return emptyList()
     val route = evidencePath.snapshot()
-    val cells = if (depth) rawDepthInput.snapshot() else FloatArray(0)
-    val fromDepth =
-        if (cells.isEmpty()) emptyList()
-        else tidyWalls(DepthWalls.extract(cells, route)).clearOfPath(route)
+    val (raw, smoothed) = if (depth) rawDepthInput.snapshots() else FloatArray(0) to FloatArray(0)
+    fun fit(cells: FloatArray) =
+        if (cells.isEmpty()) emptyList() else DepthWalls.extract(cells, route)
+    val (sure, unsure) = depthWalls(fit(raw), fit(raw + smoothed), raw, route)
     val fromPlanes =
-        if (fromDepth.isEmpty()) tidyWalls(planes).clearOfPath(route).clearOfSpace(cells)
+        if (sure.isEmpty() && unsure.isEmpty())
+            tidyWalls(planes).clearOfPath(route).clearOfSpace(raw)
         else emptyList()
-    wallSummary = "\nWalls: ${fromDepth.size} from depth · ${fromPlanes.size} from surfaces"
-    return fromDepth + fromPlanes
+    wallSummary =
+        "\nWalls: ${sure.summary()} from raw depth · " +
+            "${unsure.summary()} from smoothed depth only · ${fromPlanes.summary()} from surfaces"
+    return sure + unsure + fromPlanes
+}
+
+private fun List<Wall>.summary() = "$size (${sumOf { it.length().toDouble() }.roundToInt()} m)"
+
+/**
+ * The walls that raw depth gives alone, and what smoothed depth adds to them.
+ *
+ * Smoothed depth can neither remove nor move the first: the empty space it sees only counts against
+ * walls that need it. Space that raw depth saw through and the walked path count against all walls,
+ * also after joining corners.
+ */
+internal fun depthWalls(
+    fromRaw: List<Wall>,
+    fromBoth: List<Wall>,
+    raw: FloatArray,
+    route: FloatArray,
+): Pair<List<Wall>, List<Wall>> {
+    fun List<Wall>.clear() = clearOfSpace(raw).clearOfPath(route)
+    val sure = tidyWalls(fromRaw).clear()
+    // Tidying keeps the number and the order. It may move walls to meet a corner, so the raw ones
+    // are returned as they were.
+    val joined = tidyWalls(sure + fromBoth.flatMap { it.beyond(sure) }.clear())
+    return sure to joined.drop(sure.size).clear()
+}
+
+/** The parts of a wall that run along none of [walls]. */
+private fun Wall.beyond(walls: List<Wall>): List<Wall> {
+    val same = walls.filter { it.runsAlong(this) }
+    if (same.isEmpty()) return listOf(this)
+    val steps = ceil(length() / EVIDENCE_CELL).toInt().coerceAtLeast(1)
+    val points = (0..steps).map { a + (b - a) * (it / steps.toFloat()) }
+    val parts = mutableListOf<Wall>()
+    var start: Pt? = null
+    for ((i, p) in points.withIndex()) {
+        val covered = same.any {
+            (p - it.a).dot(it.b - it.a) >= 0 && (p - it.b).dot(it.a - it.b) >= 0
+        }
+        if (!covered && start == null) start = p
+        if (start != null && (covered || i == steps)) {
+            parts += copy(a = start, b = p)
+            start = null
+        }
+    }
+    return parts.filter { it.length() >= MIN_EXTENSION }
 }
 
 /**

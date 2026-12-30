@@ -32,18 +32,43 @@ class DepthPixelsTest {
     fun everyNewDepthImageIsUsedOnceEvenIfItIsLate() {
         // 30 camera frames a second; every third brings depth that is two frames old.
         for (late in listOf(0L, 2L)) {
-            var last = 0L
+            val source = DepthSource("Raw")
             var used = 0
             for (frame in 3L..32L) {
-                val raw = frame / 3 * 3 - late
-                if (freshRawDepth(raw, last)) {
-                    last = raw
+                val depth = frame / 3 * 3 - late
+                if (source.fresh(depth)) {
+                    source.used(depth, frame)
                     used++
                 }
             }
             assertEquals(10, used)
+            assertEquals(
+                "Raw depth evidence: no fresh images · 20 old/reprojected images · 0 unavailable · 0 ms behind camera",
+                source.toString(),
+            )
         }
-        assertFalse(freshRawDepth(0, 0))
+        assertFalse(freshDepth(0, 0))
+    }
+
+    @Test
+    fun aSourceWithoutImagesStillFollowsTheFloor() {
+        val raw = DepthSource("Raw")
+        val smoothed = DepthSource("Smoothed")
+        // One surface at the height of the camera, one metre away.
+        val image = EvidenceFrame(EvidencePoint(0f, 0f, 0f), floatArrayOf(1f, 0f, 0f, 255f), 4, 0)
+        val sources = listOf(raw, smoothed)
+        fun hitBands(source: DepthSource) =
+            source.evidence.snapshot().toList().chunked(11).flatMap { cell ->
+                (0 until 8).filter { cell[it + 2] > 0f }
+            }
+        repeat(4) { sources.integrate(-.7f, sources.map { it to image }) } // a table
+        assertEquals(listOf(2), hitBands(raw))
+        // Raw depth is missing while the true floor is found, then comes back.
+        repeat(3) { sources.integrate(-1.4f, listOf(smoothed to image)) }
+        assertEquals(emptyList<Int>(), hitBands(raw))
+        sources.integrate(-1.4f, sources.map { it to image })
+        assertEquals(listOf(5), hitBands(raw))
+        assertEquals(listOf(5), hitBands(smoothed))
     }
 
     @Test(expected = IllegalArgumentException::class)

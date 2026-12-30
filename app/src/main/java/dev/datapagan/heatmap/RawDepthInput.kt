@@ -18,16 +18,14 @@ private const val AXES = 3
 private const val RAY_STRIDE = 4
 private const val NS_PER_MS = 1_000_000
 
-/** One fresh raw image's sampled world-space endpoints. Never persisted; processing is local. */
-private class EvidenceFrame(
+/** One fresh depth image's sampled world-space endpoints. Never persisted; processing is local. */
+internal class EvidenceFrame(
     val origin: EvidencePoint,
-    val floor: Float?,
     val rays: FloatArray,
     val used: Int,
     val rejected: Int,
 ) {
     fun integrate(evidence: DepthEvidence) {
-        evidence.updateFloor(floor)
         evidence.reject(rejected)
         for (i in 0 until used step RAY_STRIDE) {
             evidence.add(
@@ -41,34 +39,64 @@ private class EvidenceFrame(
 }
 
 /**
- * Reads matched images at the fresh pose on the GL thread. The ray traversal is on a single worker,
- * with at most one frame in flight, so dense depth cannot stall the camera callback.
+ * One kind of depth image, with its own evidence. The images of a frame are tried independently.
  */
-internal class RawDepthInput(private val evidence: DepthEvidence) {
+internal class DepthSource(private val name: String) {
+    val evidence = DepthEvidence()
+    private var last = 0L
+    @Volatile private var used = 0L
+    @Volatile private var old = 0L
+    @Volatile private var unavailable = 0L
+    @Volatile private var lagNs = 0L
+
+    fun fresh(timestamp: Long) = freshDepth(timestamp, last).also { if (!it) old++ }
+
+    fun missing() {
+        unavailable++
+    }
+
+    /** Only now is the image used; until then it is tried again with the next frame. */
+    fun used(timestamp: Long, frameTimestamp: Long) {
+        last = timestamp
+        lagNs += frameTimestamp - timestamp
+        used++
+    }
+
+    override fun toString() =
+        "$name ${evidence.report} · $old old/reprojected images · $unavailable unavailable · " +
+            "${lagNs / used.coerceAtLeast(1) / NS_PER_MS} ms behind camera"
+}
+
+/** Every source sees every floor, or their heights could differ once one of them misses images. */
+internal fun List<DepthSource>.integrate(
+    floor: Float?,
+    inputs: List<Pair<DepthSource, EvidenceFrame>>,
+) {
+    for (source in this) source.evidence.updateFloor(floor)
+    for ((source, input) in inputs) try {
+        input.integrate(source.evidence)
+    } catch (_: Exception) {
+        source.evidence.discardFrame()
+    }
+}
+
+/**
+ * Reads depth images at the fresh pose on the GL thread. Raw depth is accurate but leaves blank
+ * walls empty, so smoothed depth, which fills them, is a second and weaker source. The ray
+ * traversal is on a single worker, with at most one frame in flight, so dense depth cannot stall
+ * the camera callback.
+ */
+internal class RawDepthInput {
     private val worker = EvidenceWorker()
-    private var lastTimestamp = 0L
+    private val raw = DepthSource("Raw")
+    private val smoothed = DepthSource("Smoothed")
     private var lastCapture = 0L
     private var phase = 0
     @Volatile private var ground: Float? = null
-    @Volatile
-    var busySkips = 0L
-        private set
+    @Volatile private var busySkips = 0L
 
-    @Volatile private var usedImages = 0L
-
-    @Volatile
-    var oldImages = 0L
-        private set
-
-    @Volatile
-    var unavailableImages = 0L
-        private set
-
-    @Volatile private var lagNs = 0L
-
-    /** How far the used images were behind their camera frames on average. */
-    val lagMs
-        get() = lagNs / usedImages.coerceAtLeast(1) / NS_PER_MS
+    val report
+        get() = "$raw\n$smoothed\nDepth worker: $busySkips busy skips"
 
     fun resume() {
         lastCapture = 0
@@ -80,41 +108,42 @@ internal class RawDepthInput(private val evidence: DepthEvidence) {
 
     fun capture(frame: Frame, camera: Camera, pose: Pose, now: Long) {
         if (!canCapture(now)) return
+        val inputs =
+            listOfNotNull(
+                acquire(raw, frame::acquireRawDepthImage16Bits) { depth ->
+                    frame.acquireRawDepthConfidenceImage().use { read(depth, it, camera, pose) }
+                },
+                acquire(smoothed, frame::acquireDepthImage16Bits) { read(it, null, camera, pose) },
+            )
+        if (inputs.isEmpty()) return
+        phase++ // once for both images, or each would only ever see half of the lattice
+        val floor = ground
+        val accepted = worker.offer {
+            listOf(raw, smoothed).integrate(floor, inputs.map { it.first to it.third })
+        }
+        if (accepted) {
+            for ((source, stamp, _) in inputs) source.used(stamp, frame.timestamp)
+            lastCapture = now
+        } else busySkips++
+    }
+
+    private fun acquire(
+        source: DepthSource,
+        image: () -> Image,
+        read: (Image) -> EvidenceFrame,
+    ): Triple<DepthSource, Long, EvidenceFrame>? =
         try {
-            var stamp = 0L
-            val input =
-                frame.acquireRawDepthImage16Bits().use { raw ->
-                    if (!freshRawDepth(raw.timestamp, lastTimestamp)) {
-                        oldImages++
-                        return
-                    }
-                    stamp = raw.timestamp
-                    frame.acquireRawDepthConfidenceImage().use { confidence ->
-                        require(raw.width == confidence.width && raw.height == confidence.height)
-                        read(raw, confidence, camera, pose)
-                    }
-                }
-            val accepted = worker.offer {
-                try {
-                    input.integrate(evidence)
-                } catch (_: Exception) {
-                    evidence.discardFrame()
-                }
+            image().use {
+                if (source.fresh(it.timestamp)) Triple(source, it.timestamp, read(it)) else null
             }
-            if (accepted) {
-                // Only now is the image used; until then it is tried again with the next frame.
-                lastTimestamp = stamp
-                lagNs += frame.timestamp - stamp
-                usedImages++
-                lastCapture = now
-            } else busySkips++
         } catch (_: NotYetAvailableException) {
             // Normal while initializing; no partial frame was integrated.
-            unavailableImages++
+            source.missing()
+            null
         } catch (_: Exception) {
-            evidence.discardFrame()
+            source.evidence.discardFrame()
+            null
         }
-    }
 
     private fun canCapture(now: Long): Boolean =
         when {
@@ -131,16 +160,19 @@ internal class RawDepthInput(private val evidence: DepthEvidence) {
         worker.awaitIdle()
     }
 
-    /** Call after awaitIdle, while the GL thread is paused. */
-    fun snapshot() = evidence.snapshot(ground)
+    /** The raw and the smoothed cells. Call after awaitIdle, while the GL thread is paused. */
+    fun snapshots() = raw.evidence.snapshot(ground) to smoothed.evidence.snapshot(ground)
 
     fun release() {
         worker.release()
     }
 
-    private fun read(raw: Image, confidence: Image, camera: Camera, pose: Pose): EvidenceFrame {
+    private fun read(raw: Image, confidence: Image?, camera: Camera, pose: Pose): EvidenceFrame {
+        require(
+            confidence == null || raw.width == confidence.width && raw.height == confidence.height
+        )
         val depth = raw.pixels(2)
-        val certainty = confidence.pixels(1)
+        val certainty = confidence?.pixels(1)
         val lens = camera.depthIntrinsics(raw.width, raw.height)
         val origin = EvidencePoint(pose.tx(), pose.ty(), pose.tz())
         val stride =
@@ -155,11 +187,12 @@ internal class RawDepthInput(private val evidence: DepthEvidence) {
         var used = 0
         var rejected = 0
         // Cycle the sampling lattice so a sparse valid pixel pattern is not missed every time.
-        phase %= stride * stride
+        val phase = phase % (stride * stride)
         for (row in phase / stride until raw.height step stride) for (col in
             phase % stride until raw.width step stride) {
             val mm = depth.sample(row, col)
-            val trusted = certainty.sample(row, col)
+            // Smoothed depth has no confidence of its own; the lowest accepted one makes it weaker.
+            val trusted = certainty?.sample(row, col) ?: EVIDENCE_MIN_CONFIDENCE
             if (mm == 0 || trusted < EVIDENCE_MIN_CONFIDENCE) {
                 rejected++
                 continue
@@ -172,8 +205,7 @@ internal class RawDepthInput(private val evidence: DepthEvidence) {
             for (value in world) rays[used++] = value
             rays[used++] = trusted.toFloat()
         }
-        phase++
-        return EvidenceFrame(origin, ground, rays, used, rejected)
+        return EvidenceFrame(origin, rays, used, rejected)
     }
 }
 
