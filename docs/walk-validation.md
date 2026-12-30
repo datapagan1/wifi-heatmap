@@ -80,3 +80,33 @@ adb logcat -d -t 2000 | grep -c 'VIO frequency low'
 
 The bounded buffer can miss older messages. A nonzero count supports a CPU-contention hypothesis;
 it does not establish a cause on its own. Do not send full logcat or private data.
+
+
+### Comparing tracking workloads
+
+Open **Tracking report** in Walk & Scan, including if no position can be mapped. A saved walk also
+shows its final report before returning to the floor. Copy the text or crop the screenshot to the
+report only; the camera preview behind it may be private. No frames, positions, identifiers or raw
+logs are included. Timing is in-memory for that walk, not persisted in the survey. Foreground active time, initial
+startup before the first usable pose, resume initialization, observed loss time and longest loss
+are measured from monotonic state transitions. Intentional lifecycle gaps are excluded; reasons
+split loss time without counting a changed reason as a new loss. A report during an open loss
+includes elapsed time so far. These are observed app states, not proof of unseen hardware tracking.
+
+- Total callback, `Session.update` (which can wait for the camera), and app work after the update
+  are separate elapsed wall-time measurements. Mean, maximum and count over 50 ms are shown for
+  each; none is GPU completion time or ARCore visual-inertial odometry compute time.
+- New camera frame intervals use host monotonic arrival times and increasing ARCore timestamps;
+  repeats/older frames, zero timestamps and callback errors are counted separately. The configured
+  camera FPS range and CPU/texture dimensions are not measured frame rate. Android thermal state
+  is sampled at walk start and report time, not continuously or in degrees. Intentional
+  background/lifecycle gaps are not included in the interval measure.
+- Report how many callbacks requested Depth, Dots, Field, recording and survey collection.
+  Requested options are not evidence of actual rendering or output. Keep settings unchanged within
+  each trial if comparing workloads.
+
+Repeat the same short well-lit route with recording off, then Dots/Field off, and record the
+reason counts and timing for each. Compare multiple runs rather than claiming causation from one.
+A recording-and-playback test may be helpful later, but [ARCore playback](https://developers.google.com/ar/develop/java/recording-and-playback/developer-guide)
+does not guarantee deterministic trackables or poses and pausing discards input frames. Ordinary
+research capture is not an ARCore replay file. No replay or recording is enabled by this report.
