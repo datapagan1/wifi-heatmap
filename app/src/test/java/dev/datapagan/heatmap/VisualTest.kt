@@ -11,6 +11,8 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
+import dev.datapagan.heatmap.plan.Legend
+import dev.datapagan.heatmap.plan.PlanCanvas
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test

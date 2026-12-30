@@ -1,8 +1,12 @@
-package dev.datapagan.heatmap
+package dev.datapagan.heatmap.plan
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import dev.datapagan.heatmap.Pt
+import dev.datapagan.heatmap.Wall
+import dev.datapagan.heatmap.resolveOpenings
+import dev.datapagan.heatmap.room
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.max

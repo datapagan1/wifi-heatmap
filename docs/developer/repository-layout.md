@@ -7,7 +7,7 @@ the local research utilities are not part of its APK.
 | Path | Responsibility |
 | --- | --- |
 | `app/` | Android application, Compose UI, survey and mapping implementation, tests and resources |
-| `app/src/main/java/dev/datapagan/heatmap/` | Kotlin production code; `capture/` owns multimedia recording and its wire-format contracts |
+| `app/src/main/java/dev/datapagan/heatmap/` | Kotlin production code; `capture/` records multimedia and owns wire formats, `network/` handles connectivity, `viewer/` owns the 3D viewer, and `plan/` contains the 2D plan canvas and editing geometry |
 | `app/src/main/jni/` | Native geometry and encryption code, including pinned Argon2 sources |
 | `app/src/test/`, `app/src/androidTest/` | Local, native, visual and device regressions |
 | `tools/maintenance/` | Refresh official device support and check reviewed runtime notices |

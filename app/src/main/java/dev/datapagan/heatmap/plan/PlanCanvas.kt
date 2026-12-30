@@ -1,4 +1,4 @@
-package dev.datapagan.heatmap
+package dev.datapagan.heatmap.plan
 
 import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
@@ -22,6 +22,17 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.*
+import dev.datapagan.heatmap.Choices
+import dev.datapagan.heatmap.Floor
+import dev.datapagan.heatmap.Layer
+import dev.datapagan.heatmap.Pt
+import dev.datapagan.heatmap.Raster
+import dev.datapagan.heatmap.STRIPE_EDGE
+import dev.datapagan.heatmap.STRIPE_INK
+import dev.datapagan.heatmap.Sample
+import dev.datapagan.heatmap.Survey
+import dev.datapagan.heatmap.Wall
+import dev.datapagan.heatmap.bandLabel
 import kotlin.math.*
 
 private const val MAX_DOOR_METERS = 1.2f // a wider opening has no door to swing

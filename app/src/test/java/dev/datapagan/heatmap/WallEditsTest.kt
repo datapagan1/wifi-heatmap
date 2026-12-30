@@ -1,5 +1,15 @@
 package dev.datapagan.heatmap
 
+import dev.datapagan.heatmap.plan.PlanEditor
+import dev.datapagan.heatmap.plan.Snap
+import dev.datapagan.heatmap.plan.SnapTo
+import dev.datapagan.heatmap.plan.erased
+import dev.datapagan.heatmap.plan.isRectangle
+import dev.datapagan.heatmap.plan.length
+import dev.datapagan.heatmap.plan.moved
+import dev.datapagan.heatmap.plan.roomAt
+import dev.datapagan.heatmap.plan.snap
+import dev.datapagan.heatmap.plan.withoutEstimates
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
