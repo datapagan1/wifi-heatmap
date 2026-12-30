@@ -74,6 +74,93 @@ class CaptureReaderTest(unittest.TestCase):
         write_frame_ply(fixture, 0, output, "anchor")
         self.assertIn("-0.5 0.25 -1 255", output.read_text())
 
+    def test_timing_shared_fixture_and_privacy(self):
+        fixture = Path(__file__).parent / "fixtures" / "capture-v1"
+        basic = read_capture(fixture)
+        with_timing = read_capture(fixture, timing=True)
+        timing = with_timing.pop("timing")
+        self.assertEqual(with_timing, basic)
+        self.assertEqual(timing["run_duration_ns"], 50)
+        self.assertEqual(timing["tracked_pose_count"], 1)
+        streams = timing["streams"]
+        self.assertEqual({k: v["count"] for k, v in streams.items()},
+                         {k: v["count"] for k, v in basic["stream_status"].items()})
+        self.assertEqual(streams["poses"]["first_offset_ns"], 10)
+        self.assertEqual(streams["poses"]["last_offset_ns"], 30)
+        self.assertEqual(streams["poses"]["span_ns"], 20)
+        self.assertEqual(streams["poses"]["native"]["frame_ns"]["span"], 1)
+        self.assertEqual(streams["accelerometer"]["native"]["sensor_ns"]["count"], 1)
+        self.assertEqual(streams["wifi_scan"]["native"]["observed_us"]["count"], 1)
+        self.assertIsNone(streams["smoothed_depth"]["span_ns"])
+        for key in ("wifi", "raw_depth", "feature_points", "planes", "video"):
+            self.assertEqual(streams[key]["pose_links"], {"resolved": 1, "absent": 0, "unresolved": 0})
+        self.assertNotIn("pts_us", streams["video"]["native"])
+        self.assertEqual(timing["resolved_wifi_pose_age_ns"], {"count": 1, "min": 10, "max": 10})
+        output = json.dumps(timing, ensure_ascii=False)
+        for forbidden in ("α", "fixture", "synthetic", "ssid", "bssid", "wall_ms", "rssi_dbm"):
+            self.assertNotIn(forbidden, output)
+
+    def test_timing_preserves_delayed_write_order_without_probe_time_as_acquisition(self):
+        directory = self.directory
+        write_rows(directory / "wifi.csv", WIFI_FIELDS, [
+            dict(id=0, elapsed_ns=140, wall_ms=1001, pose_id=0, pose_age_ns=30,
+                 network="VERIFIED", ping_start_ns=141, ping_end_ns=190),
+            dict(id=1, elapsed_ns=120, wall_ms=1002, pose_id=0, pose_age_ns=10, network="UNVERIFIED"),
+            dict(id=2, elapsed_ns=120, wall_ms=1003, network="UNAVAILABLE"),
+        ])
+        marker = directory / "complete.json"
+        final = json.loads(marker.read_text())
+        final.update(wifi_count=3, end_elapsed_ns=200)
+        final["aux_counts"]["accelerometer"] = 3
+        (directory / "accelerometer.jsonl").write_text("".join(
+            json.dumps({"id": i, "elapsed_ns": 150 + i, "sensor_ns": t, "values": [0., 1., 2.]}) + "\n"
+            for i, t in enumerate((9_123_456_789, 9_123_456_780, 9_123_456_780))
+        ))
+        marker.write_text(json.dumps(final))
+        timing = read_capture(directory, timing=True)["timing"]
+        self.assertEqual(timing["streams"]["accelerometer"]["native"]["sensor_ns"],
+                         {"count": 3, "span": 9, "file_order_decreases": 1, "adjacent_repeats": 1})
+        self.assertNotIn("9123456789", json.dumps(timing))
+        wifi = timing["streams"]["wifi"]
+        self.assertEqual((wifi["first_offset_ns"], wifi["last_offset_ns"], wifi["span_ns"]), (20, 40, 20))
+        self.assertEqual((wifi["file_order_decreases"], wifi["adjacent_repeats"]), (1, 1))
+        self.assertEqual(wifi["pose_links"], {"resolved": 2, "absent": 1, "unresolved": 0})
+        self.assertEqual(timing["resolved_wifi_pose_age_ns"], {"count": 2, "min": 10, "max": 30})
+        self.assertEqual(timing["run_duration_ns"], 100)
+
+    def test_timing_only_counts_recoverable_prefix_and_unresolved_links(self):
+        directory = self.directory
+        (directory / "complete.json").unlink()
+        (directory / "poses.csv").write_bytes((directory / "poses.csv").read_bytes().splitlines(keepends=True)[0])
+        with (directory / "wifi.csv").open("ab") as stream:
+            stream.write(b"2,9000,incomplete")
+        # A scan with zero results is one delivered observation, but no native timestamp.
+        (directory / "wifi_scan.jsonl").write_text(json.dumps({
+            "id": 0, "elapsed_ns": 120, "batch_id": 0, "observed_us": None,
+        }) + "\n")
+        result = read_capture(directory, timing=True)
+        timing, streams = result["timing"], result["timing"]["streams"]
+        self.assertIn("wifi", result["cut_short_streams"])
+        self.assertIsNone(timing["run_duration_ns"])
+        self.assertEqual(streams["wifi"]["count"], 2)
+        self.assertEqual(streams["wifi"]["last_offset_ns"], 40)
+        self.assertEqual(streams["wifi"]["pose_links"], {"resolved": 0, "absent": 1, "unresolved": 1})
+        self.assertEqual(timing["resolved_wifi_pose_age_ns"], {"count": 0, "min": None, "max": None})
+        self.assertEqual(streams["raw_depth"]["pose_links"], {"resolved": 0, "absent": 0, "unresolved": 1})
+        self.assertEqual(streams["wifi_scan"]["count"], 1)
+        self.assertEqual(streams["wifi_scan"]["native"]["observed_us"]["count"], 0)
+        self.assertIsNone(streams["wifi_scan"]["native"]["observed_us"]["span"])
+
+    def test_timing_disabled_unavailable_and_denied_sources(self):
+        manifest = self.directory / "manifest.json"
+        data = json.loads(manifest.read_text())
+        data["streams"].update(barometer="DISABLED", tracking="UNAVAILABLE", wifi_scan="PERMISSION_DENIED")
+        manifest.write_text(json.dumps(data))
+        result = read_capture(self.directory, timing=True)
+        for key, status in (("barometer", "DISABLED"), ("tracking", "UNAVAILABLE"), ("wifi_scan", "PERMISSION_DENIED")):
+            self.assertEqual(result["stream_status"][key], {"state": status, "count": 0})
+            self.assertIsNone(result["timing"]["streams"][key]["first_offset_ns"])
+
     def test_geometry_recovery_and_strict_validation(self):
         fixture = Path(__file__).parent / "fixtures" / "capture-v1"
         target = self.directory / "geometry"

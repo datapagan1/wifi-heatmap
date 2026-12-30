@@ -134,11 +134,39 @@ From the repository root with Python 3 (standard library only):
 
 ```sh
 python3 tools/capture_reader.py /path/to/recording
+python3 tools/capture_reader.py /path/to/recording --timing
 python3 tools/capture_reader.py /path/to/recording --depth-frame 0 --ply-out frame.ply
 python3 tools/capture_reader.py /path/to/recording --depth-frame 0 --ply-out anchor.ply --space anchor
 ```
 
 The first command reports counts only, and initial source statuses, without private positions or identifiers. The PLY command reconstructs one complete depth frame in metres (camera axes by default, optionally `world` for that observed frame or `anchor` when valid). It creates a new file, refuses overwrite and includes raw confidence when available. It does not merge multiple frames, model radio propagation, validate localization accuracy or encrypt private datasets.
+
+
+Use `--timing` for aggregate coverage and association checks during a capture/device trial.
+It includes only the same validated, recoverable rows as the normal reader. Every declared
+known source has a count (scan rows, not scan requests; plane observations, not unique
+planes), earliest/latest acquisition offsets from run start, observed
+span, and adjacent repeats/decreases in **file order**. Null bounds mean no accepted
+observations; a zero span can mean just one reading. On an incomplete recording, declared
+run duration is null; recovered stream spans still describe available observations.
+
+Native sensor, scan, AR frame, depth-image and feature-cloud timestamp spans are
+reported separately in the units of their field names (`_ns` or `_us`). Native nulls
+are excluded from those counts. The report never compares unrelated clock origins,
+estimates synchronization or rate, or treats out-of-order writes as sensor faults:
+delayed probes, scan batches, decoder ordering and segment changes can produce such
+orderings. Video encoder PTS belongs to each clip and is preserved by the clip extractor,
+not aggregated here. Run-relative acquisition offsets exclude later probe completion.
+
+The report also counts tracked camera poses, independently of total pose records.
+For Wi-Fi, depth, feature points, planes and video it counts resolved, absent
+and unresolved recorded pose associations separately. Wi-Fi min/max pose age uses
+only rows whose pose actually survived validation. A valid link describes the recorded
+relationship, not measured physical simultaneity or accuracy. The report uses fixed
+per-stream aggregates (in addition to the reader's existing compact index), with no
+additional pass over payloads and no raw identifiers, positions, signal readings,
+absolute wall/native timestamps or device strings. It supplements the physical trial,
+not phone validation or proof of continuous coverage.
 
 ```sh
 python3 -m unittest discover -s tools
