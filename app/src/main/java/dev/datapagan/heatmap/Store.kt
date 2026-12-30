@@ -135,6 +135,7 @@ private fun databaseFile(app: Context, next: Int = 0): File {
  * @property probe run ping probes.
  * @property cap data limit of a speed test in MB, per direction.
  * @property lightWalk walk with as little work beside tracking as possible, to compare tracking.
+ * @property imuExperiment opt-in diagnostic to register no-op IMU listeners before ARCore.
  * @property recordingOff data recording sources switched off, by manifest name.
  */
 @Serializable
@@ -149,6 +150,7 @@ data class Prefs(
     val probe: Boolean = true,
     val cap: Int = 50,
     val lightWalk: Boolean = false,
+    val imuExperiment: Boolean = false,
     val recordingOff: Set<String> = emptySet(),
 ) {
     val unit

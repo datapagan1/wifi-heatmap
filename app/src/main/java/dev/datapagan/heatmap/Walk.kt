@@ -161,8 +161,13 @@ internal object WalkConfig : GLSurfaceView.EGLConfigChooser {
 class Walk(
     private val activity: Activity,
     val light: Boolean = false,
+    imuExperiment: Boolean = false,
     val notify: (Tracking) -> Unit,
 ) : GLSurfaceView(activity), GLSurfaceView.Renderer {
+    private val imu = if (imuExperiment) imuProbe(activity) else null
+    internal val imuSummary: String
+        get() = imu?.summary() ?: "IMU listener experiment: off"
+
     private val preview = Preview()
     internal val signalOverlay = SignalOverlay(activity.resources.displayMetrics.density)
     internal val floorOverlay = ArFloorOverlay(signalOverlay)
@@ -239,6 +244,7 @@ class Walk(
                     requested = true
                     return
                 }
+                imu?.start()
                 val ar = Session(activity)
                 session = ar
                 val depthSupport = ar.isDepthModeSupported(Config.DepthMode.AUTOMATIC)
@@ -264,10 +270,12 @@ class Walk(
                             " · texture: ${gpu.width}×${gpu.height}"
                     }
                     .getOrDefault("Camera configuration unavailable")
+            imu?.start()
             session!!.resume()
             running = true
             onResume()
         } catch (_: Exception) {
+            imu?.stop()
             latestTracking =
                 unavailable(
                     "AR unavailable. Check camera access and Google Play Services for AR, or use manual mode."
@@ -285,18 +293,22 @@ class Walk(
     }
 
     fun stop() {
-        endRecording() // Leaving the walk or the app ends it.
-        if (!running) {
+        try {
+            endRecording() // Leaving the walk or the app ends it.
+            if (!running) {
+                health.durations.pause(SystemClock.elapsedRealtime())
+                return
+            }
+            running = false
+            generation++
+            onPause()
             health.durations.pause(SystemClock.elapsedRealtime())
-            return
+            latestTracking = unavailable("Paused")
+            floorOverlay.invalidate()
+            session?.pause()
+        } finally {
+            imu?.stop()
         }
-        running = false
-        generation++
-        onPause()
-        health.durations.pause(SystemClock.elapsedRealtime())
-        latestTracking = unavailable("Paused")
-        floorOverlay.invalidate()
-        session?.pause()
     }
 
     fun release() {
@@ -552,6 +564,7 @@ internal fun Walk.trackingReport(context: Context): String =
         trackingDurations +
         "\n" +
         cameraStates.summary() +
+        "\n$imuSummary" +
         "\nARCore: ${arCoreVersion(context)}\n" +
         cameraTimingInfo +
         (if (light) "\nPlanes: horizontal" else "\nPlanes: horizontal + vertical") +

@@ -112,6 +112,17 @@ dots, field, signal anchors, ping and recording. It also picks 30 fps with the s
 if the phone would use more. The report says when a walk was light. If losses drop clearly over
 several matched walks, add the parts back one at a time to find the cause.
 
+**IMU listener experiment** is a separate, off-by-default setting for investigating #183.
+It requests uncalibrated accelerometer and gyroscope listeners at 8 ms (125 Hz) before ARCore
+session creation/resume and unregisters them when the walk stops or the app leaves the foreground.
+Only registration outcomes, delivery counts and observed deliveries per registered second are
+shown; no sensor values are read, saved or uploaded by this experiment. The observed rate is
+app-side, not ARCore's internal IMU rate. A failed or absent sensor is reported and does not
+block a walk. Compare the same route with this switch off/on/off/on while leaving light mode,
+recording, and the other settings unchanged. Start a new walk after each change. A workaround
+reported for other Samsung models is a hypothesis, not proof for this phone; do not treat the
+switch as a tracking fix without matched physical results.
+
 Repeat the same short well-lit route with recording off, then Dots/Field off, and record the
 reason counts and timing for each. Compare multiple runs rather than claiming causation from one.
 A recording-and-playback test may be helpful later, but [ARCore playback](https://developers.google.com/ar/develop/java/recording-and-playback/developer-guide)
