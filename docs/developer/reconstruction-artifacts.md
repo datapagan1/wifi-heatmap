@@ -97,3 +97,77 @@ and output, compares every payload byte (manifest semantic JSON equality because
 unordered observation keys can differ), then Kotlin uses the independently
 generated package to test fingerprints and failure paths. No home or other
 personal data is included.
+
+### Plan content and observation coverage (candidate-only)
+
+After fingerprint verification, the Android plan reader parses the exact
+fingerprinted wall-proposal JSON bytes. It rejects changed or unreadable files,
+non-finite or quoted coordinates, degenerate segments (including endpoints that
+collapse at display precision), duplicate/reversed segments, malformed geometry
+and invalid coverage. Coordinates remain metres in the declared recording
+anchor's X/Z frame, **not** editable plan coordinates. A surface or appearance
+artifact alone cannot be opened as a metric plan. The checked result is still
+not authorized for preview or acceptance until the source recording and selected
+segment's actual observations have been validated; no UI or automatic writes
+are wired to this reader.
+
+The plan JSON has a separate metadata working bound (16 MiB) for parsing;
+recordings and binary geometry continue to use streamed fingerprinting without
+size quotas. A plan that cannot be read within the metadata bound is refused
+explicitly, not truncated. The reader turns invalid data and local file errors
+into one safe failure outcome, but propagates cancellation and interruption.
+
+For a producer that has observed-surface or free-space evidence along a
+**declared candidate wall**, add optional versioned coverage metadata to
+`plan.json`. Omitting it means coverage is unknown; older packages remain
+readable. For example (a surface evidence band, an unknown band and a
+contradicted/free-space band):
+
+```json
+{
+  "walls_xz_m": [[[0, 0], [2, 0]]],
+  "doors_xz_m": [],
+  "coverage": {
+    "schema_version": 1,
+    "floor_y_m": 0.0,
+    "height_edges_m": [0.0, 0.5, 1.0, 1.5],
+    "observation_basis": "recorded_depth",
+    "count_basis": "cells",
+    "wall_spans": [{
+      "wall_index": 0,
+      "start_fraction": 0.0,
+      "end_fraction": 0.5,
+      "bands": [
+        {"surface_count": 4, "free_space_count": 0},
+        {"surface_count": 0, "free_space_count": 0},
+        {"surface_count": 0, "free_space_count": 3}
+      ]
+    }]
+  }
+}
+```
+
+- `wall_index` indexes the corresponding directed segment of
+  `walls_xz_m`; fractions are in [0,1] and increase in that segment's
+  direction. Subspans for one wall may touch but must not overlap. The
+  coverage is not an extra wall, door or automatic completion of a gap.
+- `floor_y_m` is in the manifest's anchor frame; strictly increasing
+  nonnegative height edges are metres above that floor, one band per
+  consecutive pair. Counts are nonnegative integers of the declared basis
+  (`cells` or `rays`), not probabilities or independent measurements.
+  Counts from different engines/bases need not be comparable.
+- Observation basis is `recorded_depth`, `geometry_candidate` or `mixed`.
+  Direct or mixed recorded-depth evidence requires declared raw or smoothed
+  depth input. Other reconstructed geometry inherits the envelope's measured
+  vs learned-assisted provenance and model hashes; never call a camera
+  frustum or learned prediction a directly recorded surface.
+- Surface-only counts, free-space-only counts, conflicting nonzero counts and
+  both zero are distinct. Neither a positive count nor a geometric prediction
+  confirms a wall. A missing band/span is unknown, not an opening. An unobserved
+  region without a declared candidate wall needs separate spatial coverage
+  guidance, not an invented wall coordinate.
+
+The existing Python-generated synthetic plan is exercised by Android unit tests.
+The coverage example is a structural fixture only, not a claim that the current
+wall estimator has computed these counts. Claude's revised host wall extractor
+may populate them once the final evidence representation is agreed.
