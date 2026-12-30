@@ -39,8 +39,9 @@ in coded pixel coordinates, not screen coordinates.
 
 ## Optional real decoder check
 
-The structural reader does not decode video. On a host with compatible FFmpeg installed
-(tested with 7.1.6), ask the extractor to additionally decode all complete units locally:
+The structural reader does not decode video. Use FFmpeg 5.1 or later with
+[`-fps_mode` support](https://ffmpeg.org/doxygen/5.1/ffmpeg__opt_8c_source.html)
+(tested with 7.0.2 and 7.1.6) to additionally decode all complete units locally:
 
 ```sh
 python3 tools/capture_video.py ./recording ./checked-clip-0 --clip 0 --decode-check
@@ -51,7 +52,9 @@ conversion and sends decoded frames to a null output. It does not create another
 or infer timing. Only the expected number of complete indexed access units, actual
 decoded frame count and status appear in the report. `PASSED` means the decoder completed
 without a reported error and the counts match; `COUNT_MISMATCH`, `FAILED` and `UNAVAILABLE`
-return nonzero. A missing FFmpeg executable does not stop successful structural extraction.
+return nonzero. An incompatible FFmpeg build may return `FAILED` even for a good clip;
+verify the decoder version before interpreting that result. A missing executable does not
+stop successful structural extraction.
 On any failed decoder check the already-extracted clip and its timestamp sidecar are
 preserved for local diagnosis. Raw decoder logs are not retained or printed.
 

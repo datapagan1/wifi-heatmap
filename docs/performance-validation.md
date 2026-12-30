@@ -142,8 +142,8 @@ phone, or the near-64 MiB real-floor memory limit. Those physical release gates 
 ## Foreground capture trial
 
 Use the same non-private route and initial device conditions with capture off and with all
-supported capture sources enabled. Repeat with camera video disabled once an encoder is
-available, and with raw/smoothed depth disabled separately. An unavailable video source
+supported capture sources enabled. Repeat with camera video disabled on a device with a usable encoder,
+and with raw/smoothed depth disabled separately. An unavailable video source
 is not a successful camera-video trial. The independent switches must actually stop
 their sources; disabled, permission denied and unsupported differ from a zero-count enabled
 stream. Video is camera-only; no audio or bundled ARCore sensor/location side track. Do not
@@ -169,6 +169,21 @@ This validates the recovered prefix and reports aggregate acquisition spans, sou
 counts and drops, native timestamp spans, and recorded pose-link availability/age. It does
 not establish synchronized source clocks, actual continuous coverage or physical accuracy.
 See the [format and diagnostic limitations](developer/capture-format.md#host-reader).
+
+For a run containing complete video units, use the [local extractor and optional FFmpeg
+decoder check](developer/capture-video.md#optional-real-decoder-check) on the first clip,
+any later clip after rotation or a tracking segment change, and the recoverable clip from
+the interrupted trial. Use a fresh private destination each time:
+
+```sh
+python3 tools/capture_video.py /path/to/recording /path/to/private-clip-0 --clip 0 --decode-check
+```
+
+Record codec, dimensions, stored and decoded frame counts, and decoder status. If FFmpeg
+is unavailable, record that decoder validation is pending rather than treating structural
+extraction as a pass. Inspect the decoded view against a non-private known target for
+actual orientation and calibration separately: count agreement is not a pixel or timing
+accuracy test. Preserve the source and sidecars locally; report only sanitized results.
 
 ## Candidate budgets (agreed provisional, not measured)
 
