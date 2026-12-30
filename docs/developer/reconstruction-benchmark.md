@@ -352,3 +352,54 @@ remain unchanged. RGB edge-concentrated selection may change naturally
 with appearance; report it as a different condition. Freeze settings before
 using this additional stress profile, do not mix it with the original
 directional condition, and do not retroactively alter the registered split.
+
+### Translating camera and procedural materials
+
+The default camera still uses the original stationary views; the default
+textured render is still the original wall checker. The following independent
+conditions are available so a model is not judged only on sparse stationary
+viewpoints or uniform painted surfaces:
+
+- `--camera walking`: every existing polyline waypoint remains present;
+  interpolate each connecting segment at at most 30 cm per adjacent keyframe,
+  keeping the endpoint and never cutting across a corner. Heading follows a
+  local route tangent with a fixed ±65° distance-dependent side-to-side sweep
+  and gentle pitch variation; yaw changes by at most 30° between keyframes.
+  The existing synthetic one-second frame clock is
+  retained. This is a geometric walking-keyframe fixture, not a model of real
+  phone motion, motion blur, exposure, rolling shutter or a continuous video.
+- `--textured --texture-profile material`: world-space nonperiodic broad paint
+  variation, small paint repairs, fine plaster detail, contrasting wall bases,
+  floor tile seams, cabinet grain and ceiling variation. All albedo is seeded,
+  coordinate-consistent across views, independent of frame noise, and does not
+  add or move surfaces. Compare against `--textured` (checker) with distributed
+  sampling to keep per-frame depth, normals, labels, sparse values and confidence
+  unchanged. Edge/clustered sampling may legitimately change which pixels are
+  observed when RGB changes.
+
+For example, one development home:
+```sh
+python3 tools/reconstruction_fixture.py /tmp/walk-11000 \
+  --layout random-11000 --width 448 --height 308 --camera walking \
+  --textured --texture-profile material --illumination gradient
+```
+
+Compare stationary vs walking, checker vs material, and directional vs gradient
+as separate factors where practical. The profile names are recorded by scoring
+and split aggregation refuses mixed conditions. Legacy manifests and score
+records default to stations/checker. Freeze the complete input profile and
+engine before running the predeclared held-out split. More views mean different
+measurement coverage; do not attribute any geometry gain purely to translation
+or texture. Report actual frame counts, depth coverage, wall/topology metrics
+and failures; the procedural textures are not photographs or evidence of
+performance on an actual phone.
+
+Development geometry-only visibility diagnostic, furnished default-thickness
+homes, adjacent walking poses: uniformly trace the centers of a 24×16 pixel
+grid with the documented camera FOV; count each hit if in the next camera's
+frustum and the next ray returns to the same 3D hit (relative ray parameter
+within 1e-5 of 1). The six development homes have 25, 36, 29, 34, 36 and 26
+views; per-home median consecutive visibility is 59.0%, 63.3%, 65.1%, 57.6%,
+60.9%, 59.9%, and minimum is 49.2%, 46.6%, 52.1%, 33.3%, 40.4%, 49.2%.
+This is geometric overlap, not correspondence matching or learned-model
+accuracy; some turns and openings still have poor overlap.

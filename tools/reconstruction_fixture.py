@@ -2,6 +2,7 @@
 import argparse
 from dataclasses import dataclass
 import json
+from functools import lru_cache
 import math
 from pathlib import Path
 import random
@@ -111,6 +112,16 @@ def validate_geometry(manifest):
     if illumination=="gradient":
         if manifest["flat"] or not layout.startswith("random-") or manifest.get("lights")!=json.loads(json.dumps(definition["lights"])):
             raise ValueError("Gradient light definition mismatch")
+    camera=manifest.get("camera_profile","stations")
+    texture=manifest.get("texture_profile","checker")
+    validate_profiles(camera,texture,manifest["textured"])
+    if camera=="walking":
+        expected=frame_poses(definition,camera)
+        if len(manifest["frames"])!=len(expected) or any(
+                (f["position_xyz_m"],f["yaw_deg"],f["pitch_deg"])!=(list(pos),yaw,pitch)
+                or (f["camera_to_anchor"],f["anchor_to_camera"])!=pose(pos,yaw,pitch)[1:]
+                for f,(pos,yaw,pitch) in zip(manifest["frames"],expected)):
+            raise ValueError("Walking fixture pose definition mismatch")
     return layout, thickness_for(layout, manifest.get("partition_thickness_m"))
 
 
@@ -119,8 +130,54 @@ def fixture_condition(manifest):
     return {key:manifest[key] for key in ("width","height","furnished","textured","flat")} | {
         "generator_version":manifest.get("generator_version"),
         "split":manifest.get("split"),"sampling_profile":manifest.get("sampling_profile","distributed"),
-        "illumination_profile":manifest.get("illumination_profile","directional")}
+        "illumination_profile":manifest.get("illumination_profile","directional"),
+        "camera_profile":manifest.get("camera_profile","stations"),
+        "texture_profile":manifest.get("texture_profile","checker")}
 
+
+
+def validate_profiles(camera,texture,textured):
+    if camera not in ("stations","walking") or texture not in ("checker","material"):
+        raise ValueError("Invalid fixture camera or texture profile")
+    if texture=="material" and not textured:
+        raise ValueError("Material texture requires --textured")
+
+
+def frame_poses(definition,camera):
+    """Fixed route keyframes; walking never shortcuts a route corner."""
+    route=definition["route_xyz_m"]
+    if camera=="stations":
+        return [(p,yaw,pitch) for p in route for yaw,pitch in definition["views"]]
+    if camera!="walking":
+        raise ValueError("Unknown camera profile")
+    positions=[route[0]]
+    distances=[0.]
+    for a,b in zip(route,route[1:]):
+        length=math.dist(a,b)
+        if length<1e-8:
+            continue
+        count=math.ceil(length/.30)
+        for k in range(1,count+1):
+            positions.append(b if k==count else tuple(x+(y-x)*k/count for x,y in zip(a,b)))
+            distances.append(distances[-1]+length/count)
+    # Heading follows a local route tangent, not four rotations at one position.
+    # A smooth 5m-period side-to-side look gives overlapping, oblique viewpoints.
+    result=[]
+    for i,(p,distance) in enumerate(zip(positions,distances)):
+        a,b=positions[max(0,i-1)],positions[min(len(positions)-1,i+1)]
+        dx,dz=b[0]-a[0],b[2]-a[2]
+        if math.hypot(dx,dz)<1e-8:
+            a,b=(p,positions[i+1]) if i+1<len(positions) else (positions[i-1],p)
+            dx,dz=b[0]-a[0],b[2]-a[2]
+        heading=math.degrees(math.atan2(dx,-dz))
+        yaw=(heading+65*math.sin(2*math.pi*distance/5))%360
+        if result:
+            previous=result[-1][1]
+            change=(yaw-previous+180)%360-180
+            yaw=(previous+max(-30,min(30,change)))%360
+        pitch=-8+12*math.sin(2*math.pi*distance/3.7)
+        result.append((p,yaw,pitch))
+    return result
 
 def wall_face(line, low, high, label, offset=0):
     a, b = line
@@ -376,7 +433,50 @@ def gradient_shade(point,normal,lights):
     return .35+.65*strongest
 
 
-def render(position, yaw, width, height, furnished, textured, seed, *, pitch=0, flat=False, partition_thickness=None, layout="development", sampling="distributed", illumination="directional"):
+
+@lru_cache(maxsize=32768)
+def cell_variation(x,y,seed):
+    """Stable integer hash; independent of camera, frame and pixel coordinates."""
+    n=(x*0x9E3779B1 ^ y*0x85EBCA77 ^ seed)&0xffffffff
+    n=((n^(n>>16))*0x7FEB352D)&0xffffffff
+    n=((n^(n>>15))*0x846CA68B)&0xffffffff
+    return ((n^(n>>16))/0xffffffff)*2-1
+
+
+def smooth_variation(u,v,seed):
+    x,y=math.floor(u),math.floor(v)
+    a,b=u-x,v-y
+    a,b=a*a*(3-2*a),b*b*(3-2*b)
+    low=(1-a)*cell_variation(x,y,seed)+a*cell_variation(x+1,y,seed)
+    high=(1-a)*cell_variation(x,y+1,seed)+a*cell_variation(x+1,y+1,seed)
+    return (1-b)*low+b*high
+
+
+def material_shade(point,surface,seed):
+    """Multiscale procedural albedo, not a photorealistic lighting model."""
+    u,v=(a for i,a in enumerate(point) if i!=surface.axis)
+    key=seed ^ (surface.label*0x27D4EB2D) ^ (round(surface.position*1000)*0x45D9F3B) ^ surface.axis
+    # In-plane values are stable on the same physical surface across views.
+    coarse=smooth_variation(u/.43,v/.37,key)
+    detail=cell_variation(math.floor(u/.031),math.floor(v/.027),key^0x51AC)
+    if surface.role=="floor":
+        grout=(u%.55<.012 or v%.37<.012)
+        return (.70 if grout else .94+.12*coarse)+.035*detail
+    if surface.role=="furniture":
+        grain=cell_variation(math.floor(u/.12),math.floor(v/.009),key^0x16D1)
+        return .93+.12*coarse+.09*grain+.03*detail
+    if surface.role=="wall":
+        if point[1]<.075:
+            return .68+.03*detail
+        # Irregular, nonperiodic broad paint variation and finer plaster detail.
+        # Occasional nonperiodic small paint repairs; no geometric decals.
+        patch=cell_variation(math.floor(u/.19),math.floor(v/.24),key^0x742B)
+        repair=.12 if patch>.89 else 0
+        return .97+.15*coarse+.04*detail-repair
+    return .98+.035*coarse+.02*detail
+
+def render(position, yaw, width, height, furnished, textured, seed, *, pitch=0, flat=False, partition_thickness=None, layout="development", sampling="distributed", illumination="directional", texture="checker"):
+    validate_profiles("stations",texture,textured)
     calibration = intrinsics(width, height)
     columns, c2w, w2c = pose(position, yaw, pitch)
     surfaces = scene(furnished, partition_thickness, layout)
@@ -408,6 +508,8 @@ def render(position, yaw, width, height, furnished, textured, seed, *, pitch=0, 
             labels.append(s.label)
             checker = sum(math.floor(a * 5) for i, a in enumerate(point) if i != s.axis) % 2
             shade = .7 if textured and s.role == "wall" and checker else 1
+            if texture=="material":
+                shade=material_shade(point,s,definition.get("appearance_seed",definition["seed"]))
             # Directional ambient shading makes even plain corners observable.
             if not flat and s.axis != 1:
                 if lighting is not None:
@@ -418,7 +520,7 @@ def render(position, yaw, width, height, furnished, textured, seed, *, pitch=0, 
             if illumination=="gradient":
                 shade*=gradient_shade(point,normal,definition["lights"])
             color = (208,201,188) if flat and lighting is not None and s.role=="wall" else s.color
-            rgb.extend(round(c * shade) for c in color)
+            rgb.extend(min(255,max(0,round(c * shade))) for c in color)
             # Controlled simulated sampling/noise, not an ARCore sensor-noise model.
             probability = .22 if textured or s.role != "wall" else .06
             valid = rng.random() < probability
@@ -437,7 +539,9 @@ def render(position, yaw, width, height, furnished, textured, seed, *, pitch=0, 
 
 
 def write_fixture(output, width=128, height=96, furnished=True, textured=False, flat=False,
-                  partition_thickness=None, layout="development", sampling="distributed", illumination="directional"):
+                  partition_thickness=None, layout="development", sampling="distributed", illumination="directional",
+                  camera="stations", texture="checker"):
+    validate_profiles(camera,texture,textured)
     if illumination not in ("directional","gradient") or (illumination=="gradient" and (flat or not layout.startswith("random-"))):
         raise ValueError("Gradient illumination requires a non-flat randomized home")
     if sampling not in ("distributed","edges","clustered"):
@@ -469,30 +573,33 @@ def write_fixture(output, width=128, height=96, furnished=True, textured=False, 
             min(f[0] for f in floors)-.5,-.5,min(f[1] for f in floors)-.5,
             max(f[2] for f in floors)+.5,definition["wall_height_m"]+.5,
             max(f[3] for f in floors)+.5]
-    for position in definition["route_xyz_m"]:
-        for yaw, pitch in definition["views"]:
-            frame_id = len(manifest["frames"])
-            f = render(position, yaw, width, height, furnished, textured, definition["seed"] + frame_id,
-                       pitch=pitch, flat=flat, partition_thickness=partition_thickness, layout=layout, sampling=sampling, illumination=illumination)
-            base = f"frame-{frame_id:03d}"
-            files = {k: base + suffix for k, suffix in
-                     [("rgb", ".ppm"), ("depth", ".depth"), ("normals", ".normal"),
-                      ("labels", ".label"), ("sparse", ".sparse"), ("confidence", ".conf")]}
-            (output / files["rgb"]).write_bytes(f"P6\n{width} {height}\n255\n".encode() + f["rgb"])
-            for key, fmt in (("depth", "H"), ("sparse", "H"), ("normals", "f")):
-                values = f[key]
-                (output / files[key]).write_bytes(struct.pack(f"<{len(values)}{fmt}", *values))
-            for key in ("labels", "confidence"):
-                (output / files[key]).write_bytes(bytes(f[key]))
-            manifest["frames"].append(dict(id=frame_id, segment=0, pose_id=frame_id,
-                                           elapsed_ns=frame_id * 1_000_000_000,
-                                           position_xyz_m=position, yaw_deg=yaw, pitch_deg=pitch, files=files,
-                                           synthetic_frame_bias_m=f["frame_bias_m"],
-                                           measurement_target=f["measurement_target"],
-                                           measurement_retained=f["measurement_retained"],
-                                           intrinsics=f["calibration"],
-                                           camera_to_anchor=f["camera_to_anchor"],
-                                           anchor_to_camera=f["anchor_to_camera"]))
+    if camera!="stations":
+        manifest["camera_profile"]=camera
+    if texture!="checker":
+        manifest["texture_profile"]=texture
+    for position,yaw,pitch in frame_poses(definition,camera):
+        frame_id = len(manifest["frames"])
+        f = render(position, yaw, width, height, furnished, textured, definition["seed"] + frame_id,
+                   pitch=pitch, flat=flat, partition_thickness=partition_thickness, layout=layout, sampling=sampling, illumination=illumination, texture=texture)
+        base = f"frame-{frame_id:03d}"
+        files = {k: base + suffix for k, suffix in
+                 [("rgb", ".ppm"), ("depth", ".depth"), ("normals", ".normal"),
+                  ("labels", ".label"), ("sparse", ".sparse"), ("confidence", ".conf")]}
+        (output / files["rgb"]).write_bytes(f"P6\n{width} {height}\n255\n".encode() + f["rgb"])
+        for key, fmt in (("depth", "H"), ("sparse", "H"), ("normals", "f")):
+            values = f[key]
+            (output / files[key]).write_bytes(struct.pack(f"<{len(values)}{fmt}", *values))
+        for key in ("labels", "confidence"):
+            (output / files[key]).write_bytes(bytes(f[key]))
+        manifest["frames"].append(dict(id=frame_id, segment=0, pose_id=frame_id,
+                                       elapsed_ns=frame_id * 1_000_000_000,
+                                       position_xyz_m=position, yaw_deg=yaw, pitch_deg=pitch, files=files,
+                                       synthetic_frame_bias_m=f["frame_bias_m"],
+                                       measurement_target=f["measurement_target"],
+                                       measurement_retained=f["measurement_retained"],
+                                       intrinsics=f["calibration"],
+                                       camera_to_anchor=f["camera_to_anchor"],
+                                       anchor_to_camera=f["anchor_to_camera"]))
     (output / "fixture.json").write_text(json.dumps(manifest, indent=2) + "\n")
     return manifest
 
@@ -512,6 +619,8 @@ def main():
     parser.add_argument("--split-manifest", action="store_true")
     parser.add_argument("--sampling",choices=("distributed","edges","clustered"),default="distributed")
     parser.add_argument("--illumination",choices=("directional","gradient"),default="directional")
+    parser.add_argument("--camera",choices=("stations","walking"),default="stations")
+    parser.add_argument("--texture-profile",choices=("checker","material"),default="checker")
     args = parser.parse_args()
     if args.split_manifest:
         if args.output is not None:
@@ -520,7 +629,7 @@ def main():
         return
     if args.output is None:
         parser.error("output required")
-    info = write_fixture(args.output, args.width, args.height, not args.empty, args.textured, args.flat, args.partition_thickness, args.layout, args.sampling, args.illumination)
+    info = write_fixture(args.output, args.width, args.height, not args.empty, args.textured, args.flat, args.partition_thickness, args.layout, args.sampling, args.illumination, args.camera, args.texture_profile)
     print(f"Generated {len(info['frames'])} synthetic calibrated views.")
 
 

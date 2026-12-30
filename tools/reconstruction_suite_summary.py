@@ -23,7 +23,13 @@ def collect(records,split):
         current=dict(row["condition"])
         current.setdefault("sampling_profile","distributed")
         current.setdefault("illumination_profile","directional")
-        if set(current)!={"width","height","furnished","textured","flat","generator_version","split","sampling_profile","illumination_profile"}:
+        current.setdefault("camera_profile","stations")
+        current.setdefault("texture_profile","checker")
+        if current["camera_profile"] not in ("stations","walking") or current["texture_profile"] not in ("checker","material"):
+            raise ValueError("Invalid fixture condition")
+        if current["texture_profile"]=="material" and not current["textured"]:
+            raise ValueError("Material profile requires texture")
+        if set(current)!={"width","height","furnished","textured","flat","generator_version","split","sampling_profile","illumination_profile","camera_profile","texture_profile"}:
             raise ValueError("Invalid fixture condition")
         if re.fullmatch(r"[0-9a-f]{64}",row["fixture_sha256"]) is None:
             raise ValueError("Invalid fixture digest")

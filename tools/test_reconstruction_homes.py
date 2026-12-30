@@ -1,9 +1,10 @@
 import json
+import math
 from pathlib import Path
 import tempfile
 import unittest
 
-from reconstruction_fixture import concentrated_samples, rgb_edge_mask, layout_definition, render, write_fixture, validate_geometry
+from reconstruction_fixture import concentrated_samples, rgb_edge_mask, layout_definition, render, write_fixture, validate_geometry, frame_poses, material_shade, scene, trace, fixture_condition
 from reconstruction_homes import DEVELOPMENT_SEEDS, HELDOUT_SEEDS, TOPOLOGIES, random_definition, split_manifest, pt_distance
 from reconstruction_plan_score import plan_report
 from reconstruction_score import report
@@ -114,6 +115,67 @@ class RandomHomesTest(unittest.TestCase):
                             for label in range(1,len(d["walls_xz_m"])+1)))
         with self.assertRaisesRegex(ValueError,"non-flat"):
             render(position,yaw,8,8,False,False,d["seed"],layout=layout,flat=True,illumination="gradient")
+
+    def test_walking_profiles_translate_along_safe_polyline(self):
+        for seed in DEVELOPMENT_SEEDS:
+            layout=f"random-{seed}"
+            definition=layout_definition(layout)
+            frames=frame_poses(definition,"walking")
+            positions=[p for p,_,_ in frames]
+            self.assertEqual(positions[0],definition["route_xyz_m"][0])
+            self.assertEqual(positions[-1],definition["route_xyz_m"][-1])
+            self.assertTrue(all(p in positions for p in definition["route_xyz_m"]))
+            self.assertGreater(len(positions),len(definition["route_xyz_m"]))
+            surfaces=scene(True,layout=layout)
+            self.assertTrue(all(abs((y2-y1+180)%360-180)<=30.0000001
+                                for (_,y1,_),(_,y2,_) in zip(frames,frames[1:])))
+            for a,b in zip(positions,positions[1:]):
+                self.assertGreater(math.dist(a,b),0)
+                self.assertLessEqual(math.dist(a,b),.30000001)
+                hit=trace(surfaces,a,tuple(y-x for x,y in zip(a,b)))
+                self.assertTrue(hit is None or hit[0]>1, (seed,a,b,hit))
+            for i,(p,yaw,pitch) in enumerate(frames):
+                f=render(p,yaw,12,8,True,True,definition["seed"]+i,
+                         pitch=pitch,layout=layout,texture="material")
+                self.assertTrue(all(z>0 for z in f["depth"]), (seed,i))
+
+    def test_material_appearance_independent_of_noise_and_geometry(self):
+        layout="random-11000"
+        d=layout_definition(layout)
+        p,yaw,pitch=frame_poses(d,"walking")[3]
+        args=(p,yaw,40,28,True,True,d["seed"])
+        a=render(*args,pitch=pitch,layout=layout)
+        b=render(*args,pitch=pitch,layout=layout,texture="material")
+        self.assertNotEqual(a["rgb"],b["rgb"])
+        for key in ("depth","normals","labels","sparse","confidence","camera_to_anchor","anchor_to_camera"):
+            self.assertEqual(a[key],b[key])
+        self.assertEqual(b["rgb"],render(p,yaw,40,28,True,True,d["seed"]+1,
+                                         pitch=pitch,layout=layout,texture="material")["rgb"])
+        floor=next(s for s in scene(True,layout=layout) if s.role=="floor")
+        point=tuple((a+b)/2 for a,b in zip(floor.lo,floor.hi))
+        self.assertNotEqual(material_shade(point,floor,d["appearance_seed"]),
+                            material_shade(point,floor,d["appearance_seed"]+1))
+
+    def test_walking_manifest_validation_and_determinism(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path=Path(temp)/"a"
+            copy=Path(temp)/"b"
+            args=dict(width=8,height=8,layout="random-11002",textured=True,
+                      camera="walking",texture="material")
+            write_fixture(path,**args)
+            write_fixture(copy,**args)
+            actual=json.loads((path/"fixture.json").read_text())
+            validate_geometry(actual)
+            condition=fixture_condition(actual)
+            self.assertEqual(condition["camera_profile"],"walking")
+            self.assertEqual(condition["texture_profile"],"material")
+            for f in path.iterdir():
+                self.assertEqual(f.read_bytes(),(copy/f.name).read_bytes())
+            actual["frames"][1]["position_xyz_m"][0]+=.01
+            with self.assertRaisesRegex(ValueError,"pose definition mismatch"):
+                validate_geometry(actual)
+            with self.assertRaisesRegex(ValueError,"requires --textured"):
+                write_fixture(Path(temp)/"bad",texture="material")
 
     def test_bad_random_id(self):
         for name in ("random--1","random-001","random-2147483648","random-foo"):
