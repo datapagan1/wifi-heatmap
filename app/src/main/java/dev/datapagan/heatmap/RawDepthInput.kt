@@ -19,15 +19,13 @@ private const val RAY_STRIDE = 4
 private const val NS_PER_MS = 1_000_000
 
 /** One fresh depth image's sampled world-space endpoints. Never persisted; processing is local. */
-private class EvidenceFrame(
+internal class EvidenceFrame(
     val origin: EvidencePoint,
-    val floor: Float?,
     val rays: FloatArray,
     val used: Int,
     val rejected: Int,
 ) {
     fun integrate(evidence: DepthEvidence) {
-        evidence.updateFloor(floor)
         evidence.reject(rejected)
         for (i in 0 until used step RAY_STRIDE) {
             evidence.add(
@@ -69,6 +67,19 @@ internal class DepthSource(private val name: String) {
             "${lagNs / used.coerceAtLeast(1) / NS_PER_MS} ms behind camera"
 }
 
+/** Every source sees every floor, or their heights could differ once one of them misses images. */
+internal fun List<DepthSource>.integrate(
+    floor: Float?,
+    inputs: List<Pair<DepthSource, EvidenceFrame>>,
+) {
+    for (source in this) source.evidence.updateFloor(floor)
+    for ((source, input) in inputs) try {
+        input.integrate(source.evidence)
+    } catch (_: Exception) {
+        source.evidence.discardFrame()
+    }
+}
+
 /**
  * Reads depth images at the fresh pose on the GL thread. Raw depth is accurate but leaves blank
  * walls empty, so smoothed depth, which fills them, is a second and weaker source. The ray
@@ -106,12 +117,9 @@ internal class RawDepthInput {
             )
         if (inputs.isEmpty()) return
         phase++ // once for both images, or each would only ever see half of the lattice
+        val floor = ground
         val accepted = worker.offer {
-            for ((source, _, input) in inputs) try {
-                input.integrate(source.evidence)
-            } catch (_: Exception) {
-                source.evidence.discardFrame()
-            }
+            listOf(raw, smoothed).integrate(floor, inputs.map { it.first to it.third })
         }
         if (accepted) {
             for ((source, stamp, _) in inputs) source.used(stamp, frame.timestamp)
@@ -197,7 +205,7 @@ internal class RawDepthInput {
             for (value in world) rays[used++] = value
             rays[used++] = trusted.toFloat()
         }
-        return EvidenceFrame(origin, ground, rays, used, rejected)
+        return EvidenceFrame(origin, rays, used, rejected)
     }
 }
 

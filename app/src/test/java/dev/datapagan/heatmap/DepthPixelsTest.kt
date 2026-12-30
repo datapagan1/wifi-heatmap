@@ -50,6 +50,27 @@ class DepthPixelsTest {
         assertFalse(freshDepth(0, 0))
     }
 
+    @Test
+    fun aSourceWithoutImagesStillFollowsTheFloor() {
+        val raw = DepthSource("Raw")
+        val smoothed = DepthSource("Smoothed")
+        // One surface at the height of the camera, one metre away.
+        val image = EvidenceFrame(EvidencePoint(0f, 0f, 0f), floatArrayOf(1f, 0f, 0f, 255f), 4, 0)
+        val sources = listOf(raw, smoothed)
+        fun hitBands(source: DepthSource) =
+            source.evidence.snapshot().toList().chunked(11).flatMap { cell ->
+                (0 until 8).filter { cell[it + 2] > 0f }
+            }
+        repeat(4) { sources.integrate(-.7f, sources.map { it to image }) } // a table
+        assertEquals(listOf(2), hitBands(raw))
+        // Raw depth is missing while the true floor is found, then comes back.
+        repeat(3) { sources.integrate(-1.4f, listOf(smoothed to image)) }
+        assertEquals(emptyList<Int>(), hitBands(raw))
+        sources.integrate(-1.4f, sources.map { it to image })
+        assertEquals(listOf(5), hitBands(raw))
+        assertEquals(listOf(5), hitBands(smoothed))
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun invalidStrideCannotReadOutsidePlane() {
         DepthPixels(ByteBuffer.allocate(8), 3, 3, 4, 2, 2)
