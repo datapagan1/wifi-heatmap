@@ -57,6 +57,7 @@ internal enum class CaptureStream(val wire: String) {
     CAMERA_INTRINSICS("camera_intrinsics"),
     FEATURE_POINTS("feature_points"),
     PLANES("planes"),
+    VIDEO("video"),
 }
 
 /** Initial source availability, not evidence that any samples were actually acquired. */
@@ -225,9 +226,10 @@ internal data class CaptureDrops(
     val smoothedDepth: Long = 0,
     val auxiliary: Map<CaptureStream, Long> = emptyMap(),
     val geometry: Map<CaptureStream, Long> = emptyMap(),
+    val video: Long = 0,
 ) {
     init {
-        require(poses >= 0 && wifi >= 0 && rawDepth >= 0 && smoothedDepth >= 0)
+        require(poses >= 0 && wifi >= 0 && rawDepth >= 0 && smoothedDepth >= 0 && video >= 0)
         require(rawDepth <= Long.MAX_VALUE - smoothedDepth)
         require(auxiliary.keys.all { it in AUXILIARY_STREAMS } && auxiliary.values.all { it >= 0 })
         require(geometry.keys.all { it in GEOMETRY_STREAMS } && geometry.values.all { it >= 0 })

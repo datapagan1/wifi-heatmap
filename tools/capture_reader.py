@@ -347,6 +347,68 @@ def geometry_records(directory, key, complete, start, poses, streams):
         require(offset == size, "Unindexed geometry bytes")
 
 
+VIDEO_CLIP_FIELDS = "id,elapsed_ns,segment,codec,width,height,rotation_degrees,offset,bytes".split(",")
+VIDEO_FIELDS = "id,clip_id,elapsed_ns,frame_ns,segment,pose_id,pts_us,key_frame,fx,fy,cx,cy,offset,bytes".split(",")
+
+
+def video_payload(payload, row, offset, size):
+    length = integer(row, "bytes")
+    require(integer(row, "offset") == offset, "Non-contiguous video offset")
+    end = offset + length
+    require(end <= size, "Truncated video payload")
+    payload.seek(offset)
+    prefix = payload.read(min(length, 5))
+    require((length > 3 and prefix.startswith(b"\x00\x00\x01"))
+            or (length > 4 and prefix.startswith(b"\x00\x00\x00\x01")),
+            "Missing Annex B start code")
+    return end
+
+
+def video_clips(directory, complete, start, state):
+    offset, previous = 0, start
+    path = directory / "video_config.bin"
+    with path.open("rb") as payload:
+        size = path.stat().st_size
+        for row in rows(directory / "video_clips.csv", VIDEO_CLIP_FIELDS, complete):
+            elapsed, segment = integer(row, "elapsed_ns"), integer(row, "segment")
+            require(state == "ENABLED" and elapsed >= previous, "Invalid clip start or source")
+            require(row["codec"] in ("H264", "H265"), "Invalid video codec")
+            require(integer(row, "width") > 0 and integer(row, "height") > 0, "Invalid video dimensions")
+            require(integer(row, "rotation_degrees") in (0, 90, 180, 270), "Invalid video rotation")
+            end = video_payload(payload, row, offset, size)
+            yield elapsed, segment, end
+            offset, previous = end, elapsed
+        require(offset == size, "Unindexed video configuration bytes")
+
+
+def video_records(directory, complete, start, poses, streams, clip_times, clip_segments):
+    offset, last_clip = 0, -1
+    path = directory / "video.bin"
+    with path.open("rb") as payload:
+        size = path.stat().st_size
+        for row in rows(directory / "video.csv", VIDEO_FIELDS, complete):
+            clip = integer(row, "clip_id")
+            elapsed, frame, segment = (integer(row, k) for k in ("elapsed_ns", "frame_ns", "segment"))
+            integer(row, "pts_us")
+            require(streams["video"] == "ENABLED" and elapsed >= start, "Invalid video source or time")
+            require(last_clip <= clip < len(clip_times), "Invalid video clip reference")
+            require(segment == clip_segments[clip] and elapsed >= clip_times[clip]
+                    and (clip == len(clip_times) - 1 or elapsed <= clip_times[clip + 1]),
+                    "Video frame outside clip")
+            require(row["key_frame"] in ("true", "false"), "Invalid keyframe flag")
+            require(clip == last_clip or row["key_frame"] == "true", "Clip starts without keyframe")
+            intrinsics = [number(row, k, optional=True) for k in ("fx", "fy", "cx", "cy")]
+            require(all(v is None for v in intrinsics) or all(v is not None for v in intrinsics)
+                    and intrinsics[0] > 0 and intrinsics[1] > 0, "Invalid video intrinsics")
+            pose_id = integer(row, "pose_id", optional=True)
+            pose = resolved_pose(poses, pose_id, complete, streams["poses"], "Invalid video pose reference")
+            require(pose is None or pose[1] == frame and pose[3] == segment, "Wrong video pose association")
+            end = video_payload(payload, row, offset, size)
+            yield elapsed, end, pose_id is not None and pose is None
+            offset, last_clip = end, clip
+        require(offset == size, "Unindexed video bytes")
+
+
 def read_capture(directory):
     directory = Path(directory)
     paths = [directory / name for name in ("manifest.json", "poses.csv", "wifi.csv", "depth.csv", "depth.bin")]
@@ -362,6 +424,9 @@ def read_capture(directory):
     require(isinstance(streams, dict) and known <= set(streams), "Required capture streams missing")
     geometry_keys = set(GEOMETRY_STREAMS) & set(streams)
     known |= geometry_keys
+    has_video = "video" in streams
+    if has_video:
+        known.add("video")
     require(all(isinstance(streams[k], str) and streams[k] in states for k in known), "Invalid stream status")
     start = manifest.get("start_elapsed_ns")
     require(type(start) is int and start >= 0, "Invalid run start")
@@ -403,14 +468,38 @@ def read_capture(directory):
             latest = max(latest, when)
         payload = directory / (key + ".bin")
         geometry_unindexed[key] = (payload.stat().st_size if payload.exists() else 0) - indexed_geometry
+    video = {}
+    if has_video:
+        clip_times, clip_segments = array("q"), array("q")
+        indexed_config, indexed_video = 0, 0
+        for elapsed, segment, indexed_config in recover_records(
+                video_clips(directory, complete, start, streams["video"]), complete, cut, "video_clips"):
+            clip_times.append(elapsed)
+            clip_segments.append(segment)
+            latest = max(latest, elapsed)
+        video["video_clip_count"] = len(clip_times)
+        video["video_count"] = 0
+        for elapsed, indexed_video, unresolved in recover_records(
+                video_records(directory, complete, start, poses, streams, clip_times, clip_segments),
+                complete, cut, "video"):
+            video["video_count"] += 1
+            if unresolved:
+                missing["video"] = missing.get("video", 0) + 1
+            latest = max(latest, elapsed)
+        for name, indexed_bytes in (("video", indexed_video), ("video_config", indexed_config)):
+            payload = directory / (name + ".bin")
+            video["unindexed_" + name + "_bytes"] = (payload.stat().st_size if payload.exists() else 0) - indexed_bytes
     result = {
         "complete": complete,
+        **video,
         "pose_count": len(poses),
         "wifi_count": wifi,
         "depth_count": depth,
         "stream_status": {k: {"state": streams[k], "count": count} for k, count in {"poses":len(poses), "wifi":wifi, **by_kind, **auxiliary, **geometry}.items()},
         "unindexed_depth_bytes": (paths[4].stat().st_size if paths[4].exists() else 0) - indexed,
     }
+    if has_video:
+        result["stream_status"]["video"] = {"state": streams["video"], "count": video["video_count"]}
     if geometry_unindexed:
         result["unindexed_geometry_bytes"] = geometry_unindexed
     if missing:
@@ -444,6 +533,11 @@ def read_capture(directory):
                     require(all(values[k] == geometry[k] for k in geometry_keys), "Geometry completion count mismatch")
                 else:
                     result[name] = {k: values[k] for k in sorted(geometry_keys)}
+        if has_video:
+            for name in ("video_clip_count", "video_count"):
+                require(type(final.get(name)) is int and final[name] == result[name], "Video completion count mismatch")
+            require(nonnegative_integer(final.get("dropped_video")), "Invalid video drop count")
+            result["dropped_video"] = final["dropped_video"]
         require(result["dropped_depth"] == result["dropped_raw_depth"] + result["dropped_smoothed_depth"], "Depth drop counts mismatch")
         require(type(final.get("end_elapsed_ns")) is int and final["end_elapsed_ns"] >= latest, "Invalid run end")
         require(final.get("reason") in ("STOPPED", "STORAGE_FULL"), "Unknown completion reason")
