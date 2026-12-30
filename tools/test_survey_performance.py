@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from survey_performance import battery, main, metrics
+from survey_performance import PACKAGE, battery, collect, main, metrics, process_memory
 
 
 class TestPerformance(unittest.TestCase):
@@ -53,6 +53,69 @@ class TestPerformance(unittest.TestCase):
         })
         self.assertIsNone(sample["app_pss_kib"])
         self.assertIsNone(sample["data_available_kib"])
+
+    def test_heap_alloc_is_not_resident_or_heap_size(self):
+        older = f"""** MEMINFO in pid 123 [{PACKAGE}] **
+                 Pss Private Private SwapPss Heap Heap Heap
+               Total Dirty Clean Dirty Size Alloc Free
+ Native Heap    10468 10408 0 0 20480 14462 6017
+ Dalvik Heap    34340 33816 0 0 62436 53883 8553
+ App Summary
+ Java Heap: 32222
+ Native Heap: 10000
+ TOTAL: 123456 TOTAL SWAP (KB): 45
+ """
+        newer = f"""** MEMINFO in pid 123 [{PACKAGE}] **
+                 Pss Private Private SwapPss Rss Heap Heap Heap
+               Total Dirty Clean Dirty Total Size Alloc Free
+ Native Heap    394 268 64 17440 4264 29416 18128 8040
+ Dalvik Heap    650 500 50 0 720 40960 30720 10000
+ App Summary
+ Java Heap: 8112 9000
+ Native Heap: 4264 9000
+ TOTAL PSS: 100000 TOTAL RSS: 200000
+ """
+        a, b = process_memory(older), process_memory(newer)
+        self.assertEqual(a["app_java_heap_alloc_kib"], 53883)
+        self.assertEqual(a["app_native_heap_alloc_kib"], 14462)
+        self.assertEqual(a["app_java_resident_kib"], 32222)
+        self.assertEqual(a["app_pss_kib"], 123456)
+        self.assertIsNone(a["app_rss_kib"])
+        self.assertEqual(b["app_java_heap_alloc_kib"], 30720)
+        self.assertEqual(b["app_native_heap_alloc_kib"], 18128)
+        self.assertEqual(b["app_native_resident_kib"], 4264)
+        self.assertEqual(b["app_rss_kib"], 200000)
+        unknown = newer.replace("Size Alloc Free", "Size Other Free")
+        self.assertIsNone(process_memory(unknown)["app_java_heap_alloc_kib"])
+        invalid = newer.replace("40960 30720 10000", "40960 , 10000")
+        self.assertIsNone(process_memory(invalid)["app_java_heap_alloc_kib"])
+
+    def test_main_process_only_and_no_pid(self):
+        worker = f"** MEMINFO in pid 123 [{PACKAGE}:worker] **\nTOTAL PSS: 42\n"
+        main_process = f"** MEMINFO in pid 456 [{PACKAGE}] **\nTOTAL PSS: 1000\n"
+        result = process_memory(worker + main_process + worker)
+        self.assertEqual(result["app_pss_kib"], 1000)
+        self.assertNotIn("456", str(result))
+        self.assertTrue(all(v is None for v in process_memory(worker).values()))
+        self.assertTrue(all(v is None for v in process_memory(main_process + main_process).values()))
+
+    def test_fast_memory_mode_uses_only_one_read_only_query(self):
+        with patch("survey_performance.adb", return_value="TOTAL PSS: 100") as adb:
+            self.assertEqual(collect(True)["app_pss_kib"], 100)
+            adb.assert_called_once_with("dumpsys", "meminfo", PACKAGE)
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "memory.csv"
+            with patch("sys.argv", ["survey_performance", str(out), "--build-type", "debug",
+                                    "--samples", "1", "--interval", "0.25", "--memory-only"]), \
+                 patch("survey_performance.collect", return_value=metrics(dict(
+                     battery="", thermal="", memory="TOTAL PSS: 100", gfx="", disk=""))) as sampled:
+                main()
+            sampled.assert_called_once_with(True)
+            with out.open(newline="") as stream:
+                row = next(csv.DictReader(stream))
+            self.assertEqual(row["collection_mode"], "memory")
+            self.assertGreaterEqual(float(row["sample_end_s"]), float(row["elapsed_s"]))
+            self.assertEqual(row["battery_pct"], "")
 
     def test_build_type_and_partial_csv_preserved(self):
         empty = dict.fromkeys(("battery", "thermal", "memory", "gfx", "disk"), "")
