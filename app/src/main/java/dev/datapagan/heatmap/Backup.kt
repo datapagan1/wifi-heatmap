@@ -1,26 +1,11 @@
 package dev.datapagan.heatmap
 
 import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
-import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import android.provider.DocumentsContract
 import androidx.lifecycle.viewModelScope
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.time.LocalDate
 import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -29,18 +14,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 
-private const val MAX_FILE_NAME = 80
+// Neutral: no property or floor name, which the file's location would otherwise show.
+internal fun backupName(date: LocalDate = LocalDate.now()) = "wifi-heatmap backup $date.whbackup"
 
-// Only a suggestion for the file picker, so that backups of several floors can be told apart.
-internal fun Floor.backupName() =
-    "$property $name".replace(Regex("""[^\p{L}\p{N} _-]"""), "_").take(MAX_FILE_NAME) +
-        " backup.zip"
-
-private fun Maps.writeBackup(uri: Uri, floor: Floor) {
+private fun Maps.zipOf(floor: Floor): ByteArray {
     accept(floor.walkDraft == null, "Keep or discard the interrupted walk first.")
     val clean = floor.forBackup()
     val entries = mutableMapOf<String, ByteArray>()
@@ -60,13 +42,16 @@ private fun Maps.writeBackup(uri: Uri, floor: Floor) {
     if (clean.image) add(PLAN_ENTRY, image(clean))
     clean.surveys.forEachIndexed { i, s -> if (s.geometry) add(geometryEntry(i), cloud(s)) }
     validate(entries)
-    ZipOutputStream(app.contentResolver.openOutputStream(uri, "wt")!!.buffered()).use { zip ->
-        entries.forEach { (name, bytes) ->
+    val out = ByteArrayOutputStream()
+    ZipOutputStream(out).use { zip ->
+        // Each entry is released once written, to hold fewer copies of a large floor.
+        entries.keys.toList().forEach { name ->
             zip.putNextEntry(ZipEntry(name))
-            zip.write(bytes)
+            zip.write(entries.remove(name)!!)
             zip.closeEntry()
         }
     }
+    return out.toByteArray()
 }
 
 // The first free name, so a restored floor can be told apart from the one already here.
@@ -110,8 +95,33 @@ private suspend fun Maps.addBackup(entries: Map<String, ByteArray>, source: Floo
     return "Restored ${floor.name}."
 }
 
+// A chosen backup that needs its passphrase, and why the last try failed.
+internal data class Locked(val uri: Uri, val error: String? = null)
+
+// The entries of the file, or null if it is encrypted and no passphrase was given.
+private fun Maps.read(uri: Uri, passphrase: String?): Map<String, ByteArray>? =
+    app.contentResolver.openInputStream(uri)!!.buffered().use { input ->
+        val start = ByteArray(Long.SIZE_BYTES)
+        input.mark(start.size)
+        var n = 0
+        while (n < start.size) {
+            val more = input.read(start, n, start.size - n)
+            if (more < 0) break
+            n += more
+        }
+        input.reset()
+        when {
+            !isSealed(start) -> readEntries(input) // A backup from before encryption.
+            passphrase == null -> null
+            else -> {
+                val file = input.readAtMost(MAX_SEALED_BYTES, keep = true).second
+                readEntries(unlock(file, passphrase).inputStream())
+            }
+        }
+    }
+
 // One backup or restore at a time, in viewModelScope so that it outlives the activity.
-private fun Maps.archive(work: suspend () -> String) =
+private fun Maps.archive(work: suspend () -> String?) =
     if (!archiving.compareAndSet(expect = false, update = true)) null
     else
         viewModelScope.launch {
@@ -121,86 +131,71 @@ private fun Maps.archive(work: suspend () -> String) =
                 } finally {
                     archiving.value = false
                 }
-            report(outcome)
+            outcome?.let { report(it) }
         }
 
-internal fun Maps.backup(uri: Uri, floor: Floor) = archive {
+// Removes a file that holds no backup. With [onlyIfEmpty], one with older contents is kept.
+private fun Maps.discard(uri: Uri, onlyIfEmpty: Boolean) = runCatching {
+    val resolver = app.contentResolver
+    (!onlyIfEmpty || resolver.openInputStream(uri)!!.use { it.read() } < 0) &&
+        DocumentsContract.deleteDocument(resolver, uri)
+}
+    .getOrDefault(false)
+
+// The picker makes the file before there is anything to put in it.
+internal fun Maps.abandonBackup(uri: Uri) {
+    viewModelScope.launch(Dispatchers.IO) { discard(uri, onlyIfEmpty = true) }
+}
+
+internal fun Maps.backup(uri: Uri, floor: Floor, passphrase: String) = archive {
+    var writing = false
     runCatching {
-        writeBackup(uri, floor)
+        inMemory {
+            // Sealed in full first, so that a failure until here leaves the file as it was.
+            val sealed = seal(zipOf(floor), passphrase.toCharArray())
+            app.contentResolver.openOutputStream(uri, "wt")!!.use {
+                writing = true
+                it.write(sealed)
+            }
+        }
         "Backup saved."
     }
         .getOrElse {
+            val removed = discard(uri, onlyIfEmpty = !writing)
             if (it is CancellationException) throw it
-            if (it is Rejected) "Could not save the backup. ${it.message}"
-            else "Could not save the backup. The file may be incomplete."
+            listOfNotNull(
+                    "Could not save the backup.",
+                    (it as? Rejected)?.message,
+                    if (writing && !removed) "The file may be incomplete; delete it."
+                    else "No backup was saved.".takeIf { _ -> it !is Rejected },
+                )
+                .joinToString(" ")
         }
 }
 
-internal fun Maps.restore(uri: Uri) = archive {
+internal fun Maps.restore(uri: Uri, passphrase: String? = null) = archive {
     var failure = "This is not a valid floor backup."
+    locked.update { it?.copy(error = null) }
     runCatching {
-        val entries = app.contentResolver.openInputStream(uri)!!.use(::readEntries)
-        val floor = validate(entries)
-        failure = "Check free storage, then try again."
-        addBackup(entries, floor)
+        inMemory {
+            val entries = read(uri, passphrase)
+            if (entries == null) {
+                locked.value = Locked(uri)
+                null
+            } else {
+                val floor = validate(entries)
+                failure = "Check free storage, then try again."
+                addBackup(entries, floor).also { locked.value = null }
+            }
+        }
     }
-        // Also an OutOfMemoryError from a hostile file.
+        // Also any other error from a hostile file.
         .getOrElse {
             if (it is CancellationException) throw it
-            "Could not restore. ${if (it is Rejected) it.message else failure} Nothing was added."
+            val reason = if (it is Rejected) it.message else failure
+            val outcome = "Could not restore. $reason Nothing was added."
+            // With a passphrase, the page stays open for another try and shows why.
+            if (passphrase != null) locked.value = Locked(uri, outcome)
+            outcome.takeIf { passphrase == null }
         }
-}
-
-@Suppress("FunctionNaming") // Compose UI entry points use PascalCase.
-@Composable
-internal fun BackupButton(vm: Maps, floor: Floor) {
-    var asking by rememberSaveable { mutableStateOf(false) }
-    val busy by vm.archiving.collectAsStateWithLifecycle()
-    val pick =
-        rememberLauncherForActivityResult(CreateDocument("application/zip")) { uri ->
-            if (uri != null) vm.backup(uri, floor)
-        }
-    FilledTonalButton({ asking = true }, enabled = !busy) {
-        Text(if (busy) "Working…" else "Back up floor")
-    }
-    if (asking)
-        AlertDialog(
-            onDismissRequest = { asking = false },
-            title = { Text("Back up this floor?") },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Text(
-                        "The file is not encrypted. It contains your home layout and readings. " +
-                            "Anyone who has the file can read them."
-                    )
-                    Text(
-                        "Network names, access point IDs, test destinations and settings are " +
-                            "left out."
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton({
-                    asking = false
-                    pick.launch(floor.backupName())
-                }) {
-                    Text("Choose location")
-                }
-            },
-            dismissButton = { TextButton({ asking = false }) { Text("Cancel") } },
-        )
-}
-
-@Suppress("FunctionNaming")
-@Composable
-internal fun RestoreButton(vm: Maps) {
-    val busy by vm.archiving.collectAsStateWithLifecycle()
-    val pick =
-        rememberLauncherForActivityResult(OpenDocument()) { uri ->
-            if (uri != null) vm.restore(uri)
-        }
-    // Providers disagree on the type of a ZIP file; the contents are checked instead.
-    OutlinedButton({ pick.launch(arrayOf("*/*")) }, enabled = !busy) {
-        Text(if (busy) "Working…" else "Restore floor from backup")
-    }
 }

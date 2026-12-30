@@ -20,22 +20,26 @@ Exports cannot be loaded back into the app. Use a backup for that.
 
 ## Back up and restore a floor
 
-A backup is one ZIP file with one floor: its plan, walls, doors, surveys, readings and depth scans. **The file is not encrypted.** It contains your home layout and readings, so keep it somewhere private.
+A backup is one `.whbackup` file with one floor: its plan, walls, doors, surveys, readings and depth scans. It is encrypted with a passphrase. **If you lose the passphrase, nobody can open the backup, and it cannot be reset.** Backups made by earlier builds are plain ZIP files that are **not encrypted**, so keep those somewhere private. PNG, CSV and PLY exports are not encrypted either.
 
 To back up:
 
-1. Open the floor and choose **Details**.
-2. Tap **Back up floor**, read the warning, then tap **Choose location**.
-3. Wait for **Backup saved.** If the app reports an error, do not rely on that file.
+1. Open the floor and choose **Details**, then **Back up floor**.
+2. Write down the passphrase the app shows. Capitals, spaces and hyphens do not matter when you type it back. Or choose **My own** and enter one of at least 12 characters twice. Length alone does not make a passphrase strong.
+3. Tick **I have saved this passphrase**, tap **Choose location** and pick where to save the file.
+4. Wait for **Backup saved.** This can take a few seconds. If the app reports an error, do not rely on that file.
+
+If Android restarts the screen while you are choosing a location, the app has forgotten the passphrase on purpose. It shows a new one: save that one, then tap **Save backup**. The app does not store passphrases.
 
 To restore, for example after a fresh install:
 
 1. On the first screen, tap **Restore floor from backup**.
-2. Pick the ZIP file.
+2. Pick the `.whbackup` file, or a ZIP backup from an earlier build.
+3. For an encrypted file, enter its passphrase and tap **Restore**. A ZIP backup needs none.
 
 Restore always adds a new floor and never changes an existing one. If the name is taken, " (restored)" is added to it.
 
-A backup leaves out network names, access point IDs, test destinations and app settings. Restored readings therefore show **network not verified**. The first new reading binds the survey to the network you are on then, so start a new survey if that may be a different network. A file made by a newer version of the app, a damaged file or a very large floor is refused.
+A backup leaves out network names, access point IDs, test destinations and app settings. Restored readings therefore show **network not verified**. The first new reading binds the survey to the network you are on then, so start a new survey if that may be a different network. A file made by a newer version of the app, a damaged file or a very large floor is refused. Encrypting and opening a backup need 256 MiB of free memory for a moment; the app says so if there is not enough.
 
 Uninstalling or clearing app storage removes the app's private files. Back up each floor you want to keep before doing so.
 

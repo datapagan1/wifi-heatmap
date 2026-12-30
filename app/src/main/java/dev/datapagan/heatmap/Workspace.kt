@@ -58,6 +58,7 @@ fun Workspace(
     scan: (Wall?) -> Unit,
     request: (() -> Unit) -> Unit,
     snackbar: SnackbarHostState,
+    backUp: () -> Unit,
 ) {
     var index by rememberSaveable(f.id) { mutableIntStateOf(f.surveys.lastIndex) }
     val s = f.surveys[index.coerceIn(f.surveys.indices)]
@@ -404,7 +405,7 @@ fun Workspace(
                                     )
                             }
                             "Details" ->
-                                Details(vm, f, s, prefs, bitmap, layer, alpha, activeBand) {
+                                Details(vm, f, s, prefs, bitmap, layer, alpha, activeBand, backUp) {
                                     index = it
                                     change("Survey")
                                 }
@@ -616,6 +617,7 @@ private fun Details(
     layer: Layer,
     alpha: Float,
     band: String?,
+    backUp: () -> Unit,
     select: (Int) -> Unit,
 ) {
     val visible = remember(s, band) { s.filteredByBand(band) }
@@ -685,7 +687,7 @@ private fun Details(
                 Text(kind + if (cloud) " PLY" else "")
             }
         }
-        BackupButton(vm, f)
+        BackupButton(vm, backUp)
     }
     visible.samples.asReversed().take(50).forEach {
         Text(

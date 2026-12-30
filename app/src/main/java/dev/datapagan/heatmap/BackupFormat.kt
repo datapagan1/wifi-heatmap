@@ -56,7 +56,7 @@ internal fun limit(name: String) =
     }
 
 // Counts the bytes actually produced. Sizes declared in the archive are never trusted.
-private fun InputStream.readAtMost(limit: Int, keep: Boolean): Pair<Int, ByteArray> {
+internal fun InputStream.readAtMost(limit: Int, keep: Boolean): Pair<Int, ByteArray> {
     val out = ByteArrayOutputStream()
     val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
     var size = 0

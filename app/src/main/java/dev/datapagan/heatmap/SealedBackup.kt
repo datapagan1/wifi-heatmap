@@ -16,7 +16,7 @@ private const val TAG_BYTES = 16
 private const val HEADER_BYTES = 7 + 1 + SALT_BYTES + NONCE_BYTES
 private const val NONCE_AT = HEADER_BYTES - NONCE_BYTES
 private const val KEY_BYTES = 32
-private const val MIN_PASSPHRASE = 12
+internal const val MIN_PASSPHRASE = 12
 // Fixed by the format, and by the buffer in argon2key.cpp.
 internal const val MAX_PHRASE_BYTES = 1024
 // Argon2 error codes from argon2.h.
@@ -29,7 +29,7 @@ internal const val MAX_SEALED_ZIP = MAX_BACKUP_BYTES + (1 shl 20)
 internal const val MAX_SEALED_BYTES = HEADER_BYTES + MAX_SEALED_ZIP + TAG_BYTES
 
 // The same passphrase can be typed composed or decomposed, depending on the keyboard.
-private fun normalized(passphrase: CharArray) =
+internal fun normalized(passphrase: CharArray) =
     Normalizer.normalize(java.nio.CharBuffer.wrap(passphrase), Normalizer.Form.NFC)
 
 // Argon2id with the cost fixed in argon2key.cpp. It belongs to the format version and is never read
@@ -55,7 +55,7 @@ internal object Argon2 {
 }
 
 // The Java heap can run out too: the whole backup is held in memory.
-private inline fun <T> inMemory(block: () -> T) =
+internal inline fun <T> inMemory(block: () -> T) =
     try {
         block()
     } catch (_: OutOfMemoryError) {
