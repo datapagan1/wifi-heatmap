@@ -4,7 +4,7 @@ WiFi Heatmap is a single-module native Android app written primarily in Kotlin. 
 
 ## Toolchain
 
-Use the repository Gradle wrapper, JDK 21, Android SDK Platform 37.0, Build Tools 36.0.0, platform-tools, NDK 29.0.14206865 and Android Studio or equivalent tooling. The app supports Android 10/API 29 and newer. Check `gradle/libs.versions.toml`, `app/build.gradle.kts`, and the Android CI setup action for pinned versions rather than introducing different local versions. Set `ANDROID_HOME` and install the pinned SDK packages. The repository `ci/quality` tool downloads are currently intended for Linux x86-64; have g++ and Python 3 available. Use CI for the full check suite if your development host differs.
+Use the repository Gradle wrapper, JDK 21, Android SDK Platform 37.1, Build Tools 36.0.0, platform-tools, NDK 29.0.14206865 and Android Studio or equivalent tooling. The app supports Android 10/API 29 and newer. Check `gradle/libs.versions.toml`, `app/build.gradle.kts`, and the Android CI setup action for pinned versions rather than introducing different local versions. Set `ANDROID_HOME` and install the pinned SDK packages. The repository `ci/quality` tool downloads are currently intended for Linux x86-64; have g++ and Python 3 available. Use CI for the full check suite if your development host differs.
 
 ```sh
 ./gradlew assembleDebug

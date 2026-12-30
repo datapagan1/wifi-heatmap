@@ -5,7 +5,7 @@ room = "2.8.5"
 dokka = "2.3.1"
 
 [plugins]
-android = { id = "com.android.application", version = "9.1.1" }
+android = { id = "com.android.application", version = "9.5.3" }
 compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
 ksp = { id = "com.google.devtools.ksp", version = "2.3.16" }

@@ -25,7 +25,7 @@ val appVersionCode = run {
 
 android {
     namespace = "dev.datapagan.heatmap"
-    compileSdk = 37
+    compileSdk { version = release(37) { minorApiLevel = 1 } }
     ndkVersion = "29.0.14206865"
     externalNativeBuild { ndkBuild { path = file("src/main/jni/Android.mk") } }
     defaultConfig {
