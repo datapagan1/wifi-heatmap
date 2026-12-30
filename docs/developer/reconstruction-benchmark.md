@@ -227,3 +227,112 @@ Measured-depth TSDF precision/visible coverage at 10 cm changes from
 from 99.5%/51.1% to 81.8%/35.2%. Same depth samples and parameters in both
 runs. A sparse reconstruction with distorted geometry can produce more
 vertices (1,785 versus 1,523 here); count alone is not a quality metric.
+
+## Predeclared randomized multi-home suite (v1)
+
+The first two homes remain fixed known test cases; their generated RGB/depth/
+normal/label/confidence raster bytes are unchanged. The new suite varies metric
+geometry, appearance and camera path systematically, without hand-picking
+successful reconstructions.
+
+```sh
+python3 tools/reconstruction_fixture.py --split-manifest
+python3 tools/reconstruction_fixture.py /tmp/random-11000 --layout random-11000 --empty
+```
+
+The version-1 split is predeclared: development seeds **11000–11005**,
+held-out **21000–21005**; each has exactly two rectangular three-room,
+two L-shaped three-room and two central-corridor homes. Every home has two
+off-center openings, varied metric dimensions, finite internal wall thickness
+(10, 20 or 30 cm), different yaw/pitch/height/route, and different paint and
+directional brightness. Geometry seed is the ID; appearance seed adds
+10,000,000 and measurement-noise seed adds 20,000,000. Furniture placement
+uses deterministic candidate positions and route clearance, not reconstruction
+results. A custom random seed outside the split is labelled custom and never
+accepted by the split aggregator. A future benchmark expansion should
+introduce a new declared split/version, not silently replace these seeds.
+
+Separate conditions: use the same width/height, `--empty`, `--flat`,
+`--textured` and pose/input/noise policy across every member of a result.
+Default randomized shading differs between homes; flat deliberately gives
+the walls the same paint and disables shading (for the featureless stress case
+leave `--textured` off). Geometry and measured depths/pose remain identical
+across a given home's shading condition. The whole split was structurally
+validated (two openings, walked route never intersecting solid centerlines,
+and all 336 furnished view rasters have valid depth); this is not evaluation
+of a reconstruction method on held-out data.
+
+Generate the development and held-out sets in separate directories. Freeze
+engine/model weights, calibration/gating, grid settings and all other
+thresholds using development only, then evaluate **all** held-out homes once.
+Do not inspect held-out model/geometry scores before freezing. Use the same
+source observations and pose solution across compared engines, or report
+pose-refining variants separately. Every manifest records the split,
+generator version, seeds, topology and actual geometry/appearance choices.
+The suggested broad grid bounds are synthetic fixture-derived convenience;
+a real capture engine must estimate its own bounds from observed data.
+
+### Full-split summary
+
+Run each engine on each generated home. Keep surface and plan JSON scores
+individually named and use matching fixture manifest hashes:
+
+```sh
+python3 tools/reconstruction_suite_summary.py --split development \
+  --surface ./development-scores/surface-*.json \
+  --plan ./development-scores/plan-*.json
+```
+
+Plan results are optional only for engines that do not emit plan proposals;
+do not infer metric planes from appearance-only splats. The aggregator refuses
+missing, duplicate or wrong-split cases, differing render conditions, mixed
+unplanned thickness settings, mismatched surface/plan fixture hashes, or
+different scorer settings. It provides individual home scores, median and
+worst home/value, undefined counts (not treated as perfect precision),
+opening obstruction, path crossings and wall-length ratio deviation alongside
+precision/recall. It does not authenticate engine settings or model weights;
+record the frozen method and its source/pose/evidence provenance separately.
+
+End-to-end development-only smoke run, 64 × 48 empty shaded fixtures, all
+28 views per home, truth poses, fixed sparse TSDF .15 m voxel / .30 m
+truncation / .7 support and default wall proposals. No held-out reconstruction
+was run to set these results:
+
+| Metric | Median over six homes | Worst |
+|---|---:|---:|
+| Surface precision at 10 cm | 98.4% | 95.1% (11000) |
+| Visible coverage at 10 cm | 18.1% | 15.8% (11003) |
+| Surface precision at 20 cm | 99.8% | 98.7% (11000) |
+| Visible coverage at 20 cm | 50.3% | 41.0% (11003) |
+| Wall precision at 15 cm | 98.9% | 90.5% (11003) |
+| Wall recall at 15 cm | 36.1% | 23.9% (11003) |
+
+No proposals crossed a walked path or obstructed a truth opening in those
+six cases, and none declared doors. This is a pipeline sanity check, not a
+full floor plan, real-device measurement, or candidate ranking. Report
+actual runtime/memory for each engine separately (the scorer cannot infer
+them from geometry).
+
+### Controlled spatial sampling profiles
+
+Use the default `--sampling distributed` for the established sparse input,
+`--sampling edges` for only RGB-contrast neighborhoods, and
+`--sampling clustered` for up to four clusters near visible edges.
+The latter two use image luma differences between adjacent pixels (threshold
+8 of 255), a square neighborhood radius 1.5% of the shorter image dimension,
+and for clustered an additional 8% radius around seeded visible edge centers.
+No truth surface labels or depth discontinuities choose edge pixels. They
+try to retain the default distributed sample count but **never fill missing
+samples from outside the eligible regions**. A featureless view can have zero
+measurements. The same per-pixel generated depth noise is used if a pixel is
+selected in two profiles; the region-selection RNG is separate from sensor
+noise. RGB, dense depth/normals, original poses, noise settings and geometry
+are identical across sampling profiles. Each frame reports target and actual
+retained counts; compare those as well as geometry.
+
+These are transparent synthetic stress conditions, not measured ARCore
+point-distribution models. Keep all other settings frozen and run each
+profile as a separate condition across the complete split. The suite
+aggregator rejects mixing profiles. A flat picture may have edge signal at
+the floor/ceiling or furniture boundaries; it does not imply actual phone
+depth is available there. No raw owner recordings are needed for this test.

@@ -1,12 +1,13 @@
 """Score a synthetic fixture surface point set in the known metric anchor frame."""
 import argparse
+import hashlib
 from collections import defaultdict
 import json
 import math
 from pathlib import Path
 import statistics
 
-from reconstruction_fixture import scene, validate_geometry
+from reconstruction_fixture import fixture_condition, scene, validate_geometry
 from tsdf_reference import fixture_file, read_u16
 
 
@@ -118,12 +119,14 @@ def report(directory, points, thresholds, sample_voxel=.05):
     if not (sample_voxel > 0 and math.isfinite(sample_voxel) and
             thresholds and all(t > 0 and math.isfinite(t) for t in thresholds)):
         raise ValueError("Positive finite distance thresholds required")
-    manifest = json.loads((Path(directory) / "fixture.json").read_text())
+    payload = (Path(directory) / "fixture.json").read_bytes()
+    manifest = json.loads(payload)
     layout, thickness = validate_geometry(manifest)
     _, truth = visible_truth(directory, sample_voxel)
     surfaces = scene(manifest["furnished"], thickness, layout)
     sampled = representatives(points, sample_voxel)
     return dict(layout=layout, partition_thickness_m=thickness,
+                fixture_sha256=hashlib.sha256(payload).hexdigest(), condition=fixture_condition(manifest),
                 sample_voxel_m=sample_voxel, raw_vertices=len(points),
                 evaluated_vertices=len(sampled), thresholds=[
         dict(threshold_m=t, precision=precision(sampled, surfaces, t),
