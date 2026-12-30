@@ -58,7 +58,20 @@ class ExportTest {
 
     @Test
     fun csvNeutralizesFormulaPrefixes() {
-        val targets = listOf("\n=1+1", "\uFF1D1+1", "\uFF0B1", "\uFF0D1", "\uFF20A1")
+        val targets =
+            listOf(
+                "=1",
+                "+1",
+                "-1",
+                "@A1",
+                "\t=1",
+                "\r=1",
+                "\n=1+1",
+                "\uFF1D1+1",
+                "\uFF0B1",
+                "\uFF0D1",
+                "\uFF20A1",
+            )
         val s = Survey(samples = targets.map { Sample(Pt(1f, 2f), target = it) })
         val rows = parse(StringWriter().also { csv(s, true, it) }.toString())
         val column = rows[0].indexOf("target")
