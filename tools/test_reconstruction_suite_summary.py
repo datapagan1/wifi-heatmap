@@ -64,6 +64,14 @@ class SuiteSummaryTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"Mixed render"):
             summarize("development",a)
         a=copy.deepcopy(s)
+        a[0]["condition"]["camera_profile"]="walking"
+        with self.assertRaisesRegex(ValueError,"Mixed render"):
+            summarize("development",a)
+        a=copy.deepcopy(s)
+        a[0]["condition"]["texture_profile"]="material"
+        with self.assertRaisesRegex(ValueError,"Material profile requires texture"):
+            summarize("development",a)
+        a=copy.deepcopy(s)
         a[0]["thresholds"][0]["threshold_m"]=.2
         with self.assertRaisesRegex(ValueError,"Mixed surface"):
             summarize("development",a)
