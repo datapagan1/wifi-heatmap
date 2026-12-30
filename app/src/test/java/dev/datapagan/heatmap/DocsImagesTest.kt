@@ -165,7 +165,7 @@ class DocsImagesTest {
 
     @Test
     fun plan() {
-        // Everything but the study, whose first corner has just been tapped.
+        // Everything but the study, which a finger is drawing.
         val corner = Pt(5.75f, 5.75f)
         val drawn =
             listOf(Pt(5.75f, 9f), Pt(0f, 9f), Pt(0f, 0f), Pt(9f, 0f), Pt(9f, 5.75f)).zipWithNext {
@@ -185,8 +185,11 @@ class DocsImagesTest {
             )
         )
         press("Edit")
-        tap(corner)
-        await("First point set.")
+        plan.performTouchInput {
+            down(at(corner, width, height))
+            moveTo(at(Pt(7f, 7f), width, height))
+            moveTo(at(Pt(8.9f, 8.9f), width, height))
+        }
         capture("plan")
     }
 

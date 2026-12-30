@@ -2,8 +2,26 @@
 
 ## Draw a plan
 
-- In New survey select **Draw**. In Edit choose Room and tap opposite corners of a rectangle.
-- Use Wall for two endpoints, Door for an opening in a wall (nominal width 90 cm), and Erase to remove the nearest wall or door within 40 cm of a tap. Undo restores it. The drawing grid snaps in 25 cm steps. A shared wall opening should apply to the shared wall.
+In New survey select **Draw**, then open **Edit**. One finger draws or moves. Two fingers always move and zoom the plan.
+
+| Tool | What to do |
+| --- | --- |
+| **Room** | Drag from one corner to the opposite one. The label shows both sides. |
+| **Wall** | Drag from one end to the other. The label shows length and angle. |
+| **Select** | Tap a wall, or inside a room. Drag it to move it, or drag a round handle to move a corner. |
+| **Door** | Tap a wall to add a 90 cm door. |
+| **Erase** | Tap a wall or door within 40 cm to remove it. A door becomes wall again. |
+
+![Drawing a room in Edit. A label above the finger shows 3.25 m by 3.25 m.](../images/plan.png)
+
+*Simulated example: dragging out the last room of a floor.*
+
+- **Snapping:** ends catch nearby corners first, then walls, then straight and 45 degree lines, then the grid. A ring and a word such as **Corner** show what was caught. The grid is 25 cm, or 5 cm when you zoom in.
+- **Exact sizes:** after drawing or selecting, choose **Set size** to type a length and angle, or both sides of a rectangular room. The arrows move the selection by 5 cm.
+- **Joined walls move together.** A door keeps its width and its place in the wall. If a change would squeeze out a door or cross another wall, the plan shows **Does not fit here**, and letting go changes nothing.
+- **Without dragging:** tap two opposite corners of a room, or both ends of a wall. In Select, tap a corner, then its new place.
+- A room can share part of a longer wall. It then moves along that wall, but not away from it. A room is recognised only when its walls close and no other wall stands inside it. Otherwise select its walls one by one. Deleting a room keeps the walls it shares with the next room.
+- **Scan estimates:** select an orange wall to correct it, then choose **Mark as correct**.
 - Undo/Redo edits. When a save fails, wait for the persistent warning to clear before relying on the operation as durable.
 
 ## Import and calibrate

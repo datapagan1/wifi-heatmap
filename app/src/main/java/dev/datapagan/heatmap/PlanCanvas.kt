@@ -3,7 +3,7 @@ package dev.datapagan.heatmap
 import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.*
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -17,10 +17,17 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.*
 import kotlin.math.*
 
 private const val MAX_DOOR_METERS = 1.2f // a wider opening has no door to swing
+
+private val REACH = 16.dp // how far a finger catches a wall or corner
+private val LABEL_LIFT = 56.dp // clear of the finger
 
 // On an imported plan of any shade: dark lines, each on a white edge.
 private val PLAN_INK = Color(0xff162534)
@@ -43,9 +50,11 @@ fun PlanCanvas(
     reset: Int,
     gap: List<Wall> = emptyList(),
     comparison: Boolean = false,
+    editor: PlanEditor? = null,
     tap: (Pt) -> Unit,
 ) {
-    val (lo, hi) = remember(f, s) { f.bounds(s) }
+    // Fixed until Fit, so the plan does not jump under the finger when a wall changes its size.
+    val (lo, hi) = remember(f.id, s.id, reset) { f.bounds(s) }
     val mid = (lo + hi) * .5f
     var zoom by remember(reset) { mutableFloatStateOf(1f) }
     var pan by remember(reset) { mutableStateOf(Offset.Zero) }
@@ -53,6 +62,8 @@ fun PlanCanvas(
     var showCursor by remember(reset, s.id, mid, comparison) { mutableStateOf(false) }
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
     val currentTap by rememberUpdatedState(tap)
+    val currentEditor by rememberUpdatedState(editor)
+    val measurer = rememberTextMeasurer()
     val theme = MaterialTheme.colorScheme.onSurface
     val color = if (bitmap != null) PLAN_INK else theme
     val accent = if (bitmap != null) Color(PLAN_ACCENT) else MaterialTheme.colorScheme.primary
@@ -64,6 +75,11 @@ fun PlanCanvas(
         }
     fun scale(w: Float, h: Float) =
         max(.01f, .87f * min(w / (hi.x - lo.x), h / (hi.y - lo.y)) * zoom)
+    fun scale(size: IntSize) = scale(size.width.toFloat(), size.height.toFloat())
+    fun plan(at: Offset, size: IntSize): Pt {
+        val pos = at - Offset(size.width / 2f, size.height / 2f) - pan
+        return mid + Pt(pos.x, pos.y) * (1f / scale(size))
+    }
     fun moveCursorTo(point: Pt) {
         cursor = point
         showCursor = true
@@ -102,6 +118,7 @@ fun PlanCanvas(
                 stateDescription = cursorDescription
                 if (!comparison) {
                     onClick("Select cursor position") {
+                        currentEditor?.reach = 0f
                         currentTap(cursor)
                         true
                     }
@@ -142,10 +159,28 @@ fun PlanCanvas(
                 }
                 contentDescription =
                     if (comparison) "Floor plan, survey comparison. Pinch to zoom and drag to pan."
-                    else "Floor plan, ${s.samples.size} readings. Pinch to zoom and drag to pan."
+                    else
+                        "Floor plan, ${s.samples.size} readings. Pinch to zoom and drag to pan" +
+                            if (editor == null) "." else " with two fingers."
             }
-            .pointerInput(reset) {
-                detectTransformGestures { centroid, delta, z, _ ->
+            .pointerInput(mid, lo, hi, reset, s.id) {
+                val drag =
+                    object : PlanDrag {
+                        override fun begin(at: Offset): Boolean {
+                            showCursor = false
+                            currentEditor?.reach = REACH.toPx() / scale(size)
+                            return currentEditor?.begin(plan(at, size)) == true
+                        }
+
+                        override fun move(to: Offset) {
+                            currentEditor?.dragTo(plan(to, size))
+                        }
+
+                        override fun end(keep: Boolean) {
+                            currentEditor?.end(keep)
+                        }
+                    }
+                detectPlanGestures(drag) { centroid, delta, z ->
                     val next = (zoom * z).coerceIn(.35f, 20f)
                     pan +=
                         delta +
@@ -157,12 +192,8 @@ fun PlanCanvas(
             .pointerInput(mid, lo, hi, reset, s.id, comparison) {
                 detectTapGestures {
                     showCursor = false
-                    val pos = it - Offset(size.width / 2f, size.height / 2f) - pan
-                    currentTap(
-                        mid +
-                            Pt(pos.x, pos.y) *
-                                (1f / scale(size.width.toFloat(), size.height.toFloat()))
-                    )
+                    currentEditor?.reach = REACH.toPx() / scale(size)
+                    currentTap(plan(it, size))
                 }
             }
     ) {
@@ -228,7 +259,19 @@ fun PlanCanvas(
             )
         // Dots, unlike the dashes of a gap question, so an estimate does not rely on colour.
         val dots = PathEffect.dashPathEffect(floatArrayOf(1f, 6.dp.toPx()))
-        f.walls.forEach { wall ->
+        val draft = editor?.draft
+        val picked = draft?.picked ?: editor?.picked.orEmpty()
+        val outline = if (picked.size > 2) picked.sides() else picked.zipWithNext(::Wall)
+        outline.forEach {
+            drawLine(
+                accent.copy(.35f),
+                screen(it.a),
+                screen(it.b),
+                14.dp.toPx(),
+                StrokeCap.Round,
+            )
+        }
+        (draft?.walls ?: f.walls).forEach { wall ->
             val a = screen(wall.a)
             val b = screen(wall.b)
             if (wall.door) {
@@ -262,6 +305,16 @@ fun PlanCanvas(
                 drawCircle(Color.White, 5.dp.toPx(), screen(r.p))
                 drawCircle(Color(0xff000000.toInt() or layer.rgb(v)), 3.5.dp.toPx(), screen(r.p))
             }
+        if (editor?.tool == "Select")
+            picked.forEach {
+                drawCircle(Color.White, 9.dp.toPx(), screen(it))
+                drawCircle(accent, 9.dp.toPx(), screen(it), style = Stroke(3.dp.toPx()))
+            }
+        if (draft != null) {
+            if (draft.snap?.to?.word != null)
+                drawCircle(accent, 14.dp.toPx(), screen(draft.at), style = Stroke(3.dp.toPx()))
+            label(measurer, draft.note, screen(draft.at))
+        }
         if (selected != null) {
             drawCircle(Color.White, 10.dp.toPx(), screen(selected), style = Stroke(4.dp.toPx()))
             drawCircle(accent, 10.dp.toPx(), screen(selected), style = Stroke(2.dp.toPx()))
@@ -273,6 +326,28 @@ fun PlanCanvas(
             drawCircle(Color.White, 10.dp.toPx(), at, style = Stroke(3.dp.toPx()))
         }
     }
+}
+
+// Above the finger, or below it near the top edge, and always inside the plan.
+private fun DrawScope.label(measurer: TextMeasurer, text: String, finger: Offset) {
+    val pad = 8.dp.toPx()
+    val words =
+        measurer.measure(
+            text,
+            TextStyle(color = Color.White, fontSize = 16.sp),
+            constraints = Constraints(maxWidth = max(1, (size.width - 4 * pad).toInt())),
+        )
+    val box = Size(words.size.width + 2 * pad, words.size.height + 2 * pad)
+    val lift = LABEL_LIFT.toPx()
+    val above = finger.y - lift - box.height
+    val y = if (above >= pad) above else finger.y + lift
+    val at =
+        Offset(
+            (finger.x - box.width / 2).coerceIn(pad, max(pad, size.width - box.width - pad)),
+            y.coerceIn(pad, max(pad, size.height - box.height - pad)),
+        )
+    drawRoundRect(PLAN_INK, at, box, CornerRadius(pad))
+    drawText(words, topLeft = at + Offset(pad, pad))
 }
 
 @Composable

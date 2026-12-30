@@ -23,6 +23,8 @@ import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.*
 
+private const val EDIT_CONTROLS = .42f // of the height, below the plan
+
 private fun Sample.summary() = buildList {
     Layer.entries.forEach { layer ->
         layer.read(this@summary)?.let { add("${layer.title} ${layer.text(it)}") }
@@ -124,8 +126,18 @@ fun Workspace(
         redo.clear()
         vm.save(f.copy(walls = walls))
     }
+    val editor = remember(f.id, prefs.feet) { PlanEditor(prefs::distance) { tool } }
+    SideEffect {
+        editor.walls = f.walls
+        editor.commit = {
+            selected = null // A tapped point may be on what has just changed.
+            edit(it)
+        }
+    }
+    LaunchedEffect(f.walls) { editor.settle() }
     fun change(next: String) {
         selected = null
+        editor.picked = emptyList()
         inspection = null
         measurementError = null
         mode = next
@@ -178,6 +190,21 @@ fun Workspace(
         job?.start()
     }
 
+    fun selectAt(p: Pt) {
+        val from = selected
+        val corner = editor.cornerAt(p)
+        selected = null
+        if (from != null) {
+            if (!editor.placeCorner(from, p)) message("Does not fit there.")
+        } else if (corner != null) selected = corner else editor.pick(p)
+    }
+    fun drawAt(p: Pt) {
+        val from = selected
+        if (from == null) {
+            editor.picked = emptyList()
+            selected = f.walls.snap(p, editor.reach).p
+        } else if (editor.drawBetween(from, p)) selected = null
+    }
     fun tap(p: Pt) {
         // A comparison has no single reading to select.
         if (job != null || before != null) return
@@ -185,28 +212,21 @@ fun Workspace(
         val a = selected
         when (mode) {
             "Edit" -> {
-                val b = if (tool == "Scale") p else p.snap()
                 when (tool) {
-                    "Erase" ->
-                        f.walls
-                            .minByOrNull { it.distance(p) }
-                            ?.takeIf { it.distance(p) < .4f }
-                            ?.let { edit(f.walls - it) }
+                    "Select" -> selectAt(p)
+                    "Erase" -> edit(f.walls.erased(p))
                     "Door" -> {
                         val walls = f.walls.insertDoor(p)
                         if (walls == f.walls) message("Tap a wall at least 90 cm long.")
                         else edit(walls)
                     }
-                    else ->
-                        if (a == null) selected = b
-                        else if ((a - b).length() > .01f) {
+                    "Scale" ->
+                        if (a == null) selected = p
+                        else if ((a - p).length() > .01f) {
                             selected = null
-                            when (tool) {
-                                "Wall" -> edit((f.walls + Wall(a, b)).resolveOpenings())
-                                "Room" -> edit((f.walls + room(a, b)).resolveOpenings())
-                                "Scale" -> distance = Wall(a, b)
-                            }
+                            distance = Wall(a, p)
                         }
+                    else -> drawAt(p)
                 }
             }
             "Align" ->
@@ -348,9 +368,16 @@ fun Workspace(
                                 )
                             }
                             "Edit" -> {
-                                Choices(listOf("Room", "Wall", "Door", "Erase", "Scale"), tool) {
+                                Choices(
+                                    listOf("Select", "Room", "Wall", "Door", "Erase").let {
+                                        // The first step on an imported plan.
+                                        if (f.image) listOf("Scale") + it else it + "Scale"
+                                    },
+                                    tool,
+                                ) {
                                     tool = it
                                     selected = null
+                                    if (it != "Select") editor.picked = emptyList()
                                 }
                                 gaps.firstOrNull()?.let { gap ->
                                     GapQuestion(
@@ -367,17 +394,26 @@ fun Workspace(
                                 Text(
                                     when (tool) {
                                         "Scale" -> "Tap two points a known distance apart."
-                                        "Room" -> "Tap opposite corners of a room."
+                                        "Room" -> "Drag across a room, or tap two opposite corners."
                                         "Door" -> "Tap a wall to add a door."
                                         "Erase" -> "Tap a wall or door to remove it."
-                                        else -> "Tap the start and end of a wall."
-                                    } + if (selected != null) " First point set." else "",
+                                        "Select" ->
+                                            if (editor.picked.isEmpty())
+                                                "Tap a wall, or inside a room, to select it."
+                                            else
+                                                "Drag it or a corner. Or tap a corner, then its new place."
+                                        else -> "Drag to draw a wall, or tap its two ends."
+                                    } +
+                                        if (selected != null && tool != "Select")
+                                            " First point set."
+                                        else "",
                                     modifier =
                                         Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                                 )
                                 FlowRow {
                                     TextButton(
                                         {
+                                            editor.picked = emptyList()
                                             redo.add(f.walls)
                                             vm.save(f.copy(walls = undo.removeAt(undo.lastIndex)))
                                         },
@@ -387,6 +423,7 @@ fun Workspace(
                                     }
                                     TextButton(
                                         {
+                                            editor.picked = emptyList()
                                             undo.add(f.walls)
                                             vm.save(f.copy(walls = redo.removeAt(redo.lastIndex)))
                                         },
@@ -396,13 +433,13 @@ fun Workspace(
                                     }
                                     TextButton({ selected = null }) { Text("Clear point") }
                                 }
+                                SelectionPanel(editor, prefs, message)
                                 Text(
-                                    "Plan width · ${prefs.distance(f.width)}   /   Snap · ${prefs.distance(.25f)}"
+                                    "Plan width · ${prefs.distance(f.width)}   /   " +
+                                        "Grid · ${prefs.distance(.25f)}, finer when zoomed in"
                                 )
                                 if (f.walls.any { it.estimated })
-                                    Text(
-                                        "Orange walls are approximate. Erase and redraw to correct them."
-                                    )
+                                    Text("Orange walls are approximate. Select one to correct it.")
                             }
                             "Details" ->
                                 Details(vm, f, s, prefs, bitmap, layer, alpha, activeBand, backUp) {
@@ -431,6 +468,7 @@ fun Workspace(
                         reset,
                         gap = gaps.firstOrNull().orEmpty(),
                         comparison = before != null,
+                        editor = editor.takeIf { mode == "Edit" },
                         tap = { tap(it) },
                     )
                     if (before != null && raster?.blank == true)
@@ -461,7 +499,13 @@ fun Workspace(
                     map(Modifier.weight(1f).fillMaxWidth())
                     controls(
                         Modifier.fillMaxWidth()
-                            .heightIn(max = this@BoxWithConstraints.maxHeight * .48f)
+                            .then(
+                                // Fixed while drawing, so a selection does not resize the plan.
+                                this@BoxWithConstraints.maxHeight.let {
+                                    if (mode == "Edit") Modifier.height(it * EDIT_CONTROLS)
+                                    else Modifier.heightIn(max = it * .48f)
+                                }
+                            )
                     )
                 }
         }
