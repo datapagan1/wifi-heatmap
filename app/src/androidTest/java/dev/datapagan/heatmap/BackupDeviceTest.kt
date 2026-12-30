@@ -1,5 +1,9 @@
 package dev.datapagan.heatmap
 
+import android.app.Instrumentation
+import android.content.pm.ApplicationInfo
+import android.os.Bundle
+import androidx.test.platform.app.InstrumentationRegistry
 import java.security.MessageDigest
 import kotlin.random.Random
 import org.junit.Assert.assertArrayEquals
@@ -55,6 +59,14 @@ class BackupDeviceTest {
     // Shows whether the heap holds the largest backup. Running out fails with the memory message.
     @Test
     fun roundTripOfTheLargestBackup() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val flags = instrumentation.targetContext.applicationInfo.flags
+        val heap =
+            "Heap limit ${Runtime.getRuntime().maxMemory() shr 20} MiB, large heap " +
+                "${flags and ApplicationInfo.FLAG_LARGE_HEAP != 0}"
+        val status = Bundle()
+        status.putString(Instrumentation.REPORT_KEY_STREAMRESULT, "\n$heap\n")
+        instrumentation.sendStatus(0, status)
         fun digest(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes)
         var zip: ByteArray? = Random(0).nextBytes(MAX_BACKUP_BYTES)
         val expected = digest(zip!!)
