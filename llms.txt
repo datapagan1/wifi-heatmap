@@ -32,5 +32,5 @@ Canonical documentation is plain Markdown reviewed in the repository. Links belo
 - [AGENTS.md](https://raw.githubusercontent.com/datapagan1/wifi-heatmap/main/AGENTS.md)
 - [CONTRIBUTING.md](https://raw.githubusercontent.com/datapagan1/wifi-heatmap/main/CONTRIBUTING.md)
 - [Kotlin implementation](https://github.com/datapagan1/wifi-heatmap/tree/main/app/src/main/java/dev/datapagan/heatmap)
-- [Native wall fitter](https://raw.githubusercontent.com/datapagan1/wifi-heatmap/main/app/src/main/jni/walls.cpp)
+- [Native wall fitter](https://raw.githubusercontent.com/datapagan1/wifi-heatmap/main/app/src/main/jni/evidence.cpp)
 - [Generated Kotlin reference instructions](https://raw.githubusercontent.com/datapagan1/wifi-heatmap/main/docs/developer/index.md) (HTML artifact from CI for humans; use raw Kotlin source and KDoc for machine-readable implementation)
