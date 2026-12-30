@@ -13,6 +13,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -64,6 +65,7 @@ fun Workspace(
 ) {
     var index by rememberSaveable(f.id) { mutableIntStateOf(f.surveys.lastIndex) }
     val s = f.surveys[index.coerceIn(f.surveys.indices)]
+    var modelOpen by rememberSaveable(f.id, s.id) { mutableStateOf(false) }
     var band by rememberSaveable(s.id) { mutableStateOf<String?>(null) }
     val availableBands = remember(s) { s.availableBands() }
     val activeBand = band?.takeIf { it in availableBands }
@@ -453,11 +455,13 @@ fun Workspace(
                                     }
                                 }
                             }
-                            "Details" ->
+                            "Details" -> {
+                                OutlinedButton({ modelOpen = true }) { Text("View 3D model") }
                                 Details(vm, f, s, prefs, bitmap, layer, alpha, activeBand, backUp) {
                                     index = it
                                     change("Survey")
                                 }
+                            }
                         }
                     }
                 }
@@ -520,6 +524,25 @@ fun Workspace(
                             )
                     )
                 }
+        }
+    }
+    if (modelOpen) {
+        ModelViewer(
+            ModelViewerInput(
+                f,
+                visible,
+                bitmap,
+                ModelStyle(
+                    layer,
+                    prefs.radius,
+                    alpha,
+                    MaterialTheme.colorScheme.surfaceVariant.toArgb(),
+                ),
+                vm.cloud(s).takeIf { s.geometry },
+            ),
+            prefs,
+        ) {
+            modelOpen = false
         }
     }
     if (consent) {

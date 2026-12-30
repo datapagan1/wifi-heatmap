@@ -36,3 +36,10 @@ Walk & Scan is selected by default only after support is confirmed. During the s
 One survey covers one known Wi-Fi network name (SSID). You may roam between access points with the same SSID. Connecting to a different known SSID requires a separate survey. Read [network and measurement limits](metrics.md) before comparing coverage.
 
 Use **Details** to start a new survey on the same saved floor plan; do not overwrite an existing survey to compare before/after changes. Open Layers to switch metrics, tap a measured dot to inspect it, and pinch to zoom or use Fit to recenter. Settings include units, appearance (including OLED Black), interpolation radius and probe options.
+
+
+## View the plan in 3D
+
+Open **Details → View 3D model** to orbit, pan and zoom the selected survey. The floor uses the same metric and band filter as the plan; gray walls are drawn or confirmed, and hatched amber walls are estimates. Doors stay open. Adjust the clearly labelled **assumed height** if needed; the 3D view does not change the saved plan or measure ceiling height.
+
+On a survey with saved depth geometry, turn on **Saved points** for a separate teal point-cloud overlay. It displays the captured coordinates, not a reconstructed furniture mesh. This read-only viewer works offline on drawn, imported and walked plans, including devices without ARCore. Physical geometry accuracy still depends on the scan.
