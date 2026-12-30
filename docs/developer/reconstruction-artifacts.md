@@ -154,7 +154,7 @@ contradicted/free-space band):
 - `floor_y_m` is in the manifest's anchor frame; strictly increasing
   nonnegative height edges are metres above that floor, one band per
   consecutive pair. Counts are nonnegative integers of the declared basis
-  (`cells` or `rays`), not probabilities or independent measurements.
+  (`cells`, `rays` or `pictures`), not probabilities or independent measurements. Picture counts can avoid treating thousands of same-image rays as independent, but pictures can still share pose and scene errors.
   Counts from different engines/bases need not be comparable.
 - Observation basis is `recorded_depth`, `geometry_candidate` or `mixed`.
   Direct or mixed recorded-depth evidence requires declared raw or smoothed
@@ -162,7 +162,9 @@ contradicted/free-space band):
   vs learned-assisted provenance and model hashes; never call a camera
   frustum or learned prediction a directly recorded surface.
 - Surface-only counts, free-space-only counts, conflicting nonzero counts and
-  both zero are distinct. Neither a positive count nor a geometric prediction
+  both zero are distinct. A majority of hits and a minority of noisy free-space
+  observations can coexist; preview must retain and show counts or their ratio,
+  not only the categorical state. Neither a positive count nor a geometric prediction
   confirms a wall. A missing band/span is unknown, not an opening. An unobserved
   region without a declared candidate wall needs separate spatial coverage
   guidance, not an invented wall coordinate.

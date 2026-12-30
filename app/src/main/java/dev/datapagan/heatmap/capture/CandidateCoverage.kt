@@ -81,7 +81,7 @@ internal fun parseCandidateCoverage(
         }
     }
     val countBasis = root.candidateText("count_basis")
-    require(countBasis in setOf("rays", "cells"))
+    require(countBasis in setOf("rays", "cells", "pictures"))
     val floorY = root.getValue("floor_y_m").candidateFiniteNumber()
     val edges = root.getValue("height_edges_m").candidateArray().map { it.candidateFiniteNumber() }
     require(edges.size >= 2 && edges[0] >= 0.0 && edges.zipWithNext().all { (a, b) -> a < b })

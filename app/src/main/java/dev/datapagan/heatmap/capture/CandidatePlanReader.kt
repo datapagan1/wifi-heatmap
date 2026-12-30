@@ -2,6 +2,7 @@ package dev.datapagan.heatmap.capture
 
 import java.io.File
 import java.io.IOException
+import java.io.InterruptedIOException
 import java.security.MessageDigest
 import kotlinx.coroutines.CancellationException
 
@@ -78,6 +79,8 @@ internal fun readCandidatePlan(
         checkedLocalPlan(source, packageRoot, expectedSegment, checkpoint)
     } catch (cancelled: CancellationException) {
         throw cancelled
+    } catch (interrupted: InterruptedIOException) {
+        throw interrupted
     } catch (_: IOException) {
         CandidatePlanRead.Invalid
     } catch (_: IllegalArgumentException) {

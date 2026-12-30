@@ -1,6 +1,7 @@
 package dev.datapagan.heatmap.capture
 
 import java.io.File
+import java.io.InterruptedIOException
 import java.security.MessageDigest
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
@@ -124,6 +125,10 @@ class CandidatePlanTest {
         )
         assertEquals(1, result.plan.walls.size)
         assertTrue(result.plan.doors.isEmpty())
+        // One picture reports a band once even if it includes many correlated depth rays.
+        rewritePlan(root, "{$oneWall,${coverage.replace("\"cells\"", "\"pictures\"")}}")
+        val pictures = readCandidatePlan(source, root, 0) as CandidatePlanRead.FingerprintChecked
+        assertEquals("pictures", pictures.plan.coverage?.countBasis)
     }
 
     @Test
@@ -186,6 +191,9 @@ class CandidatePlanTest {
         }
         assertThrows(InterruptedException::class.java) {
             readCandidatePlan(source, root, 0) { throw InterruptedException() }
+        }
+        assertThrows(InterruptedIOException::class.java) {
+            readCandidatePlan(source, root, 0) { throw InterruptedIOException() }
         }
         File(root, "plan.json").appendText(" ")
         assertSame(CandidatePlanRead.Invalid, readCandidatePlan(source, root, 0))
