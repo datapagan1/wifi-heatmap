@@ -160,17 +160,12 @@ internal fun RecordBar(walk: Walk, enabled: Boolean, choose: () -> Unit) {
     }
     var status by remember(feed) { mutableStateOf("0:00") }
     LaunchedEffect(feed) {
-        walk.keepScreenOn = true
-        try {
-            while (!feed.recording.stopped) {
-                val bytes = withContext(Dispatchers.IO) { feed.recording.bytes() }
-                status = "${timeText(feed.recording.elapsedMs())} · ${sizeText(bytes)}"
-                delay(STATUS_PERIOD_MS)
-            }
-            walk.endRecording()
-        } finally {
-            walk.keepScreenOn = false
+        while (!feed.recording.stopped) {
+            val bytes = withContext(Dispatchers.IO) { feed.recording.bytes() }
+            status = "${timeText(feed.recording.elapsedMs())} · ${sizeText(bytes)}"
+            delay(STATUS_PERIOD_MS)
         }
+        walk.endRecording()
     }
     RecordingStatus(status, walk::endRecording)
 }

@@ -47,6 +47,7 @@ fun WalkScreen(
     var choosing by remember { mutableStateOf(false) }
     var landmarkProgress by remember { mutableStateOf(LandmarkProgress()) }
     var alignmentFrame by remember { mutableStateOf<Long?>(null) }
+    var alignmentLosses by remember { mutableStateOf(0) }
     var transform by remember {
         mutableStateOf(if (landmarks == null) Registration.identity else null)
     }
@@ -100,11 +101,13 @@ fun WalkScreen(
             when (event) {
                 Lifecycle.Event.ON_RESUME -> {
                     active = true
+                    walk.keepScreenOn = true
                     walk.start()
                 }
                 Lifecycle.Event.ON_PAUSE -> {
                     checkpoint(force = true)
                     active = false
+                    walk.keepScreenOn = false
                     walk.stop()
                     if (transform == null) resetAlignment()
                     state = Tracking("Paused")
@@ -115,25 +118,33 @@ fun WalkScreen(
         owner.lifecycle.addObserver(observer)
         onDispose {
             owner.lifecycle.removeObserver(observer)
+            walk.keepScreenOn = false
             walk.release()
         }
     }
     LaunchedEffect(state, ready) {
-        val at = state.freshPosition(SystemClock.elapsedRealtime())
+        val current = walk.latestTracking
+        val at = current.freshPosition(SystemClock.elapsedRealtime())
         if (transform == null) {
-            if (at == null || !state.continuesAlignment(alignmentFrame)) resetAlignment()
-            alignmentFrame = state.observedAtMs?.takeIf { at != null }
+            if (
+                at == null ||
+                    !current.continuesAlignment(alignmentFrame) ||
+                    alignmentLosses != current.health.losses
+            )
+                resetAlignment()
+            alignmentLosses = current.health.losses
+            alignmentFrame = current.observedAtMs?.takeIf { at != null }
         }
         if (at == null) return@LaunchedEffect
         if (ready) {
-            lastGood = state
+            lastGood = current
             if (path.isEmpty() || (at.p - path.last()).length() > .15f) path.add(at.p)
         }
     }
     LaunchedEffect(ready) {
         if (!ready) return@LaunchedEffect
         while (isActive) {
-            val current = state
+            val current = walk.latestTracking
             val at = current.freshPosition(SystemClock.elapsedRealtime())
             if (at != null) {
                 try {
@@ -185,7 +196,9 @@ fun WalkScreen(
     LaunchedEffect(walk.feed, ready) {
         val recording = walk.feed?.recording ?: return@LaunchedEffect
         while (!recording.stopped) {
-            if (!ready || state.freshPosition(SystemClock.elapsedRealtime()) == null) {
+            if (
+                !ready || walk.latestTracking.freshPosition(SystemClock.elapsedRealtime()) == null
+            ) {
                 val reading = runCatching { diag.read(Pt(0f, 0f)) }.getOrNull()
                 recording.complete(recording.wifi(captureWifi(reading, base.ssid, null, null)))
             }
@@ -259,6 +272,7 @@ fun WalkScreen(
                     style = MaterialTheme.typography.titleLarge,
                 )
                 Text("$signal  ·  ${samples.size} readings")
+                Text(state.health.summary(), style = MaterialTheme.typography.bodySmall)
                 Text(base.networkLabel(), style = MaterialTheme.typography.bodySmall)
                 if (transform != null && walk.signalOverlay.renderFailed)
                     Text("AR dots unavailable", style = MaterialTheme.typography.bodySmall)
@@ -312,7 +326,8 @@ fun WalkScreen(
                     Button(
                         enabled = state.freshPosition(SystemClock.elapsedRealtime()) != null,
                         onClick = {
-                            val p = state.freshPosition(SystemClock.elapsedRealtime())?.p
+                            val current = walk.latestTracking
+                            val p = current.freshPosition(SystemClock.elapsedRealtime())?.p
                             if (p == null) {
                                 resetAlignment()
                                 message(
@@ -320,7 +335,10 @@ fun WalkScreen(
                                 )
                                 return@Button
                             }
-                            if (!state.continuesAlignment(alignmentFrame)) {
+                            if (
+                                !current.continuesAlignment(alignmentFrame) ||
+                                    alignmentLosses != current.health.losses
+                            ) {
                                 // This tap may have been intended for B. Require a deliberate new
                                 // A.
                                 resetAlignment()
