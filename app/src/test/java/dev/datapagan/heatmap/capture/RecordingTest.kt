@@ -21,6 +21,7 @@ import java.io.IOException
 import java.nio.ByteBuffer
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
@@ -315,6 +316,30 @@ class RecordingTest {
         assertTrue(wifi[1], wifi[1].startsWith("0,6,1,0,2,UNVERIFIED"))
         assertTrue(wifi[2], wifi[2].startsWith("1,21,1,,,UNAVAILABLE"))
         assertTrue(recording.file("depth.csv").lines()[1].startsWith("0,10,5,5,0,0,RAW"))
+        assertTrue(result!!.drops.isEmpty())
+    }
+
+    @Test
+    fun nothingNewIsAcceptedWhileTheSourcesStop() {
+        val recording = recording()
+        recording.aux(light(10))
+        val early = recording.wifi(CaptureWifi(20, 1, network = CaptureNetwork.UNVERIFIED))
+        recording.onStop {
+            // A callback on another thread that got past its own check just before the stop.
+            thread {
+                recording.aux(light(30))
+                recording.pose(CapturePose(30, 6, 0, CaptureTracking.PAUSED, null, null))
+                recording.wifi(CaptureWifi(30, 1, network = CaptureNetwork.UNVERIFIED))
+                recording.fail(CaptureStream.LIGHT)
+                recording.complete(early)
+            }
+                .join()
+        }
+        recording.finish()
+        fun rows(name: String) = recording.file(name).lines().count { it.isNotEmpty() }
+        assertEquals(1, rows("light.jsonl"))
+        assertEquals(2, rows("wifi.csv")) // With the header; the early one was still completed.
+        assertEquals(1, rows("poses.csv"))
         assertTrue(result!!.drops.isEmpty())
     }
 

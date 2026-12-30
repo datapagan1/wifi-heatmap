@@ -129,22 +129,27 @@ internal fun startRecording(
             streams,
         )
     val thread = HandlerThread("capture-sources").apply { start() }
-    val handler = Handler(thread.looper)
-    val recording = runCatching {
-        Recording(File(recordingsDirectory(context), id), info, onEnd = onEnd)
+    var recording: Recording? = null
+    return runCatching {
+        val handler = Handler(thread.looper)
+        Recording(File(recordingsDirectory(context), id), info, onEnd = onEnd).apply {
+            recording = this
+            onStop { thread.quitSafely() }
+            recordSensors(context, handler)
+            start(CaptureStream.CONNECTED_IDENTITY) { recordIdentity(context, handler) }
+            start(CaptureStream.WIFI_SCAN) { recordScans(context, handler) }
+        }
     }
-        .onFailure { thread.quit() }
+        .onFailure {
+            recording?.stop()
+            thread.quit()
+        }
         .getOrThrow()
-    recording.onStop { thread.quitSafely() }
-    recording.recordSensors(context, handler)
-    recording.start(CaptureStream.CONNECTED_IDENTITY) { recordIdentity(context, handler) }
-    recording.start(CaptureStream.WIFI_SCAN) { recordScans(context, handler) }
-    return recording
 }
 
 /** A source that cannot start is counted, and leaves the others running. */
 private fun Recording.start(stream: CaptureStream, source: Recording.() -> Unit) {
-    if (on(stream)) runCatching { source() }.onFailure { fail(stream) }
+    if (on(stream) && !stopped) runCatching { source() }.onFailure { fail(stream) }
 }
 
 private fun Recording.observe(stream: CaptureStream, read: () -> CaptureAux) {

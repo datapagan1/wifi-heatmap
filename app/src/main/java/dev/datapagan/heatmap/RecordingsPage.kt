@@ -66,7 +66,8 @@ private fun Maps.inUse(run: File) =
     run.name in activeRecordings.value ||
         run.name in recordingDeletions.value ||
         recordingExport.value?.run == run.name ||
-        run.parentFile != recordingsDirectory(app)
+        // Neither a link nor anything but a direct child.
+        run.canonicalFile != File(recordingsDirectory(app).canonicalFile, run.name)
 
 /**
  * Writes [run] as a ZIP to the picked document. A failed or cancelled export removes the document.

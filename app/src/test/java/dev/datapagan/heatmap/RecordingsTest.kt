@@ -22,11 +22,11 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.OutputStream
+import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipInputStream
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -233,26 +233,38 @@ class RecordingsTest {
     @Test
     fun aRunBeingDeletedCannotBeExportedOrDeletedAgain() {
         val run = run("run")
-        // Undispatched, it reserves the run and then waits for the disk.
-        val deletion =
-            CoroutineScope(Dispatchers.Main).launch(start = CoroutineStart.UNDISPATCHED) {
-                vm.deleteRecording(run)
-            }
-        assertEquals(setOf("run"), vm.recordingDeletions.value)
-        // Both before the main thread idles, which lets the deletion finish.
+        vm.recordingDeletions.value = setOf("run")
         runBlocking { vm.deleteRecording(run) }
+        assertEquals("Could not delete the recording.", outcome())
         export(run, ByteArrayOutputStream())
         assertNull(vm.recordingExport.value)
-        assertEquals("Could not delete the recording.", outcome())
         assertTrue(outcome().startsWith("Could not export"))
-        await { deletion.isCompleted }
-        assertTrue(!run.exists() && vm.recordingDeletions.value.isEmpty())
+        assertTrue(run.exists())
+        vm.recordingDeletions.value = emptySet()
+
+        val reserved = mutableListOf<Set<String>>()
+        val watch =
+            CoroutineScope(Dispatchers.Unconfined).launch {
+                vm.recordingDeletions.collect(reserved::add)
+            }
+        runBlocking { vm.deleteRecording(run) }
+        watch.cancel()
+        assertEquals(listOf(emptySet(), setOf("run"), emptySet()), reserved)
+        assertTrue(!run.exists())
         // The document picker may still return to a run that is gone, or to none at all.
-        for (gone in listOf(run, File(root, ""))) {
+        val link = File(root, "link")
+        Files.createSymbolicLink(link.toPath(), app.filesDir.toPath())
+        val wrong = listOf(link, File(root, "."), File(root, ".."), File(root, ""))
+        for (gone in wrong) {
+            runBlocking { vm.deleteRecording(gone) }
+            assertEquals("Could not delete the recording.", outcome())
+        }
+        assertTrue(app.filesDir.exists() && root.exists())
+        for (gone in wrong + run) {
             export(gone, ByteArrayOutputStream())
             assertTrue(outcome().startsWith("Could not export"))
         }
-        assertEquals(3, documents.deleted.size)
+        assertEquals(6, documents.deleted.size)
     }
 
     @Test

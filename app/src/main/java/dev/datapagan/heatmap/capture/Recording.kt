@@ -61,18 +61,14 @@ internal class Recording(
     private val pending = mutableSetOf<PendingWifi>()
     private var poses = emptyList<PoseRef>() // The last two, writer thread only.
     private var ended = false // Whether the writer thread has taken [end].
-    private var closed = false
 
     @Volatile
     var stopped = false
         private set
 
-    init {
-        activeRecordings.update { it + directory.name }
-    }
-
     private val writer =
         thread(name = "capture") {
+            activeRecordings.update { it + directory.name }
             val result = record(availableSpace)
             activeRecordings.update { it - directory.name }
             onEnd(result)
@@ -87,7 +83,7 @@ internal class Recording(
     /** A source could not deliver an observation. */
     @Synchronized
     fun fail(stream: CaptureStream) {
-        if (!closed && on(stream)) drop(stream)
+        if (!stopped && on(stream)) drop(stream)
     }
 
     fun pose(event: CapturePose) =
@@ -144,7 +140,7 @@ internal class Recording(
     @Synchronized
     fun wifi(event: CaptureWifi): PendingWifi {
         val row = PendingWifi(event)
-        if (!closed && on(CaptureStream.WIFI) && reserve(CaptureStream.WIFI, RECORD_BYTES)) {
+        if (!stopped && on(CaptureStream.WIFI) && reserve(CaptureStream.WIFI, RECORD_BYTES)) {
             pending.add(row)
             // Runs in order with the poses, so it sees those recorded before this observation.
             queue.add(
@@ -179,11 +175,10 @@ internal class Recording(
             if (stopped) return
             stopped = true
         }
-        // Without the monitor, so that a source can deliver its last data from its own thread.
+        // Nothing new is accepted from here on. Without the monitor, as this calls the system.
         cleanup.asReversed().forEach { runCatching(it) }
         synchronized(this) {
             pending.toList().forEach { complete(it) }
-            closed = true
             queue.add(end)
         }
     }
@@ -193,7 +188,7 @@ internal class Recording(
 
     @Synchronized
     private fun offer(stream: CaptureStream, bytes: Long, write: (CaptureWriter) -> Unit) {
-        if (!closed && on(stream) && reserve(stream, bytes)) queue.add(Job(stream, bytes, write))
+        if (!stopped && on(stream) && reserve(stream, bytes)) queue.add(Job(stream, bytes, write))
     }
 
     /** Takes [bytes] of the queue, or counts a drop. Call with the monitor held. */
