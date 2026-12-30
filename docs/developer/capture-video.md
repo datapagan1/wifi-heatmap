@@ -1,0 +1,42 @@
+# Extract a recorded camera clip
+
+The experimental [capture format](capture-format.md#camera-only-video) keeps camera-only encoder
+access units and codec configuration in append-only binary files rather than relying on a
+finalized MP4 container on the phone. The standard-library host extractor validates the
+recording, then recovers one selected clip:
+
+```sh
+python3 tools/capture_reader.py ./recording
+python3 tools/capture_video.py ./recording ./clip-0 --clip 0
+```
+
+Choose the zero-based clip ID within the validated clip count. Use an inactive run or an
+immutable copy. The output path must not exist, must be outside the recording directory, and
+its parent must exist. The tool checks actual available storage before writing and creates
+a private directory. It does not modify the source. It removes its partial output on failure.
+
+The directory contains:
+
+| File | Contents |
+| --- | --- |
+| `clip.h264` or `clip.h265` | Original Annex B configuration bytes followed by each complete access unit in the stored **decode order**. No transcoding or invented frames. |
+| `access_units.csv` | All original access-unit fields, including encoder PTS in microseconds, native frame and acquisition elapsed nanoseconds, segment, pose link, keyframe flag and coded-pixel intrinsics. Original source offset is unchanged; `output_offset` gives the absolute byte index of the access unit in the extracted elementary stream. `pose_link_state` is ABSENT, RESOLVED or UNRESOLVED. |
+| `clip.json` | Original clip index fields, configuration byte range in the output, counts, codec and the run's completion/recovery status. |
+
+The JSON summary distinguishes a completed recording from an interrupted one and reports any
+unindexed video bytes at the **run** level. Only fully indexed access units with a valid clip
+configuration are exported. An interrupted recording can omit access units or pose links;
+the output does not invent missing observations. A clip with no complete access units is
+refused. Format validation is structural, not a video decode or authenticated integrity check.
+
+This is an elementary stream, **not an MP4 with original timing**. A compatible decoder may
+play it at an assumed rate. The sidecar preserves the original PTS and acquisition clocks even
+when presentation order differs from decode order. It does not invent DTS, per-sample duration,
+constant frame rate, or native-clock synchronization. When correlating video with pose, depth
+or Wi-Fi observations, use the recorded frame/segment links and timestamps. Do not equate PTS
+with elapsed monotonic time. The recorded rotation is presentation metadata; intrinsics are
+in coded pixel coordinates, not screen coordinates.
+
+Phone recording throughput, simultaneous depth/video capture, and actual interrupted playback
+still require physical-device checks. Extracted video and timestamps are sensitive; share
+them deliberately.
