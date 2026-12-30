@@ -1,0 +1,120 @@
+# Camera-only calibrated stereo pose reference
+
+Issue #239 needs actual visual constraints separate from measured IMU, not
+another filter variant fed the same already-fused ARCore poses. This optional
+host diagnostic estimates metric relative transforms from the public TUM-VI
+stereo rig. It is not a phone stereo requirement, a complete VIO system,
+SLAM, a calibrated uncertainty estimate, or an Android/app engine.
+
+## Inputs and split
+
+Use the calibrated native EuRoC-format
+[room1 512×512 sequence](https://cdn3.vision.in.tum.de/tumvi/exported/euroc/512_16/dataset-room1_512_16.tar)
+and official
+[pinhole/equidistant 512 calibration](https://cvg.cit.tum.de/_media/data/datasets/visual-inertial-dataset/pinhole-equi-512.zip).
+The [TUM-VI dataset site](https://cvg.cit.tum.de/data/datasets/visual-inertial-dataset)
+describes the calibrated timestamps, IMU-frame motion capture and cameras.
+Credit Schubert et al., *The TUM VI Benchmark for Evaluating Visual-Inertial
+Odometry*, IEEE RA-L 2018; dataset CC BY 4.0. No imagery, calibration archive
+or ground truth is included in this repository.
+
+The frontend uses only the native camera indices, synchronized 16-bit grayscale
+images and published calibration. It refuses mismatched native stereo timestamps,
+missing selected files, discontinuous camera timing or inconsistent stereo
+extrinsics. The fixed development window begins at the first synchronized
+camera timestamp at least five seconds from the start, then takes every fifth
+native 20 Hz frame within the following twelve seconds. No camera timestamp or
+image is selected based on mocap, and no score is computed during estimation.
+The example calibration from the official site defines camera/IMU transforms;
+the calibrated mocap was produced with its published dataset calibration,
+so small extrinsic calibration differences may affect the pose score.
+
+## Fixed camera-only baseline
+
+- Use the published fisheye intrinsics to resample each image to a virtual
+  512×512 pinhole image, (f_x=f_y=190), integer-pixel principal point
+  (255.5, 255.5), retaining only the central FOV. Convert each native frame to
+  8 bit using its own 99.5-percentile intensity scale.
+- SIFT up to 2,000 features; mutual two-neighbor ratio test 0.75. Triangulate
+  corresponding left/right points with the known **metric camera-to-camera
+  baseline** (not a fitted scale from mocap). Require 0.2–8 m axial depth in both
+  cameras, at least 1° parallax, under 1 px reprojection error in both views.
+- Match the previous left camera's triangulated features to the next left
+  image and estimate the current-from-previous camera transform with PnP RANSAC
+  (1,000 iterations, 2 px threshold, 0.999 confidence, minimum 16 inliers and
+  35% inlier fraction), iterative refit and renewed positive-depth/reprojection
+  validation. Failed edges are explicit and never silently bridged.
+- Separate monocular baseline on the same pair of left images: mutual SIFT
+  matches and calibrated essential-matrix RANSAC (1.5 px, 0.999 confidence,
+  1,000 iterations); positive-depth recovery must retain at least 16 matches
+  and 35% of the input. This reports rotation and **unit direction only**;
+  it neither borrows stereo scale nor estimates metric position. Direction
+  error is evaluated only for actual translation at least 3 cm; report both
+  eligible and accepted counts. No chain is assembled from unknown scales.
+- Preserve all selected frame timestamps, source file hashes, calibration hash,
+  every edge and rejection reason. The camera-only frontend reads neither
+  motion capture nor IMU measurements. No image, pose or point data are uploaded.
+- The separate scorer uses mocap only after writing the camera-only estimate.
+  Interpolate world-from-IMU to exact camera times using linear position and
+  SO(3) SLERP, transform to the left camera frame, score all accepted relative
+  edges, and score a chained trajectory aligned to the **first** reference pose
+  only (stop that chain at the first failure). No scale fit, no trajectory
+  alignment, no future reference pose used to initialize or correct the frontend.
+
+Use a Python environment with optional NumPy/SciPy/OpenCV-headless/PyYAML.
+From the repository root, using locally extracted native files:
+
+```sh
+python tools/reconstruction_stereo_vo.py estimate /data/dataset-room1_512_16 \
+    /data/pinhole-equi-512/camchain-imucam-imucalib.yaml /tmp/room1-visual.json
+python tools/reconstruction_stereo_vo.py score /tmp/room1-visual.json \
+    /data/dataset-room1_512_16/mav0/mocap0/data.csv
+```
+
+The stereo rig provides metric scale independent of IMU or mocap. A monocular
+phone cannot assume that baseline; metric scale must come from other valid
+constraints. The visual edges also share image frames, so even these camera-only
+relative estimates are **not independent absolute six-dimensional pose
+measurements** for the ESKF. An actual fusion method should model relative
+measurements, cross-correlations and scale; do not pretend a chained visual
+trajectory has freshly independent noise at each timestamp. Raw Android sensor
+and camera clocks/extrinsics remain separately unresolved.
+
+## Observed room1 development run
+
+The full official native tar was downloaded via the TUM CDN. Its MD5
+`51d2b8d93ee4ada47ec0b2d10115dcf8` matches the publisher's sidecar; SHA-256
+`20354392eab5cc82c9770ed29cf0130c5acce0db54a257571499008fb34c398f`.
+Calibration archive SHA-256
+`75a86682894465e1bdf17d922517c559cba5b516599bca5387146a4bf6a97135`;
+calibration YAML SHA-256
+`3a0c0285f4d0a3a1678053b2e5912e3e250e78ac09bd009f6d7d8bba669d5703`.
+Both camera CSVs and 96 selected regular PNG members were verified/extracted
+locally; the native IMU and mocap CSV hashes also match the prior
+[real IMU proxy experiment](reconstruction-tumvi-proxy.md).
+NumPy 2.3.5, OpenCV 5.1.0; 48 stereo pairs (47 consecutive edges),
+timestamps 1520530313199730433 to 1520530324950025714 ns, 249.385–250.579 ms
+apart, metric baseline 0.101087 m. No IMU values are passed to this frontend.
+
+| Metric | Stereo metric PnP | Monocular essential matrix |
+| --- | ---: | ---: |
+| Accepted / attempted relative rotations | 47 / 47 | 41 / 47 |
+| Rotation RMSE / median / max | 0.360° / 0.203° / 1.535° | 3.567° / 0.696° / 9.172° |
+| Relative translation RMSE / median / max | 1.097 / 0.518 / 5.228 cm | not metric |
+| Unit translation direction RMSE / median / max | not scored | 38.67° / 5.79° / 95.61° |
+| Accepted / eligible monocular directions (motion ≥3 cm) | — | 41 / 44 |
+| Chained translation RMSE / median / max | 6.283 / 6.127 / 11.601 cm | no metric chain |
+| Chained rotation RMSE / median / max | 1.007° / 0.767° / 1.862° | no chain |
+| Chained endpoint error | 9.919 cm | — |
+
+Stereo inliers per accepted edge 27–158 (median 71), triangulated previous
+left points 41–226 (median 121). All six monocular rejections were failed
+cheirality. Even the accepted monocular direction can be wrong by 96°; the
+median alone is misleading. Chaining stereo has meaningful cumulative drift
+even though each pair is accurate. The camera-only result was repeated
+byte-for-byte in the same environment (estimate SHA-256
+`71745aa6ab6547027a8b8311693ef4a8e382adca4fb075b994a9b86794906859`).
+Runtime approximately 5.8 s for the 48 pairs on the development CPU,
+excluding archive download/extraction. This is one short development window
+with an actual known stereo baseline; not a model comparison, S24+ validation,
+or proof that an independent camera constraint fusion will improve the app.
