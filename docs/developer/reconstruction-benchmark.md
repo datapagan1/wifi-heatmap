@@ -182,3 +182,48 @@ competition. If later changes use held-out feedback for tuning, introduce a new
 evaluation layout rather than continuing to call this independent. Both scorers
 validate the declared known-layout geometry, retain the layout/partition metadata
 in results, and refuse a development/held-out geometry mismatch.
+
+### Trajectory drift and Wi-Fi spatial projection
+
+Use a separate, source-hash-bound pose override file to assess drift without
+editing the fixture, regenerating sensory data, or altering ground truth:
+
+```sh
+python3 tools/reconstruction_pose.py inject /tmp/heldout /tmp/heldout-drift.json \
+  --translation-m .5 --yaw-deg 6
+python3 tools/reconstruction_pose.py score /tmp/heldout /tmp/heldout-drift.json
+python3 tools/tsdf_reference.py /tmp/heldout /tmp/heldout-drifted.ply \
+  --bounds -4.4 -.4 -3.4 3.4 3.2 4.4 --voxel .15 --truncation .3 --min-weight .7 \
+  --pose-overrides /tmp/heldout-drift.json
+python3 tools/reconstruction_score.py /tmp/heldout /tmp/heldout-drifted.ply
+```
+
+The controlled synthetic perturbation accumulates linearly with distance
+walked: final horizontal translation along the fixed anchor direction
+(0.8, 0, -0.6) and world yaw about each camera position. All views at one
+stop receive the same displacement and yaw bias. Axial depth, RGB, noise,
+intrinsics and truth poses are unchanged. This is a stress test, not a model
+of phone SLAM drift. The reference refuses incomplete pose overrides rather
+than quietly falling back to truth; real capture replay has its own source
+and segment controls.
+
+The scorer accepts alternative pose estimates using the same JSON schema and
+fixture SHA-256; it checks proper inverse rigid matrices, exact segment/pose
+IDs and duplicates. It reports direct absolute metric translation/rotation,
+consecutive relative-pose translation/rotation (without bridging missing
+poses or segments), and horizontal projection error at one synthetic
+Wi-Fi pose link per route stop. Missing estimates are counted. There is no
+alignment, no invented RSSI or claimed RF propagation. The latter is a
+spatial-association test: a later corrected trajectory should move each
+sample only via its own matching pose. Pose optimization is not implemented
+by this diagnostic itself.
+
+Example held-out empty shaded 64 × 48 fixture, fixed 15 cm voxel / 30 cm
+truncation, minimum weight .7: injected final .5 m / 6° gives 0.313 m
+absolute translation RMSE, 3.76° angle RMSE, 0.056 m consecutive relative
+translation RMSE and 0.313 m Wi-Fi horizontal RMSE for 8 linked stops.
+Measured-depth TSDF precision/visible coverage at 10 cm changes from
+96.9%/17.0% with truth poses to 67.1%/10.0% with drift; at 20 cm changes
+from 99.5%/51.1% to 81.8%/35.2%. Same depth samples and parameters in both
+runs. A sparse reconstruction with distorted geometry can produce more
+vertices (1,785 versus 1,523 here); count alone is not a quality metric.

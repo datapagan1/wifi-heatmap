@@ -122,17 +122,25 @@ def fixture_file(directory, name):
     return path
 
 
-def fixture_frames(directory, *, dense_oracle=False):
+def fixture_frames(directory, *, dense_oracle=False, pose_overrides=None):
     """Only explicit oracle mode reads dense truth as input; default uses sparse/confidence."""
     directory = Path(directory)
     manifest = json.loads((directory / "fixture.json").read_text())
     width, height = manifest["width"], manifest["height"]
+    estimates = None
+    if pose_overrides is not None:
+        from reconstruction_pose import load_overrides
+        _, estimates = load_overrides(directory, pose_overrides)
+        if len(estimates) != len(manifest["frames"]):
+            raise ValueError("TSDF pose overrides must cover every fixture frame")
     for frame in manifest["frames"]:
         files = frame["files"]
         key = "depth" if dense_oracle else "sparse"
         depth = read_u16(fixture_file(directory, files[key]), width*height)
         confidence = None if dense_oracle else fixture_file(directory, files["confidence"]).read_bytes()
-        yield depth, width, height, frame["intrinsics"], frame["anchor_to_camera"], confidence
+        matrix = (frame["anchor_to_camera"] if estimates is None else
+                  estimates[(frame["segment"], frame["pose_id"])]["anchor_to_camera"])
+        yield depth, width, height, frame["intrinsics"], matrix, confidence
 
 
 def replay_frames(directory, segment, kind):
@@ -174,13 +182,14 @@ def main():
     parser.add_argument("--segment", type=int)
     parser.add_argument("--kind", choices=("RAW", "SMOOTHED"), default="RAW")
     parser.add_argument("--dense-oracle", action="store_true")
+    parser.add_argument("--pose-overrides", type=Path, help="Explicit synthetic fixture pose estimates")
     args = parser.parse_args()
     if args.output.exists() or args.output.resolve().is_relative_to(args.directory.resolve()):
         parser.error("Choose a new output file outside the source directory.")
-    if args.segment is not None and args.dense_oracle:
-        parser.error("Dense oracle applies only to synthetic fixtures.")
+    if args.segment is not None and (args.dense_oracle or args.pose_overrides is not None):
+        parser.error("Dense oracle and pose overrides apply only to synthetic fixtures.")
     grid = TSDF(args.bounds[:3], args.bounds[3:], args.voxel, args.truncation)
-    frames = (fixture_frames(args.directory, dense_oracle=args.dense_oracle)
+    frames = (fixture_frames(args.directory, dense_oracle=args.dense_oracle, pose_overrides=args.pose_overrides)
               if args.segment is None else replay_frames(args.directory, args.segment, args.kind))
     count = 0
     start = time.monotonic()
@@ -193,6 +202,7 @@ def main():
     write_ply(args.output, points)
     print(json.dumps(dict(frames=count, source="dense_oracle" if args.dense_oracle else
                           ("synthetic_sparse" if args.segment is None else args.kind),
+                          pose_source="overrides" if args.pose_overrides else ("fixture_truth" if args.segment is None else "recorded"),
                           shape=grid.shape, observed_voxels=grid.observed_count(),
                           vertices=len(points), elapsed_s=round(time.monotonic()-start, 3),
                           grid_bytes=len(grid.sums)*grid.sums.itemsize*2)))
