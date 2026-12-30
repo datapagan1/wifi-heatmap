@@ -80,6 +80,7 @@ private class FakePlane(
 /** One ARCore session whose next frame the test sets up. */
 internal class FakeAr {
     var timestamp = 1L
+    var onRotation: () -> Unit = {} // Runs just before the video accepts the frame.
     var upU = -.5f // The texture direction at the top of the screen.
     var pointNs = 10L
     var released = 0
@@ -121,6 +122,7 @@ internal class FakeAr {
                 outputCoordinates: Coordinates2d,
                 outputVertices2d: FloatBuffer,
             ) {
+                onRotation()
                 outputVertices2d.put(floatArrayOf(.5f, .5f, .5f + upU, .5f)).rewind()
             }
 

@@ -1,5 +1,6 @@
 package dev.datapagan.heatmap
 
+import android.app.Instrumentation
 import android.graphics.SurfaceTexture
 import android.media.Image
 import android.media.MediaCodec
@@ -10,13 +11,17 @@ import android.opengl.EGLConfig
 import android.opengl.GLES20
 import android.os.SystemClock
 import android.view.Surface
+import androidx.core.os.bundleOf
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.datapagan.heatmap.capture.CaptureStream
 import dev.datapagan.heatmap.capture.CaptureStreamState
 import dev.datapagan.heatmap.capture.CaptureVideoCodec
-import dev.datapagan.heatmap.capture.CodecEncoder
+import dev.datapagan.heatmap.capture.VideoEncoder
 import dev.datapagan.heatmap.capture.VideoOutput
-import dev.datapagan.heatmap.capture.annexB
+import dev.datapagan.heatmap.capture.complete
+import dev.datapagan.heatmap.capture.hasAnnexBStart
+import dev.datapagan.heatmap.capture.merge
+import dev.datapagan.heatmap.capture.openEncoder
 import dev.datapagan.heatmap.capture.sourceStates
 import dev.datapagan.heatmap.capture.videoAvailable
 import java.nio.ByteBuffer
@@ -24,7 +29,6 @@ import javax.microedition.khronos.egl.EGL10
 import javax.microedition.khronos.egl.EGLContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -44,7 +48,8 @@ private class Encoded : VideoOutput {
     val units = mutableListOf<Triple<ByteArray, Long, Boolean>>()
     var broken = false
 
-    override fun config(bytes: ByteArray) = synchronized(this) { config = bytes }
+    override fun config(codec: CaptureVideoCodec, bytes: ByteArray) =
+        synchronized(this) { config = codec.merge(config, bytes) }
 
     override fun unit(bytes: ByteArray, ptsUs: Long, keyFrame: Boolean): Unit =
         synchronized(this) { units.add(Triple(bytes, ptsUs, keyFrame)) }
@@ -63,12 +68,13 @@ class VideoDeviceTest {
             val context = InstrumentationRegistry.getInstrumentation().targetContext
             val states = sourceStates(context, emptySet(), camera = true, depth = false)
             assertEquals(CaptureStreamState.UNAVAILABLE, states[CaptureStream.VIDEO])
+            report("UNAVAILABLE, no surface encoder")
             return
         }
         val encoded = Encoded()
-        lateinit var encoder: CodecEncoder
+        lateinit var encoder: VideoEncoder
         withContext {
-            encoder = CodecEncoder(WIDTH, HEIGHT, encoded)
+            encoder = openEncoder(WIDTH, HEIGHT, encoded)
             try {
                 repeat(FRAMES) { frame ->
                     encoder.draw((frame + 1) * FRAME_NS) { topWhite(encoder.height, encoder.width) }
@@ -79,21 +85,31 @@ class VideoDeviceTest {
         }
         synchronized(encoded) {
             assertFalse(encoded.broken)
-            assertNotNull(annexB(checkNotNull(encoded.config)))
+            assertTrue(encoder.codec.complete(checkNotNull(encoded.config)))
             assertEquals(
                 (1..FRAMES).map { it * FRAME_NS / 1_000 },
                 encoded.units.map { it.second },
             )
             assertTrue(encoded.units.first().third)
-            encoded.units.forEach { assertNotNull(annexB(it.first)) }
+            encoded.units.forEach { assertTrue(hasAnnexBStart(it.first)) }
             val rows = decode(encoder, checkNotNull(encoded.config), encoded.units)
             assertEquals("Decoded frames", FRAMES, rows.size)
+            report("${encoder.codec} ${encoder.width}x${encoder.height}, ${rows.size} decoded")
             rows.forEach { (first, last) ->
                 assertTrue("The first coded row is not the top: $first, $last", first > BRIGHT)
                 assertTrue("The last coded row is not the bottom: $first, $last", last < DARK)
             }
         }
     }
+
+    // Shown in the log of the emulator job, so that a skipped encoder is not taken for a tested
+    // one.
+    private fun report(text: String) =
+        InstrumentationRegistry.getInstrumentation()
+            .sendStatus(
+                0,
+                bundleOf(Instrumentation.REPORT_KEY_STREAMRESULT to "\nVideo: $text\n"),
+            )
 
     // GL rows count from the bottom.
     private fun topWhite(height: Int, width: Int) {
@@ -108,7 +124,7 @@ class VideoDeviceTest {
 
     /** The mean luma near the first and the last row of each decoded frame. */
     private fun decode(
-        encoder: CodecEncoder,
+        encoder: VideoEncoder,
         config: ByteArray,
         units: List<Triple<ByteArray, Long, Boolean>>,
     ): List<Pair<Int, Int>> {

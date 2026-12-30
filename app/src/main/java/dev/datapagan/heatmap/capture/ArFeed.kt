@@ -87,7 +87,7 @@ private class PlaneShape(
 
 /** Records every new AR frame. GL thread only; images are copied and closed there. */
 @Suppress("TooManyFunctions") // One function per source.
-internal class ArFeed(val recording: Recording, encoder: VideoEncoderFactory = ::CodecEncoder) {
+internal class ArFeed(val recording: Recording, encoder: VideoEncoderFactory = ::openEncoder) {
     private val video = VideoFeed(recording, encoder)
     private var lastFrameNs = 0L
     private val lastDepthNs = mutableMapOf<CaptureDepthKind, Long>()

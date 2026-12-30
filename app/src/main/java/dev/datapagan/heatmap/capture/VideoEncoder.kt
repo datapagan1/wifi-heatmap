@@ -25,21 +25,26 @@ private const val PIXELS_PER_BIT = 5 // 0.2 bits per pixel.
 private const val DRAIN_MS = 500L
 private const val VIEWPORT_VALUES = 4
 
-private class Choice(val info: MediaCodecInfo, val mime: String, val codec: CaptureVideoCodec) {
+internal class Choice(val info: MediaCodecInfo, val mime: String, val codec: CaptureVideoCodec) {
     val video
         get() = checkNotNull(info.getCapabilitiesForType(mime).videoCapabilities)
 }
 
-private fun encoders(mime: String, codec: CaptureVideoCodec) =
-    MediaCodecList(MediaCodecList.REGULAR_CODECS)
-        .codecInfos
-        .filter { info ->
-            info.isEncoder &&
-                info.supportedTypes.any { it.equals(mime, ignoreCase = true) } &&
-                MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface in
-                    info.getCapabilitiesForType(mime).colorFormats
-        }
-        .map { Choice(it, mime, codec) }
+// A codec whose vendor code throws is left out.
+private fun encoders(mime: String, codec: CaptureVideoCodec) = runCatching {
+    MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.toList()
+}
+    .getOrDefault(emptyList())
+    .filter { info ->
+        runCatching {
+                info.isEncoder &&
+                    info.supportedTypes.any { it.equals(mime, ignoreCase = true) } &&
+                    MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface in
+                        info.getCapabilitiesForType(mime).colorFormats
+            }
+            .getOrDefault(false)
+    }
+    .map { Choice(it, mime, codec) }
 
 /** In order of preference: hardware H.265, then H.264 with hardware first. */
 private fun choices() =
@@ -63,33 +68,46 @@ internal fun videoSize(width: Int, height: Int, supported: (Int, Int) -> Boolean
         .firstOrNull { supported(it.first, it.second) }
 }
 
+/** The first of [candidates] that opens. */
+internal fun <T, E : Any> firstWorking(candidates: List<T>, open: (T) -> E): E =
+    candidates.firstNotNullOfOrNull { runCatching { open(it) }.getOrNull() }
+        ?: error("No video encoder")
+
+internal fun openEncoder(textureWidth: Int, textureHeight: Int, output: VideoOutput) =
+    firstWorking(choices()) { CodecEncoder(it, textureWidth, textureHeight, output) }
+
 /** MediaCodec fed through its input surface from the current EGL context. */
 // The encoder interface and the codec callbacks.
 @Suppress("TooManyFunctions")
 internal class CodecEncoder(
+    choice: Choice,
     textureWidth: Int,
     textureHeight: Int,
     private val output: VideoOutput,
 ) : VideoEncoder, MediaCodec.Callback() {
-    override val codec: CaptureVideoCodec
+    override val codec = choice.codec
     override val width: Int
     override val height: Int
     private val media: MediaCodec
     private val thread = HandlerThread("capture-video")
+    private val handler by lazy { Handler(thread.looper) }
+    private val askKeyFrame = Runnable {
+        runCatching {
+            media.setParameters(
+                Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) }
+            )
+        }
+    }
     private var input: Surface? = null
     private var display: EGLDisplay? = null
     private var window: EGLSurface? = null
     private val ended = CountDownLatch(1)
+    private var started = false
     @Volatile private var broken = false
 
     init {
-        val (choice, size) =
-            choices().firstNotNullOf { choice ->
-                videoSize(textureWidth, textureHeight, choice.video::isSizeSupported)?.let {
-                    choice to it
-                }
-            }
-        codec = choice.codec
+        val size =
+            checkNotNull(videoSize(textureWidth, textureHeight, choice.video::isSizeSupported))
         width = size.first
         height = size.second
         val format =
@@ -113,10 +131,15 @@ internal class CodecEncoder(
         media = MediaCodec.createByCodecName(choice.info.name)
         runCatching {
             thread.start()
-            media.setCallback(this, Handler(thread.looper))
+            media.setCallback(this, handler)
             media.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
             input = media.createInputSurface()
             media.start()
+            // Until here a failure only means that the next encoder is tried.
+            synchronized(this) {
+                check(!broken)
+                started = true
+            }
         }
             .onFailure { release() }
             .getOrThrow()
@@ -135,10 +158,19 @@ internal class CodecEncoder(
         try {
             GLES20.glViewport(0, 0, width, height)
             paint()
-            EGLExt.eglPresentationTimeANDROID(current, target, timestampNs)
+            check(EGLExt.eglPresentationTimeANDROID(current, target, timestampNs))
             check(EGL14.eglSwapBuffers(current, target))
         } finally {
-            EGL14.eglMakeCurrent(current, drawn, read, context)
+            if (!EGL14.eglMakeCurrent(current, drawn, read, context)) {
+                // Rather draw nothing than the walk's screen into the video.
+                EGL14.eglMakeCurrent(
+                    current,
+                    EGL14.EGL_NO_SURFACE,
+                    EGL14.EGL_NO_SURFACE,
+                    EGL14.EGL_NO_CONTEXT,
+                )
+                error("The view's surface is gone")
+            }
             val (x, y) = viewport
             val (w, h) = viewport.drop(2)
             GLES20.glViewport(x, y, w, h)
@@ -167,11 +199,8 @@ internal class CodecEncoder(
     }
 
     override fun requestKeyFrame() {
-        runCatching {
-            media.setParameters(
-                Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) }
-            )
-        }
+        handler.removeCallbacks(askKeyFrame)
+        handler.post(askKeyFrame)
     }
 
     override fun close() {
@@ -185,7 +214,7 @@ internal class CodecEncoder(
 
     private fun release() {
         broken = true // A callback that is still queued now fails without counting.
-        window?.let { EGL14.eglDestroySurface(display, it) }
+        window?.let { runCatching { EGL14.eglDestroySurface(display, it) } }
         window = null
         runCatching { media.stop() }
         runCatching { media.release() }
@@ -194,10 +223,14 @@ internal class CodecEncoder(
     }
 
     private fun fail() {
-        if (broken) return
-        broken = true
+        val report =
+            synchronized(this) {
+                if (broken) return
+                broken = true
+                started
+            }
         ended.countDown()
-        output.failed()
+        if (report) output.failed()
     }
 
     override fun onInputBufferAvailable(codec: MediaCodec, index: Int) = Unit
@@ -209,8 +242,13 @@ internal class CodecEncoder(
     ) {
         runCatching {
             val bytes = ByteArray(info.size)
-            checkNotNull(codec.getOutputBuffer(index)).apply { position(info.offset) }.get(bytes)
-            codec.releaseOutputBuffer(index, false)
+            try {
+                checkNotNull(codec.getOutputBuffer(index))
+                    .apply { position(info.offset) }
+                    .get(bytes)
+            } finally {
+                codec.releaseOutputBuffer(index, false)
+            }
             if (bytes.isNotEmpty()) deliver(bytes, info)
             if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) ended.countDown()
         }
@@ -218,7 +256,8 @@ internal class CodecEncoder(
     }
 
     private fun deliver(bytes: ByteArray, info: MediaCodec.BufferInfo) =
-        if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) output.config(bytes)
+        if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0)
+            output.config(this.codec, bytes)
         else
             output.unit(
                 bytes,
@@ -227,14 +266,17 @@ internal class CodecEncoder(
             )
 
     override fun onOutputFormatChanged(codec: MediaCodec, format: MediaFormat) {
-        val sets = ByteArrayOutputStream()
-        // csd-0 and csd-1 hold the parameter sets.
-        listOf("csd-0", "csd-1").forEach { key ->
-            format.getByteBuffer(key)?.duplicate()?.let {
-                sets.write(ByteArray(it.remaining()).also(it::get))
+        runCatching {
+            val sets = ByteArrayOutputStream()
+            // csd-0 and csd-1 hold the parameter sets.
+            listOf("csd-0", "csd-1").forEach { key ->
+                format.getByteBuffer(key)?.duplicate()?.let {
+                    sets.write(ByteArray(it.remaining()).also(it::get))
+                }
             }
+            if (sets.size() > 0) output.config(this.codec, sets.toByteArray())
         }
-        if (sets.size() > 0) output.config(sets.toByteArray())
+            .onFailure { fail() }
     }
 
     override fun onError(codec: MediaCodec, e: MediaCodec.CodecException) = fail()

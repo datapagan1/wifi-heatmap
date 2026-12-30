@@ -89,7 +89,9 @@ internal fun sourceStates(
 internal fun sourceStates(context: Context, off: Set<String>, camera: Boolean, depth: Boolean) =
     context.getSystemService(SensorManager::class.java).let { sensors ->
         val unavailable = buildSet {
-            if (!videoAvailable()) add(CaptureStream.VIDEO)
+            // Asked only if it matters: the vendor's codecs answer this.
+            if (camera && CaptureStream.VIDEO.wire !in off && !videoAvailable())
+                add(CaptureStream.VIDEO)
             if (!camera) addAll(CAMERA_SOURCES)
             if (!depth) addAll(listOf(CaptureStream.RAW_DEPTH, CaptureStream.SMOOTHED_DEPTH))
             SENSORS.forEach { (stream, type) ->

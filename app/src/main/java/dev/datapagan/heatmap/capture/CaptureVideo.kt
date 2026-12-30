@@ -90,7 +90,7 @@ internal sealed class CaptureVideo(val elapsedNs: Long, val segment: Int, val by
     }
 }
 
-private fun hasAnnexBStart(bytes: ByteArray): Boolean {
+internal fun hasAnnexBStart(bytes: ByteArray): Boolean {
     val prefix =
         if (bytes.size > LONG_START && bytes[2] == 0.toByte()) LONG_START - 1 else SHORT_START - 1
     return bytes.size > prefix + 1 &&
