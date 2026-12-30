@@ -1,0 +1,155 @@
+"""Build a local candidate package from one recorded depth source and anchor segment."""
+import argparse
+import hashlib
+import itertools
+import json
+import math
+from pathlib import Path
+import shutil
+import struct
+
+from capture_reader import POSE_FIELDS, integer, read_capture, rows, transform
+from capture_replay import depth_replay, pinhole_transforms
+from reconstruction_artifact import create_manifest, source_identity, verify_manifest
+from reconstruction_wall_proposals import proposals
+from tsdf_reference import TSDF, read_replay_frame, write_ply
+
+
+# Conservative route evidence only. A discontinuity must never create a veto
+# edge across unknown space. These thresholds do not estimate true motion.
+ROUTE_GAP_NS = 250_000_000
+ROUTE_STEP_M = .5
+
+
+def observed_route_edges(source, segment, summary):
+    previous = None
+    last_frame = last_elapsed = None
+    edges = []
+    for row in itertools.islice(rows(source/"poses.csv", POSE_FIELDS, summary["complete"]),
+                                summary["pose_count"]):
+        camera = transform(row)
+        anchor = transform(row,"anchor_")
+        timestamp = integer(row,"frame_ns",optional=True)
+        elapsed = integer(row,"elapsed_ns")
+        if (row["tracking"]!="TRACKING" or integer(row,"segment")!=segment
+                or camera is None or anchor is None or timestamp is None):
+            previous=None
+            continue
+        if (last_frame is not None and (timestamp<=last_frame or elapsed<=last_elapsed)):
+            previous=None
+            continue
+        last_frame,last_elapsed=timestamp,elapsed
+        c2a,_=pinhole_transforms(camera,anchor)
+        xyz=tuple(axis[3] for axis in c2a[:3])
+        if previous is not None:
+            before,when,point=previous
+            if (timestamp-before<=ROUTE_GAP_NS and elapsed-when<=ROUTE_GAP_NS
+                    and math.dist(point,xyz)<=ROUTE_STEP_M):
+                a,b=(point[0],point[2]),(xyz[0],xyz[2])
+                if a!=b:
+                    edges.append((a,b))
+        previous=(timestamp,elapsed,xyz)
+    return edges
+
+
+def reconstruct(source, output, *, segment, kind, bounds, floor_y,
+                voxel=.1, truncation=.25, min_weight=1.):
+    source,output=Path(source),Path(output)
+    if output.exists():
+        raise FileExistsError(output)
+    if (output.resolve().is_relative_to(source.resolve())
+            or source.resolve().is_relative_to(output.resolve())):
+        raise ValueError("Use a new result directory outside the recording")
+    if (kind not in ("RAW","SMOOTHED") or len(bounds)!=6 or not math.isfinite(floor_y)
+            or not math.isfinite(min_weight) or min_weight<=0):
+        raise ValueError("Select exactly one depth source and finite reconstruction settings")
+    inputs=["raw_depth" if kind=="RAW" else "smoothed_depth"]
+    identity=source_identity(source,segment,inputs)
+    summary=read_capture(source)
+    grid=TSDF(bounds[:3],bounds[3:],voxel,truncation)
+    ids=hashlib.sha256()
+    first=last=None
+    with depth_replay(source,segment,(kind,)) as (frames,report):
+        with (source/"depth.bin").open("rb") as payload:
+            for frame in frames:
+                grid.integrate(*read_replay_frame(payload,frame))
+                frame_id=frame["id"]
+                ids.update(struct.pack("<Q",frame_id))
+                if first is None:
+                    first=frame_id
+                last=frame_id
+    if first is None:
+        raise ValueError("No fresh calibrated depth frames for selected segment/source")
+    surface=list(grid.surface_points(min_weight))
+    edges=observed_route_edges(source,segment,summary)
+    plan=proposals(surface,floor_y=floor_y,route_segments=edges)
+    selected=report["by_kind"][kind]
+    partial_reasons=[]
+    if not identity["capture_complete"]:
+        partial_reasons.append("recovered_recording")
+    elif summary.get("reason")!="STOPPED":
+        partial_reasons.append("recording_stop_reason")
+    drops={key:summary.get(key,0) for key in ("dropped_poses","dropped_depth",
+                                               "dropped_"+inputs[0])}
+    if any(drops.values()):
+        partial_reasons.append("recording_reported_drops")
+    if any(selected[key] for key in ("excluded_no_pose","excluded_missing_pose","excluded_no_anchor")):
+        partial_reasons.append("unregistered_depth")
+    if not surface:
+        partial_reasons.append("no_supported_surface")
+    if not plan["walls_xz_m"]:
+        partial_reasons.append("no_wall_candidates")
+    status="partial" if partial_reasons else "complete"
+    settings=dict(bounds_m=list(bounds),voxel_m=voxel,truncation_m=truncation,
+                  min_weight=min_weight,kind=kind,depth_replay=report,
+                  capture_stop_reason=summary.get("reason"),capture_global_drops=drops,
+                  partial_reasons=partial_reasons,
+                  selected_ids_sha256_le_u64=ids.hexdigest(),
+                  first_selected_id=first,last_selected_id=last,
+                  grid_shape=list(grid.shape),observed_voxels=grid.observed_count(),
+                  surface_vertices=len(surface),wall_candidates=len(plan["walls_xz_m"]),
+                  wall_settings=plan["settings"],route_edges=len(edges),
+                  route_max_gap_ns=ROUTE_GAP_NS,route_max_step_m=ROUTE_STEP_M)
+    # Own only this new directory; preserve the immutable source on every path.
+    output.mkdir(mode=0o700)
+    try:
+        write_ply(output/"surface.ply",surface)
+        with (output/"plan.json").open("x",encoding="utf-8") as stream:
+            json.dump(plan,stream,indent=2,allow_nan=False)
+            stream.write("\n")
+        create_manifest(source,output,segment,inputs,"projective-tsdf-wall-face",
+                        "reference-1",settings,status,"recorded",[
+                            dict(kind="surface_points",path="surface.ply",evidence="measured",models=[]),
+                            dict(kind="wall_proposals",path="plan.json",evidence="measured",models=[]),
+                        ])
+        manifest=json.loads((output/"reconstruction.json").read_text())
+        if manifest["source"]!=identity:
+            raise ValueError("Source recording changed during reconstruction")
+        verified=verify_manifest(source,output)
+        return dict(**verified,selected_frames=selected["selected"],
+                    surface_vertices=len(surface),wall_candidates=len(plan["walls_xz_m"]),
+                    route_edges=len(edges))
+    except BaseException:
+        shutil.rmtree(output)
+        raise
+
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source",type=Path)
+    parser.add_argument("output",type=Path)
+    parser.add_argument("--segment",type=int,required=True)
+    parser.add_argument("--kind",choices=("RAW","SMOOTHED"),required=True)
+    parser.add_argument("--bounds",type=float,nargs=6,required=True)
+    parser.add_argument("--floor-y",type=float,required=True)
+    parser.add_argument("--voxel",type=float,default=.1)
+    parser.add_argument("--truncation",type=float,default=.25)
+    parser.add_argument("--min-weight",type=float,default=1.)
+    args=parser.parse_args()
+    print(json.dumps(reconstruct(args.source,args.output,segment=args.segment,kind=args.kind,
+                                bounds=args.bounds,floor_y=args.floor_y,voxel=args.voxel,
+                                truncation=args.truncation,min_weight=args.min_weight),indent=2))
+
+
+if __name__=="__main__":
+    main()

@@ -143,21 +143,26 @@ def fixture_frames(directory, *, dense_oracle=False, pose_overrides=None):
         yield depth, width, height, frame["intrinsics"], matrix, confidence
 
 
+def read_replay_frame(payload, frame):
+    count = frame["width"] * frame["height"]
+    payload.seek(frame["depth_offset"])
+    depth = struct.unpack(f"<{count}H", payload.read(frame["depth_bytes"]))
+    confidence = None
+    if frame["confidence_offset"] is not None:
+        payload.seek(frame["confidence_offset"])
+        confidence = payload.read(frame["confidence_bytes"])
+    return (depth, frame["width"], frame["height"], frame["intrinsics"],
+            frame["anchor_to_camera"], confidence)
+
+
 def replay_frames(directory, segment, kind):
     """Replay one selected source/segment from immutable capture metadata; no mixed grids."""
     from capture_replay import depth_replay
     directory = Path(directory)
     with depth_replay(directory, segment, (kind,)) as (frames, _):
         with (directory / "depth.bin").open("rb") as payload:
-            for f in frames:
-                count = f["width"] * f["height"]
-                payload.seek(f["depth_offset"])
-                depth = struct.unpack(f"<{count}H", payload.read(f["depth_bytes"]))
-                confidence = None
-                if f["confidence_offset"] is not None:
-                    payload.seek(f["confidence_offset"])
-                    confidence = payload.read(f["confidence_bytes"])
-                yield depth, f["width"], f["height"], f["intrinsics"], f["anchor_to_camera"], confidence
+            for frame in frames:
+                yield read_replay_frame(payload, frame)
 
 
 def write_ply(output, points):
