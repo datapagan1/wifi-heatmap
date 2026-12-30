@@ -159,9 +159,20 @@ class SealedBackupTest {
     }
 
     @Test
+    fun overlongPassphrasesAreRefusedBeforeTheKeyIsDerived() {
+        // Two bytes each in UTF-8.
+        val longest = "\u00e4".repeat(MAX_PHRASE_BYTES / 2)
+        assertArrayEquals(plain, open(seal(plain, longest.toCharArray()), longest.toCharArray()))
+        val tooLong = (longest + "a").toCharArray()
+        FakeArgon2.mayDerive = false
+        refused("This passphrase is too long.") { seal(plain, tooLong) }
+        refused("This passphrase is too long.") { open(fixture, tooLong) }
+    }
+
+    @Test
     fun tooLittleMemoryForTheKeyIsReported() {
-        // ARGON2_MEMORY_ALLOCATION_ERROR, ARGON2_THREAD_FAIL and a full Java heap.
-        for (failure in listOf(-22, -33, 1)) {
+        // ARGON2_MEMORY_ALLOCATION_ERROR and a full Java heap.
+        for (failure in listOf(-22, 1)) {
             FakeArgon2.result = failure
             refused(NO_MEMORY) { seal(plain, phrase) }
             refused(NO_MEMORY) { open(fixture) }

@@ -40,7 +40,10 @@ class SealedBackupDeviceTest {
     @Test
     fun opensTheFixtureAndRefusesAWrongPassphraseOrTag() {
         assertArrayEquals(plain, unseal(fixture, PHRASE.toCharArray()))
-        refused { unseal(fixture, "not the passphrase".toCharArray()) }
+        // The empty and the longest passphrase that reach the native code.
+        for (wrong in listOf("not the passphrase", "", "a".repeat(MAX_PHRASE_BYTES))) refused {
+            unseal(fixture, wrong.toCharArray())
+        }
         val flipped = fixture.copyOf()
         flipped[flipped.lastIndex] = (flipped.last().toInt() xor 1).toByte()
         refused { unseal(flipped, PHRASE.toCharArray()) }

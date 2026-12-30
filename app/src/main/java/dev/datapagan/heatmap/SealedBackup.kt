@@ -17,10 +17,11 @@ private const val HEADER_BYTES = 7 + 1 + SALT_BYTES + NONCE_BYTES
 private const val NONCE_AT = HEADER_BYTES - NONCE_BYTES
 private const val KEY_BYTES = 32
 private const val MIN_PASSPHRASE = 12
+// Fixed by the format, and by the buffer in argon2key.cpp.
+internal const val MAX_PHRASE_BYTES = 1024
 // Argon2 error codes from argon2.h.
 private const val ARGON2_OK = 0
 private const val ARGON2_MEMORY_ALLOCATION_ERROR = -22
-private const val ARGON2_THREAD_FAIL = -33
 private const val NO_MEMORY =
     "Your phone did not have enough free memory. Close other apps and try again."
 // A backup's contents plus room for the ZIP's own records.
@@ -47,8 +48,7 @@ internal object Argon2 {
         val key = ByteArray(KEY_BYTES)
         return when (val result = derive(passphrase, salt, key)) {
             ARGON2_OK -> key
-            ARGON2_MEMORY_ALLOCATION_ERROR,
-            ARGON2_THREAD_FAIL -> throw Rejected(NO_MEMORY)
+            ARGON2_MEMORY_ALLOCATION_ERROR -> throw Rejected(NO_MEMORY)
             else -> error("Argon2 error $result")
         }
     }
@@ -66,6 +66,7 @@ private fun cipher(mode: Int, passphrase: String, header: ByteArray): Cipher {
     val utf8 = passphrase.encodeToByteArray()
     var key: ByteArray? = null
     try {
+        accept(utf8.size <= MAX_PHRASE_BYTES, "This passphrase is too long.")
         key = Argon2.key(utf8, header.copyOfRange(magic.size + 1, NONCE_AT))
         return Cipher.getInstance("AES/GCM/NoPadding").apply {
             val nonce = GCMParameterSpec(TAG_BYTES * Byte.SIZE_BITS, header, NONCE_AT, NONCE_BYTES)

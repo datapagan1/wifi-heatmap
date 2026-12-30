@@ -10,8 +10,8 @@ g++ -std=c++17 -Wall -Wextra -Werror -fsanitize=undefined,float-cast-overflow -f
 src=app/src/main/jni/argon2/src
 # The vendored code is unmodified, hence -Wno-type-limits.
 gcc -Wall -Wextra -Werror -Wno-type-limits -O2 -fsanitize=address,undefined -fno-sanitize-recover=all -Iapp/src/main/jni/argon2/include \
-    app/src/test/cpp/argon2_test.cpp "$src"/{argon2,core,ref,encoding,thread,blake2/blake2b}.c \
-    -Wl,--wrap=malloc,--wrap=pthread_create -pthread -lstdc++ -o app/build/host/argon2-test
+    app/src/test/cpp/argon2_test.cpp "$src"/{argon2,core,ref,encoding,blake2/blake2b}.c \
+    -DARGON2_NO_THREADS -Wl,--wrap=malloc -lstdc++ -o app/build/host/argon2-test
 app/build/host/argon2-test
 app/build/host/walls-test
 
