@@ -6,7 +6,7 @@ The authoritative build and review instructions are [CONTRIBUTING.md](https://gi
 
 | Check | What it establishes |
 | --- | --- |
-| ci/quality | Workflow syntax, Kotlin formatting, Detekt, native wall geometry with undefined-behavior checks, and offline Python walk-evaluator tests. |
+| ci/quality | Workflow syntax, Kotlin formatting, Detekt, native wall geometry with undefined-behavior checks, Argon2 vectors and failure paths with address and undefined-behavior checks, vendored-file checksums, and offline Python walk-evaluator tests. |
 | Android CI | Gradle debug build, lint, JVM/Robolectric tests, screenshot verification, coverage report, permission check and secret scanning. |
 | Release-build job | Production-variant unsigned APK/AAB, release lint, APK package/version/SDK/permissions and four native ABIs, archive integrity and SHA256SUMS. No signing credentials. |
 | Android devices | Real Android instrumentation on API 29, 31, 33, 35, 37; standard images without Play/ARCore exercise manual fallback, Android UI and native extraction. |

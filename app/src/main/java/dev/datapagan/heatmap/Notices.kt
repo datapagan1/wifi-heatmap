@@ -44,6 +44,7 @@ private val noticeFiles =
         "Mozilla Public License 2.0" to "MPL-2.0.txt",
         "OkHttp Public Suffix List notice" to "okhttp-psl-NOTICE",
         "LLVM license and exceptions" to "LLVM-LICENSE.txt",
+        "Argon2 license (CC0 1.0 or Apache 2.0)" to "Argon2-LICENSE.txt",
     )
 
 @Suppress("FunctionNaming")
@@ -77,8 +78,9 @@ internal fun NoticesPage(back: () -> Unit) {
                 Text("Public Suffix List corresponding source (OkHttp 5.5.1)")
             }
             Text(
-                "The Public Suffix List is covered by MPL 2.0. The native wall library uses the " +
-                    "Android NDK C++ runtime, licensed with LLVM exceptions."
+                "The Public Suffix List is covered by MPL 2.0. The native library uses the " +
+                    "Android NDK C++ runtime, licensed with LLVM exceptions, and the Argon2 " +
+                    "reference code."
             )
             Text("Resolved library inventory", style = MaterialTheme.typography.titleLarge)
             Text("Includes metadata-only coordinates; not every entry is a separate binary.")

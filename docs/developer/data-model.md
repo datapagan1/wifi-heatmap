@@ -56,3 +56,21 @@ Raise `version` when an older app could not read a new backup, including when a 
 When changing serialized fields, maintain defaults and test historical records. If schema changes become necessary, plan an explicit migration with regression tests; never silently drop private data. Do not persist BSSID or probe destinations unless identifiers are enabled. See [user privacy](../user-guide/privacy-and-recovery.md).
 
 The separate experimental [multimodal capture format](capture-format.md) defines raw depth, observed poses, Wi-Fi events and recovery for acquisition runs; it is not the normal stored survey model.
+
+### Encrypted format (not used yet)
+
+`SealedBackup.kt` can encrypt a backup ZIP with a passphrase. The app does not write or read this format yet: current backups are NOT encrypted.
+
+| Bytes | Contents (version 1) |
+| --- | --- |
+| 0-6 | ASCII `WIFIHMB` |
+| 7 | Version, 1 |
+| 8-23 | Random salt |
+| 24-35 | Random nonce |
+| 36- | AES-256-GCM ciphertext of the ZIP, then the 128-bit tag |
+
+Bytes 0-35 are the associated data. Sealing requires at least 12 characters (Unicode code points after NFC) and a ZIP of at most 65 MiB. A wrong passphrase and a damaged file cannot be told apart.
+
+The 256-bit key is Argon2id, version 0x13, of the NFC-normalized passphrase in UTF-8 and the salt, with 256 MiB of memory, 3 passes and 4 lanes. These are the fixed cost of format version 1: they are not stored in the file, and there is no fallback or per-device setting. A phone that cannot allocate the memory is told so and nothing is produced; Android may instead end the app when memory runs out.
+
+Argon2 is the [reference C code](https://github.com/P-H-C/phc-winner-argon2), tag `20190702` (commit `62358ba2123abd17fccf2a108a301d4b52c01a7c`), unmodified in `app/src/main/jni/argon2/`, used under CC0 1.0 or Apache 2.0. `ci/quality` fails if a file differs from `SHA256SUMS`. To update, copy the same files from the new tag, regenerate `SHA256SUMS`, and update the tag here, in `ci/sbom.py` and, if the licence changed, `compliance/notices/Argon2-LICENSE.txt`. The known vector and an independently computed one must still pass.

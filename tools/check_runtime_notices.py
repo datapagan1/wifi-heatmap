@@ -33,6 +33,9 @@ if __name__ == "__main__":
         check_inventory(Path("app/build/security/runtime.txt"), inventories[0])
         if Path("LICENSE").read_bytes() != Path("compliance/notices/LGPL-2.1.txt").read_bytes():
             raise ValueError("Packaged app license differs from the repository LICENSE")
+        if (Path("app/src/main/jni/argon2/LICENSE").read_bytes()
+                != Path("compliance/notices/Argon2-LICENSE.txt").read_bytes()):
+            raise ValueError("Packaged Argon2 license differs from the vendored one")
     except ValueError as error:
         raise SystemExit(str(error)) from error
     print("Runtime license inventory matches resolved coordinates.")
