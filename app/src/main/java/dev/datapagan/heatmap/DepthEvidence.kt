@@ -121,7 +121,7 @@ internal class DepthEvidence(private val limit: Int = MAX_CELLS) {
         }
     }
 
-    /** A matching genuinely new image is required at the caller; never integrate reprojections. */
+    /** The caller passes each depth image once, with the pose of the frame it was acquired from. */
     fun add(origin: EvidencePoint, surface: EvidencePoint, confidence: Int) {
         frameSampled++
         val range = origin.range(surface)

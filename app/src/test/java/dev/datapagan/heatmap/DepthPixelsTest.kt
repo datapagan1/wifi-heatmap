@@ -4,7 +4,6 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DepthPixelsTest {
@@ -30,11 +29,21 @@ class DepthPixelsTest {
     }
 
     @Test
-    fun onlyFreshMatchingTimestampsAreAccepted() {
-        assertTrue(freshRawDepth(100L, 100L, 50L))
-        assertFalse(freshRawDepth(100L, 100L, 100L))
-        assertFalse(freshRawDepth(110L, 100L, 50L))
-        assertFalse(freshRawDepth(0L, 0L, -1L))
+    fun everyNewDepthImageIsUsedOnceEvenIfItIsLate() {
+        // 30 camera frames a second; every third brings depth that is two frames old.
+        for (late in listOf(0L, 2L)) {
+            var last = 0L
+            var used = 0
+            for (frame in 3L..32L) {
+                val raw = frame / 3 * 3 - late
+                if (freshRawDepth(raw, last)) {
+                    last = raw
+                    used++
+                }
+            }
+            assertEquals(10, used)
+        }
+        assertFalse(freshRawDepth(0, 0))
     }
 
     @Test(expected = IllegalArgumentException::class)

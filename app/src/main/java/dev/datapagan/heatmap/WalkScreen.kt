@@ -47,7 +47,7 @@ fun WalkScreen(
     var confirm by remember { mutableStateOf(false) }
     var choosing by remember { mutableStateOf(false) }
     var trackingReport by remember { mutableStateOf<String?>(null) }
-    var savedReadings by remember { mutableStateOf<Int?>(null) }
+    var saved by remember { mutableStateOf<String?>(null) }
     var landmarkProgress by remember { mutableStateOf(LandmarkProgress()) }
     var alignmentFrame by remember { mutableStateOf<Long?>(null) }
     var alignmentLosses by remember { mutableStateOf(0) }
@@ -236,23 +236,21 @@ fun WalkScreen(
                             val points = walk.cloud.project(alignment, ground)
                             writeCloud(vm.cloud(base), points)
                         }
-                        val route = walk.evidencePath.snapshot()
-                        val estimates =
-                            when {
-                                landmarks != null || walk.evidencePath.saturated -> emptyList()
-                                !walk.depth -> latest.walls
-                                walk.depthEvidence.usable ->
-                                    DepthWalls.extract(walk.rawDepthInput.snapshot(), route)
-                                else -> emptyList()
-                            }
-                        tidyWalls(estimates).clearOfPath(route).map {
+                        walk.estimatedWalls(latest.walls.takeIf { landmarks == null }).map {
                             it.copy(a = alignment.map(it.a), b = alignment.map(it.b))
                         }
                     }
                 val survey = base.copy(samples = mapped, geometry = geometry)
                 val draft = walkDraft(survey, walls, path, landmarks != null)
                 if (vm.saveWalk(draft.recover(f))) {
-                    savedReadings = mapped.size
+                    saved =
+                        "Saved ${mapped.size} readings." +
+                            when {
+                                walk.light -> ""
+                                walls.isEmpty() && landmarks == null ->
+                                    " No walls were found. Add them in Edit, Draw."
+                                else -> " Check orange wall estimates in Edit."
+                            }
                     trackingReport = walk.trackingReport(context)
                 } else {
                     saving = false
@@ -486,20 +484,15 @@ fun WalkScreen(
     trackingReport?.let { report ->
         fun close() {
             trackingReport = null
-            savedReadings?.let {
+            saved?.let {
                 exit()
-                message(
-                    "Saved $it readings." +
-                        if (walk.light) "" else " Check orange wall estimates in Edit."
-                )
+                message(it)
             }
         }
         AlertDialog(
             onDismissRequest = { close() },
             title = {
-                Text(
-                    if (savedReadings != null) "Walk saved · tracking report" else "Tracking report"
-                )
+                Text(if (saved != null) "Walk saved · tracking report" else "Tracking report")
             },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
