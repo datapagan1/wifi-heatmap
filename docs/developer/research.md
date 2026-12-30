@@ -36,6 +36,7 @@ for implementation locations.
 | [Error-state Kalman reference](reconstruction-eskf.md) | Controlled IMU and independent pose observation experiment |
 | [TUM-VI real IMU replay](reconstruction-tumvi-proxy.md) | Real calibrated motion with explicitly simulated pose proxies |
 | [Independent camera pose constraints](reconstruction-stereo-vo.md) | Calibrated stereo metric and monocular direction measurements |
+| [Relative camera and inertial pose filter](reconstruction-relative-eskf.md) | Stochastic pose clone and actual calibrated camera/IMU replay |
 
 See the [physical walk protocol](../walk-validation.md) and
 [beta readiness](beta-readiness.md) for what still needs actual device evidence.
