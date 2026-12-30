@@ -1,4 +1,4 @@
-package dev.datapagan.heatmap
+package dev.datapagan.heatmap.overlay
 
 import com.google.ar.core.Plane
 import com.google.ar.core.Pose

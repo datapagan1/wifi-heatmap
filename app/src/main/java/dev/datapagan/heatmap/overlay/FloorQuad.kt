@@ -1,4 +1,4 @@
-package dev.datapagan.heatmap
+package dev.datapagan.heatmap.overlay
 
 import android.opengl.GLES20.GL_BLEND
 import android.opengl.GLES20.GL_CLAMP_TO_EDGE

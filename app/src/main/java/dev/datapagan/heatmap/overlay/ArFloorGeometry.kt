@@ -1,8 +1,10 @@
-package dev.datapagan.heatmap
+package dev.datapagan.heatmap.overlay
 
 import com.google.ar.core.Plane
 import com.google.ar.core.Pose
 import com.google.ar.core.TrackingState
+import dev.datapagan.heatmap.Pt
+import dev.datapagan.heatmap.Wall
 
 private const val MIN_CAMERA_HEIGHT = .55f
 private const val MAX_CAMERA_HEIGHT = 2.5f
