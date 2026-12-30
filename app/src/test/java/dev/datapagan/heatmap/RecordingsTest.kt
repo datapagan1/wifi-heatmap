@@ -25,6 +25,10 @@ import java.io.OutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipInputStream
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -224,6 +228,31 @@ class RecordingsTest {
         assertEquals("Export cancelled. The partial file was removed.", outcome())
         assertEquals(listOf(uri), documents.deleted)
         assertTrue(run.exists())
+    }
+
+    @Test
+    fun aRunBeingDeletedCannotBeExportedOrDeletedAgain() {
+        val run = run("run")
+        // Undispatched, it reserves the run and then waits for the disk.
+        val deletion =
+            CoroutineScope(Dispatchers.Main).launch(start = CoroutineStart.UNDISPATCHED) {
+                vm.deleteRecording(run)
+            }
+        assertEquals(setOf("run"), vm.recordingDeletions.value)
+        // Both before the main thread idles, which lets the deletion finish.
+        runBlocking { vm.deleteRecording(run) }
+        export(run, ByteArrayOutputStream())
+        assertNull(vm.recordingExport.value)
+        assertEquals("Could not delete the recording.", outcome())
+        assertTrue(outcome().startsWith("Could not export"))
+        await { deletion.isCompleted }
+        assertTrue(!run.exists() && vm.recordingDeletions.value.isEmpty())
+        // The document picker may still return to a run that is gone, or to none at all.
+        for (gone in listOf(run, File(root, ""))) {
+            export(gone, ByteArrayOutputStream())
+            assertTrue(outcome().startsWith("Could not export"))
+        }
+        assertEquals(3, documents.deleted.size)
     }
 
     @Test

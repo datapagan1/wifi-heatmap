@@ -24,7 +24,7 @@ The optional [live AR signal view](../ar-overlay.md) overlays color-coded measur
 
 **Record data** on the walk screen saves what the phone observes for later analysis. It is separate from your survey and starts only when you tap **Start recording**.
 
-It saves camera positions, depth, feature points, detected surfaces, motion and pressure sensors, light, camera calibration, Wi-Fi readings, and the names and IDs of your network and of nearby ones. It saves no photos or video. Each source has its own switch and is on unless your phone lacks it. Network names and nearby networks need precise location, with location turned on in Android; without it the rest is still recorded. Without camera positions, depth cannot be joined into one 3D map.
+It saves camera positions, depth, feature points, detected surfaces, motion and pressure sensors, light, camera calibration, Wi-Fi readings, and the names and IDs of your network and of nearby ones. It saves no photos or video. Each source has its own switch and is on unless your phone lacks it. Network names and nearby networks need precise location, with location turned on in Android; without it the rest is still recorded. If the camera cannot start, only Wi-Fi and phone sensors are recorded. Without camera positions, depth cannot be joined into one 3D map.
 
 The recording stops when you tap **Stop recording**, leave or finish the walk, or leave the app. Pausing the walk does not stop it. If the phone runs out of storage, it stops and keeps what it has. A message then tells you how it ended and whether any data was missed.
 

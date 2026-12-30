@@ -107,7 +107,7 @@ class RecordingTest {
         assertEquals(CaptureStreamState.ENABLED, states[CaptureStream.POSES])
 
         shadowOf(app).denyPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
-        val denied = sourceStates(app, emptySet(), depth = false)
+        val denied = sourceStates(app, emptySet(), camera = true, depth = false)
         assertEquals(CaptureStreamState.PERMISSION_DENIED, denied[CaptureStream.CONNECTED_IDENTITY])
         assertEquals(CaptureStreamState.UNAVAILABLE, denied[CaptureStream.RAW_DEPTH])
         assertEquals(CaptureStreamState.UNAVAILABLE, denied[CaptureStream.GYROSCOPE])
@@ -124,7 +124,7 @@ class RecordingTest {
                 Sensor.TYPE_GYROSCOPE_UNCALIBRATED,
                 Sensor.TYPE_MAGNETIC_FIELD_UNCALIBRATED,
             )) sensors.addSensor(ShadowSensor.newInstance(type))
-        val all = sourceStates(app, emptySet(), depth = true)
+        val all = sourceStates(app, emptySet(), camera = true, depth = true)
         assertEquals(CaptureStreamState.UNAVAILABLE, all[CaptureStream.VIDEO])
         assertTrue(all.minus(CaptureStream.VIDEO).values.all { it == CaptureStreamState.ENABLED })
     }
@@ -225,7 +225,7 @@ class RecordingTest {
 
     private fun started(): Recording {
         shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
-        val states = sourceStates(app, emptySet(), depth = false)
+        val states = sourceStates(app, emptySet(), camera = false, depth = false)
         return startRecording(app, states, CaptureMode.STANDALONE) { result = it }
     }
 
@@ -315,6 +315,22 @@ class RecordingTest {
         assertTrue(wifi[1], wifi[1].startsWith("0,6,1,0,2,UNVERIFIED"))
         assertTrue(wifi[2], wifi[2].startsWith("1,21,1,,,UNAVAILABLE"))
         assertTrue(recording.file("depth.csv").lines()[1].startsWith("0,10,5,5,0,0,RAW"))
+        assertTrue(result!!.drops.isEmpty())
+    }
+
+    @Test
+    fun aReadingThatOutlivesItsPoseIsKeptWithoutIt() {
+        val recording = recording(queued = 10_000_000)
+        val camera = CaptureTransform(1f, 1f, 1f, 0f, 0f, 0f, 1f)
+        fun pose(at: Long) =
+            recording.pose(CapturePose(at, at, 0, CaptureTracking.TRACKING, camera, null))
+        pose(1)
+        val late = recording.wifi(CaptureWifi(2, 1, network = CaptureNetwork.UNVERIFIED))
+        repeat(RECENT_POSE_LINKS) { pose(3L + it) }
+        recording.complete(late, late.event.copy(pingStartNs = 3, pingEndNs = 9_000))
+        recording.finish()
+        val row = recording.file("wifi.csv").lines()[1]
+        assertTrue(row, row.startsWith("0,2,1,,,UNVERIFIED") && "3,9000" in row)
         assertTrue(result!!.drops.isEmpty())
     }
 

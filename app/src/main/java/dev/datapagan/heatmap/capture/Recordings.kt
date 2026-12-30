@@ -93,8 +93,9 @@ internal fun zipRecording(directory: File, out: OutputStream, copied: (Long) -> 
             total += length
             copied(total)
         }
-        val files = directory.listFiles() ?: throw IOException("Recording is not readable")
-        for (file in files.filter { it.isFile }.sortedBy { it.name }) {
+        val files = directory.listFiles().orEmpty().filter { it.isFile }.sortedBy { it.name }
+        if (files.isEmpty()) throw IOException("Recording is not readable")
+        for (file in files) {
             zip.putNextEntry(ZipEntry("${directory.name}/${file.name}"))
             file.inputStream().use { input ->
                 generateSequence { input.read(buffer).takeIf { it >= 0 } }.forEach(::write)

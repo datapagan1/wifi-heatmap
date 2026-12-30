@@ -81,6 +81,7 @@ private class FakeAr {
     var timestamp = 1L
     var pointNs = 10L
     var released = 0
+    var detached = 0
     var acquired = 0
     var anchorState = TrackingState.TRACKING
     var all = emptyList<Plane>()
@@ -135,7 +136,9 @@ private class FakeAr {
 
                     override fun getTrackingState() = anchorState
 
-                    override fun detach() = Unit
+                    override fun detach() {
+                        detached++
+                    }
                 }
             }
 
@@ -202,6 +205,9 @@ class ArFeedTest {
         )
         // Depth that is not ready is not a loss; a failure is.
         assertEquals(mapOf(CaptureStream.SMOOTHED_DEPTH to 2L), result!!.drops)
+        assertEquals(0, ar.detached) // Left to the GL thread.
+        repeat(2) { feed.release() }
+        assertEquals(1, ar.detached)
     }
 
     @Test

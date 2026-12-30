@@ -22,6 +22,7 @@ import androidx.lifecycle.*
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.datapagan.heatmap.capture.ArFeed
 import dev.datapagan.heatmap.capture.CaptureMode
+import dev.datapagan.heatmap.capture.sourceStates
 import dev.datapagan.heatmap.capture.startRecording
 import kotlin.math.*
 import kotlinx.coroutines.*
@@ -427,11 +428,13 @@ fun WalkScreen(
     if (choosing)
         RecordSheet(
             prefs.recordingOff,
-            walk.depth,
+            walk,
             { vm.settings(prefs.copy(recordingOff = it)) },
-            { streams ->
+            {
                 choosing = false
                 val mode = if (landmarks == null) CaptureMode.STANDALONE else CaptureMode.ALIGNED
+                // Read again: permission, location or the camera may have changed since.
+                val streams = sourceStates(context, prefs.recordingOff, walk.running, walk.depth)
                 if (active && !saving)
                     walk.feed =
                         ArFeed(

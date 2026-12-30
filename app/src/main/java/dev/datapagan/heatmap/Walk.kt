@@ -108,7 +108,10 @@ class Walk(private val activity: Activity, val notify: (Tracking) -> Unit) :
     private var lastDepth = 0L
     private var floor: Float? = null
     private var walls = emptyList<Wall>()
-    @Volatile private var running = false
+    @Volatile
+    internal var running = false
+        private set
+
     @Volatile private var generation = 0L
     private var requested = false
     val cloud = Voxels()
@@ -161,10 +164,16 @@ class Walk(private val activity: Activity, val notify: (Tracking) -> Unit) :
         }
     }
 
-    fun stop() {
-        // Leaving the walk or the app ends a recording.
-        feed?.recording?.stop()
+    fun endRecording() {
+        val old = feed ?: return
         feed = null
+        old.recording.stop()
+        // The GL thread owns its anchor. It takes queued events before it pauses.
+        queueEvent(old::release)
+    }
+
+    fun stop() {
+        endRecording() // Leaving the walk or the app ends it.
         if (!running) return
         running = false
         generation++

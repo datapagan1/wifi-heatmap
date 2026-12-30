@@ -162,12 +162,13 @@ internal class Recording(
         if (pending.remove(row))
             queue.add(
                 Job(CaptureStream.WIFI, RECORD_BYTES) {
-                    it.wifi(event.copy(poseId = row.poseId))
+                    // The pose may have become too old to link while the ping ran.
+                    it.wifi(event.copy(poseId = row.poseId?.takeIf(it::remembers)))
                 }
             )
     }
 
-    /** [action] runs when the recording stops, or now if it has. */
+    /** [action] runs when the recording stops, the latest one first, or now if it has. */
     fun onStop(action: () -> Unit) {
         val late = synchronized(this) { stopped.also { if (!it) cleanup.add(action) } }
         if (late) action()
@@ -179,7 +180,7 @@ internal class Recording(
             stopped = true
         }
         // Without the monitor, so that a source can deliver its last data from its own thread.
-        cleanup.forEach { runCatching(it) }
+        cleanup.asReversed().forEach { runCatching(it) }
         synchronized(this) {
             pending.toList().forEach { complete(it) }
             closed = true

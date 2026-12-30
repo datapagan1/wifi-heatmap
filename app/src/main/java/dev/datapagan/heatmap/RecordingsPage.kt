@@ -48,6 +48,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -60,15 +61,19 @@ internal data class RecordingExport(val run: String, val done: Long, val total: 
         get() = if (total > 0) (done.toFloat() / total).coerceAtMost(1f) else 0f
 }
 
+// Main thread, as is every change to what it reads, so that no action can start in between.
 private fun Maps.inUse(run: File) =
-    run.name in activeRecordings.value || recordingExport.value?.run == run.name
+    run.name in activeRecordings.value ||
+        run.name in recordingDeletions.value ||
+        recordingExport.value?.run == run.name ||
+        run.parentFile != recordingsDirectory(app)
 
 /**
  * Writes [run] as a ZIP to the picked document. A failed or cancelled export removes the document.
  * Runs in viewModelScope and reports through vm.error, so the outcome outlives the activity.
  */
 internal fun Maps.exportRecording(uri: Uri, run: File) {
-    val refused = run.name in activeRecordings.value || recordingExport.value != null
+    val refused = inUse(run) || recordingExport.value != null
     if (!refused) recordingExport.value = RecordingExport(run.name, 0, 0)
     val job = viewModelScope.launch {
         val result = runCatching {
@@ -106,10 +111,17 @@ internal fun Maps.exportRecording(uri: Uri, run: File) {
     if (!refused) recordingExportJob = job
 }
 
-/** Removes one run that is neither being recorded nor exported. */
+/** Removes one run that is not being recorded, exported or deleted. Main thread. */
 internal suspend fun Maps.deleteRecording(run: File) {
-    val deleted = !inUse(run) && withContext(Dispatchers.IO) { run.deleteRecursively() }
-    if (!deleted) report("Could not delete the recording.")
+    val free = !inUse(run)
+    if (free) recordingDeletions.update { it + run.name }
+    val deleted =
+        try {
+            free && withContext(Dispatchers.IO) { run.deleteRecursively() }
+        } finally {
+            if (free) recordingDeletions.update { it - run.name }
+        }
+    if (!deleted) report("Could not delete the recording.") // Waits for the user.
 }
 
 private fun SavedRecording.title() =
@@ -141,6 +153,7 @@ internal fun RecordingsPage(vm: Maps, back: () -> Unit) {
     val context = LocalContext.current
     val root = remember { recordingsDirectory(context) }
     val active by activeRecordings.collectAsStateWithLifecycle()
+    val removing by vm.recordingDeletions.collectAsStateWithLifecycle()
     val export by vm.recordingExport.collectAsStateWithLifecycle()
     var runs by remember { mutableStateOf<List<SavedRecording>?>(null) }
     var deletions by remember { mutableIntStateOf(0) }
@@ -164,7 +177,9 @@ internal fun RecordingsPage(vm: Maps, back: () -> Unit) {
             val id = run.directory.name
             RecordingEntry(
                 run,
-                recording = id in active,
+                busy =
+                    if (id in active) "Still being recorded or saved"
+                    else "Deleting…".takeIf { id in removing },
                 export = export,
                 cancel = { vm.recordingExportJob?.cancel() },
                 save = { warning = id },
@@ -215,7 +230,7 @@ private fun DeleteWarning(run: SavedRecording, dismiss: () -> Unit, delete: () -
 @Composable
 private fun RecordingEntry(
     run: SavedRecording,
-    recording: Boolean,
+    busy: String?,
     export: RecordingExport?,
     cancel: () -> Unit,
     save: () -> Unit,
@@ -230,7 +245,7 @@ private fun RecordingEntry(
             Modifier.semantics { heading() },
             style = MaterialTheme.typography.titleMedium,
         )
-        Text(if (recording) "Still being recorded or saved" else run.details())
+        Text(busy ?: run.details())
         if (mine != null) {
             LinearProgressIndicator({ mine.fraction }, Modifier.fillMaxWidth())
             Text("Exporting… ${(mine.fraction * PERCENT).toInt()}%")
@@ -240,14 +255,14 @@ private fun RecordingEntry(
                 FilledTonalButton(
                     save,
                     Modifier.semantics { contentDescription = "Export recording of $title" },
-                    enabled = !recording && export == null,
+                    enabled = busy == null && export == null,
                 ) {
                     Text("Export")
                 }
                 TextButton(
                     delete,
                     Modifier.semantics { contentDescription = "Delete recording of $title" },
-                    enabled = !recording,
+                    enabled = busy == null,
                 ) {
                     Text("Delete")
                 }

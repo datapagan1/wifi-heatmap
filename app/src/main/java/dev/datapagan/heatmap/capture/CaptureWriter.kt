@@ -296,6 +296,9 @@ private constructor(
         }
     }
 
+    /** Whether pose [id] is recent enough to link to. */
+    fun remembers(id: Long) = poseLinks[poseSlot(id)]?.id == id
+
     private fun requireTrackedPose(id: Long): PoseLink {
         val link = poseLinks[poseSlot(id)]
         require(link != null && link.id == id && link.tracked) {

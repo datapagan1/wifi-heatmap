@@ -43,9 +43,10 @@ import dev.datapagan.heatmap.capture.CaptureStreamState
 import dev.datapagan.heatmap.capture.CaptureWifi
 import dev.datapagan.heatmap.capture.RecordingOutcome
 import dev.datapagan.heatmap.capture.RecordingResult
-import dev.datapagan.heatmap.capture.recordingsDirectory
 import dev.datapagan.heatmap.capture.sourceStates
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 private const val MEGABYTE = 1_000_000.0
 private const val MS_PER_SECOND = 1000
@@ -162,19 +163,16 @@ internal fun RecordBar(walk: Walk, enabled: Boolean, choose: () -> Unit) {
         walk.keepScreenOn = true
         try {
             while (!feed.recording.stopped) {
-                status =
-                    "${timeText(feed.recording.elapsedMs())} · ${sizeText(feed.recording.bytes())}"
+                val bytes = withContext(Dispatchers.IO) { feed.recording.bytes() }
+                status = "${timeText(feed.recording.elapsedMs())} · ${sizeText(bytes)}"
                 delay(STATUS_PERIOD_MS)
             }
-            walk.feed = null
+            walk.endRecording()
         } finally {
             walk.keepScreenOn = false
         }
     }
-    RecordingStatus(status) {
-        feed.recording.stop()
-        walk.feed = null
-    }
+    RecordingStatus(status, walk::endRecording)
 }
 
 @Suppress("FunctionNaming")
@@ -189,17 +187,18 @@ internal fun RecordingStatus(status: String, stop: () -> Unit) {
 @Composable
 internal fun RecordSheet(
     off: Set<String>,
-    depth: Boolean,
+    walk: Walk,
     setOff: (Set<String>) -> Unit,
-    start: (Map<CaptureStream, CaptureStreamState>) -> Unit,
+    start: () -> Unit,
     cancel: () -> Unit,
 ) {
     val context = LocalContext.current
+    val camera = walk.running
     // Changes after a permission answer, so that the states are read again.
     var asked by remember { mutableIntStateOf(0) }
     val permission = rememberLauncherForActivityResult(RequestMultiplePermissions()) { asked++ }
-    val states = remember(off, depth, asked) { sourceStates(context, off, depth) }
-    val saved = remember { recordingsDirectory(context).listFiles()?.size ?: 0 }
+    val states =
+        remember(off, camera, walk.depth, asked) { sourceStates(context, off, camera, walk.depth) }
     BackHandler(onBack = cancel)
     Surface(Modifier.fillMaxSize()) {
         Column(
@@ -218,13 +217,15 @@ internal fun RecordSheet(
             )
             Text(
                 "Export or delete recordings in Settings, Recordings. Clearing the app's " +
-                    "storage or uninstalling also removes them. Saved so far: $saved.",
+                    "storage or uninstalling also removes them.",
                 style = MaterialTheme.typography.bodySmall,
             )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button({ start(states) }) { Text("Start recording") }
+                Button(start) { Text("Start recording") }
                 TextButton(cancel) { Text("Cancel") }
             }
+            if (!camera)
+                Text("The camera is not tracking, so only Wi-Fi and phone sensors are recorded.")
             if (CaptureStreamState.PERMISSION_DENIED in states.values) {
                 Text("Network names need precise location. Without it the rest is recorded.")
                 OutlinedButton({
@@ -257,7 +258,7 @@ private fun SourceSwitch(stream: CaptureStream, state: CaptureStreamState, set: 
         when {
             state == CaptureStreamState.UNAVAILABLE ->
                 if (stream == CaptureStream.WIFI_SCAN) "Turn on location in Android settings"
-                else "Not available on this phone"
+                else "Not available"
             state == CaptureStreamState.PERMISSION_DENIED -> "Needs precise location"
             stream == CaptureStream.POSES && !on -> "Depth cannot be joined into one 3D map"
             else -> null

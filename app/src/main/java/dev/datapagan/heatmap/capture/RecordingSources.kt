@@ -54,6 +54,19 @@ private val SENSORS =
         CaptureStream.MAGNETOMETER_UNCALIBRATED to Sensor.TYPE_MAGNETIC_FIELD_UNCALIBRATED,
     )
 
+/** Sources that exist only while ARCore runs. */
+private val CAMERA_SOURCES =
+    setOf(
+        CaptureStream.POSES,
+        CaptureStream.TRACKING,
+        CaptureStream.LIGHT,
+        CaptureStream.CAMERA_INTRINSICS,
+        CaptureStream.FEATURE_POINTS,
+        CaptureStream.PLANES,
+        CaptureStream.RAW_DEPTH,
+        CaptureStream.SMOOTHED_DEPTH,
+    )
+
 private val NEEDS_LOCATION = setOf(CaptureStream.CONNECTED_IDENTITY, CaptureStream.WIFI_SCAN)
 
 /** What the manifest says about each source at the start. [off] holds switched-off wire names. */
@@ -71,10 +84,12 @@ internal fun sourceStates(
         }
     }
 
-internal fun sourceStates(context: Context, off: Set<String>, depth: Boolean) =
+/** [camera] is whether ARCore runs, [depth] whether it can measure depth. */
+internal fun sourceStates(context: Context, off: Set<String>, camera: Boolean, depth: Boolean) =
     context.getSystemService(SensorManager::class.java).let { sensors ->
         val unavailable = buildSet {
             add(CaptureStream.VIDEO) // Not recorded yet.
+            if (!camera) addAll(CAMERA_SOURCES)
             if (!depth) addAll(listOf(CaptureStream.RAW_DEPTH, CaptureStream.SMOOTHED_DEPTH))
             SENSORS.forEach { (stream, type) ->
                 if (sensors.getDefaultSensor(type) == null) add(stream)
@@ -113,13 +128,17 @@ internal fun startRecording(
             mode,
             streams,
         )
-    val recording = Recording(File(recordingsDirectory(context), id), info, onEnd = onEnd)
     val thread = HandlerThread("capture-sources").apply { start() }
     val handler = Handler(thread.looper)
+    val recording = runCatching {
+        Recording(File(recordingsDirectory(context), id), info, onEnd = onEnd)
+    }
+        .onFailure { thread.quit() }
+        .getOrThrow()
+    recording.onStop { thread.quitSafely() }
     recording.recordSensors(context, handler)
     recording.start(CaptureStream.CONNECTED_IDENTITY) { recordIdentity(context, handler) }
     recording.start(CaptureStream.WIFI_SCAN) { recordScans(context, handler) }
-    recording.onStop { thread.quitSafely() }
     return recording
 }
 
@@ -129,7 +148,7 @@ private fun Recording.start(stream: CaptureStream, source: Recording.() -> Unit)
 }
 
 private fun Recording.observe(stream: CaptureStream, read: () -> CaptureAux) {
-    runCatching(read).onSuccess(::aux).onFailure { fail(stream) }
+    if (!stopped) runCatching(read).onSuccess(::aux).onFailure { fail(stream) }
 }
 
 private fun Recording.recordSensors(context: Context, handler: Handler) {
@@ -299,6 +318,7 @@ private fun Recording.recordScans(context: Context, handler: Handler) {
     val receiver =
         object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
+                if (stopped) return
                 val requested = waiting
                 waiting = false
                 // After a failed scan Android repeats its last results. They are not new. A refused
@@ -333,8 +353,9 @@ private fun Recording.recordScans(context: Context, handler: Handler) {
                 // False means that Android refused, usually because of its limit on scans.
                 waiting = runCatching { wifi.startScan() }.getOrDefault(false)
                 if (!waiting) fail(CaptureStream.WIFI_SCAN)
-                handler.postDelayed(this, SCAN_PERIOD_MS)
+                if (!stopped) handler.postDelayed(this, SCAN_PERIOD_MS)
             }
         }
     handler.post(request)
+    onStop { handler.removeCallbacks(request) }
 }

@@ -10,6 +10,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import dev.datapagan.heatmap.capture.recordingsDirectory
 import java.io.File
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -45,6 +48,7 @@ class RecordingUiTest {
         ui.onNodeWithText("Record data").performClick()
         await("Start recording")
         assertTrue(ui.onAllNodesWithText("Camera video").fetchSemanticsNodes().isEmpty())
+        ui.onNodeWithText("The camera is not tracking", substring = true).assertExists()
         ui.onNodeWithText("Start recording").performScrollTo().performClick()
         await("Stop recording")
         ui.onNodeWithText("Stop recording").assertIsDisplayed()
@@ -84,6 +88,18 @@ class RecordingUiTest {
         startRecording()
         ui.mainClock.autoAdvance = false
         ui.onNodeWithText("Manual").performScrollTo().performClick()
-        assertTrue(finished().size == 2)
+        val runs = finished()
+        assertTrue(runs.size == 2)
+        // ARCore is disabled here, so nothing may claim to come from it.
+        for (run in runs) {
+            val streams =
+                Json.parseToJsonElement(File(run, "manifest.json").readText())
+                    .jsonObject["streams"]!!
+                    .jsonObject
+                    .mapValues { it.value.jsonPrimitive.content }
+            val missing = setOf("poses", "tracking", "light", "camera_intrinsics", "planes")
+            assertTrue("$streams", missing.all { streams[it] == "UNAVAILABLE" })
+            assertTrue("$streams", streams["wifi"] == "ENABLED")
+        }
     }
 }

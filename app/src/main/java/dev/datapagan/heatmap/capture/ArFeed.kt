@@ -85,7 +85,7 @@ private class PlaneShape(
     val polygon: FloatArray,
 )
 
-/** Records every new AR frame. Called on the GL thread; images are copied and closed there. */
+/** Records every new AR frame. GL thread only; images are copied and closed there. */
 @Suppress("TooManyFunctions") // One function per source.
 internal class ArFeed(val recording: Recording) {
     private var lastFrameNs = 0L
@@ -97,31 +97,31 @@ internal class ArFeed(val recording: Recording) {
     private val planeIds = mutableMapOf<Plane, Long>()
     private var planeSegment: Int? = null
 
-    init {
-        recording.onStop { anchor?.detach() }
+    fun release() {
+        anchor?.detach()
+        anchor = null
     }
 
-    fun frame(session: Session, frame: Frame, groundY: Float?, alignment: Registration?) =
-        synchronized(recording) {
-            if (recording.stopped || frame.timestamp <= lastFrameNs) return@synchronized
-            lastFrameNs = frame.timestamp
-            val now = SystemClock.elapsedRealtimeNanos()
-            anchor(session, frame.camera)
-            val f = ArFrame(frame, now, segment)
-            record(CaptureStream.TRACKING) { tracking(f) }
-            record(CaptureStream.LIGHT) { light(f) }
-            record(CaptureStream.CAMERA_INTRINSICS) { intrinsics(f) }
-            // The pose goes first, so that this frame's depth can link to it.
-            record(CaptureStream.POSES) { pose(f, groundY, alignment) }
-            record(CaptureStream.FEATURE_POINTS) { points(f) }
-            record(CaptureStream.PLANES) { planes(session, f) }
-            record(CaptureStream.RAW_DEPTH) {
-                depth(f, CaptureDepthKind.RAW) { frame.acquireRawDepthImage16Bits() }
-            }
-            record(CaptureStream.SMOOTHED_DEPTH) {
-                depth(f, CaptureDepthKind.SMOOTHED) { frame.acquireDepthImage16Bits() }
-            }
+    fun frame(session: Session, frame: Frame, groundY: Float?, alignment: Registration?) {
+        if (recording.stopped || frame.timestamp <= lastFrameNs) return
+        lastFrameNs = frame.timestamp
+        val now = SystemClock.elapsedRealtimeNanos()
+        anchor(session, frame.camera)
+        val f = ArFrame(frame, now, segment)
+        record(CaptureStream.TRACKING) { tracking(f) }
+        record(CaptureStream.LIGHT) { light(f) }
+        record(CaptureStream.CAMERA_INTRINSICS) { intrinsics(f) }
+        // The pose goes first, so that this frame's depth can link to it.
+        record(CaptureStream.POSES) { pose(f, groundY, alignment) }
+        record(CaptureStream.FEATURE_POINTS) { points(f) }
+        record(CaptureStream.PLANES) { planes(session, f) }
+        record(CaptureStream.RAW_DEPTH) {
+            depth(f, CaptureDepthKind.RAW) { frame.acquireRawDepthImage16Bits() }
         }
+        record(CaptureStream.SMOOTHED_DEPTH) {
+            depth(f, CaptureDepthKind.SMOOTHED) { frame.acquireDepthImage16Bits() }
+        }
+    }
 
     private inline fun record(stream: CaptureStream, action: () -> Unit) {
         if (!recording.on(stream)) return
