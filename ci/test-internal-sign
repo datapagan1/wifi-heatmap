@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Exercise the exact signing path on CI's debug APK, with a fresh throwaway key only.
+# No internal-test environment/secret is available to this regular Android job.
+set -euo pipefail
+umask 077
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+apk=app/build/outputs/apk/debug/app-debug.apk
+keytool -genkeypair -storetype PKCS12 -keystore "$work/test.p12" \
+    -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 2 \
+    -dname 'CN=THROWAWAY TEST ONLY' -storepass android -keypass android
+digest=$(keytool -exportcert -storetype PKCS12 -keystore "$work/test.p12" \
+    -alias androiddebugkey -storepass android | sha256sum | cut -d' ' -f1)
+key=$(base64 -w0 "$work/test.p12")
+# Simulated event context for this disposable rehearsal, not a workflow permission override.
+sign() {
+    GITHUB_EVENT_NAME=push GITHUB_REF=refs/heads/main \
+        DEBUG_KEYSTORE_B64="$key" DEBUG_CERT_SHA256="$1" bash ci/internal-test-sign "$apk" "$2"
+}
+if sign "$(printf '%064d' 0)" "$work/wrong"; then
+    echo 'Wrong certificate fingerprint was accepted' >&2
+    exit 1
+fi
+[[ ! -e $work/wrong ]]
+sign "$digest" "$work/first"
+sign "$digest" "$work/second"
+cmp "$work/first/CERT-SHA256" "$work/second/CERT-SHA256"
+[[ $(cat "$work/first/CERT-SHA256") == "$digest" ]]
+# A non-main event must never sign, even with correct throwaway credentials.
+if GITHUB_EVENT_NAME=pull_request GITHUB_REF=refs/pull/1/merge \
+    DEBUG_KEYSTORE_B64="$key" DEBUG_CERT_SHA256="$digest" \
+    bash ci/internal-test-sign "$apk" "$work/pr"; then
+    echo 'Non-main event was accepted' >&2
+    exit 1
+fi
+[[ ! -e $work/pr ]]
+echo 'Repeatable throwaway test signing passed'
