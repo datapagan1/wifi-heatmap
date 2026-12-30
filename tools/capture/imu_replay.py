@@ -1,14 +1,13 @@
 """Private, immutable Android IMU replay index; no camera/IMU calibration implied."""
 
 import argparse
-from contextlib import contextmanager
 import heapq
 import json
+from contextlib import contextmanager
 from pathlib import Path
 
 from tools.capture.reader import MAX_AUX_RECORD_BYTES, read_capture, read_json, validate_aux
 from tools.capture.source import digest, signature
-
 
 SOURCES = {
     "accelerometer": ("m/s^2", 3),

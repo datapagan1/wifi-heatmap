@@ -1,11 +1,11 @@
 """Conservative offline wall-face proposals from fused XYZ; no inferred room/door closure."""
 
 import argparse
-from collections import defaultdict
 import json
 import math
-from pathlib import Path
 import random
+from collections import defaultdict
+from pathlib import Path
 
 from tools.evaluation.plan_score import crosses
 from tools.evaluation.surface_score import read_ply

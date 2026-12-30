@@ -5,6 +5,7 @@ import json
 import math
 from pathlib import Path
 
+from tools.evaluation.plan_score import plan_report
 from tools.evaluation.pose import (
     angle_error,
     load_overrides,
@@ -13,8 +14,8 @@ from tools.evaluation.pose import (
     pose_report,
     position,
 )
-from tools.evaluation.plan_score import plan_report
-from tools.evaluation.surface_score import read_ply, report as surface_report
+from tools.evaluation.surface_score import read_ply
+from tools.evaluation.surface_score import report as surface_report
 
 
 def apply(matrix, point):

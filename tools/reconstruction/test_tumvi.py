@@ -1,9 +1,9 @@
 import importlib.util
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 
-from tools.reconstruction.tumvi import read_csv, evaluate, IMU_HEADER, POSE_HEADER
+from tools.reconstruction.tumvi import IMU_HEADER, POSE_HEADER, evaluate, read_csv
 
 
 @unittest.skipUnless(

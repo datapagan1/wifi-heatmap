@@ -1,14 +1,14 @@
 """Export depth observations from one stable-anchor segment to binary PLY (not fused)."""
 
 import argparse
-from array import array
 import csv
-from contextlib import contextmanager
 import itertools
 import json
-from pathlib import Path
 import shutil
 import struct
+from array import array
+from contextlib import contextmanager
+from pathlib import Path
 
 from tools.capture.reader import (
     DEPTH_FIELDS,

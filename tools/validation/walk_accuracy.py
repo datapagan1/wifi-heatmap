@@ -74,7 +74,10 @@ def evaluate(samples, stops, imported=False):
         report["loop_drift_m"] = abs(observed[-1] - observed[0])
 
     if imported:
-        register = lambda p: p
+
+        def register(p):
+            return p
+
         start = 0
     else:
         start = 2
@@ -87,7 +90,9 @@ def evaluate(samples, stops, imported=False):
         report["anchor_distance_error_m"] = abs(abs(measured) - abs(reference))
         # Unit rotation and translation only. Never fit scale or use held-out samples.
         rotation = (reference / abs(reference)) / (measured / abs(measured))
-        register = lambda p: stops[0].reference + rotation * (p - observed[0])
+
+        def register(p):
+            return stops[0].reference + rotation * (p - observed[0])
 
     errors = [
         abs(register(p) - stop.reference)

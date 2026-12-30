@@ -2,19 +2,19 @@ import csv
 import hashlib
 import json
 import math
-from pathlib import Path
 import shutil
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
-from tools.capture.reader import DEPTH_FIELDS, POSE_FIELDS, frame_points, pose_point
 from tools.capture.depth_replay import (
     depth_replay,
     pinhole_transforms,
     source_signature,
     write_index,
 )
+from tools.capture.reader import DEPTH_FIELDS, POSE_FIELDS, frame_points, pose_point
 
 
 def apply(matrix, point):

@@ -1,11 +1,11 @@
 import hashlib
 import json
-from pathlib import Path
 import struct
 import tempfile
 import unittest
-from unittest.mock import patch
 import zipfile
+from pathlib import Path
+from unittest.mock import patch
 
 from . import backup_trial_fixture
 from .backup_trial_fixture import (

@@ -4,8 +4,8 @@ import argparse
 import hashlib
 import json
 import math
-from pathlib import Path
 import shutil
+from pathlib import Path
 
 from tools.evaluation.eth3d_replay import safe_file
 from tools.reconstruction.colmap import check_inverse

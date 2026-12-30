@@ -1,14 +1,14 @@
 import csv
 import json
-from pathlib import Path
 import shutil
 import struct
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from tools.capture.cloud import write_segment_cloud
-from tools.capture.reader import POSE_FIELDS, DEPTH_FIELDS
+from tools.capture.reader import DEPTH_FIELDS, POSE_FIELDS
 
 
 class SegmentCloudTest(unittest.TestCase):

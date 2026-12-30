@@ -9,7 +9,6 @@ import json
 import math
 from pathlib import Path
 
-
 P, V, TH, BA, BG = (slice(i, i + 3) for i in range(0, 15, 3))
 
 
@@ -361,7 +360,10 @@ def synthetic(seed=20261230, seconds=12):
                     )
                 )
             )
-    rms = lambda values: float(np.sqrt(np.mean(np.square(values))))
+
+    def rms(values):
+        return float(np.sqrt(np.mean(np.square(values))))
+
     result = {
         name: dict(
             ate_rmse_m=rms(errors[name]),

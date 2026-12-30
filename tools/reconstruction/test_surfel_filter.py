@@ -1,7 +1,7 @@
 import importlib.util
 import unittest
 
-from tools.reconstruction.surfel_filter import fuse, point_and_covariance, SurfelMap, benchmark
+from tools.reconstruction.surfel_filter import SurfelMap, benchmark, fuse, point_and_covariance
 
 
 @unittest.skipUnless(importlib.util.find_spec("numpy"), "Optional NumPy required")

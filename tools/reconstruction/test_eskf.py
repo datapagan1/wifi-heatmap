@@ -3,10 +3,9 @@ import unittest
 
 from tools.reconstruction.eskf import (
     ESKF,
-    PositionCV,
     P,
+    PositionCV,
     V,
-    TH,
     exp_so3,
     log_so3,
     right_jacobian,

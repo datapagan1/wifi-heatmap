@@ -1,8 +1,8 @@
 import json
-from pathlib import Path
 import shutil
 import tempfile
 import unittest
+from pathlib import Path
 
 from tools.reconstruction.artifact import create_manifest, verify_manifest
 

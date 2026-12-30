@@ -5,16 +5,15 @@ import hashlib
 import itertools
 import json
 import math
-from pathlib import Path
 import shutil
 import struct
+from pathlib import Path
 
-from tools.capture.reader import POSE_FIELDS, integer, read_capture, rows, transform
 from tools.capture.depth_replay import depth_replay, pinhole_transforms
+from tools.capture.reader import POSE_FIELDS, integer, read_capture, rows, transform
 from tools.reconstruction.artifact import create_manifest, source_identity, verify_manifest
-from tools.reconstruction.wall_proposals import proposals
 from tools.reconstruction.tsdf import TSDF, read_replay_frame, write_ply
-
+from tools.reconstruction.wall_proposals import proposals
 
 # Conservative route evidence only. A discontinuity must never create a veto
 # edge across unknown space. These thresholds do not estimate true motion.

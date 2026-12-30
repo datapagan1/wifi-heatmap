@@ -1,7 +1,7 @@
 import json
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 
 from tools.evaluation.fixture import Surface, write_fixture
 from tools.evaluation.surface_score import (
@@ -10,8 +10,8 @@ from tools.evaluation.surface_score import (
     distance_to_surface,
     precision,
     read_ply,
-    representatives,
     report,
+    representatives,
 )
 from tools.reconstruction.tsdf import write_ply
 

@@ -4,13 +4,13 @@ The capture is local, personal data. The CLI reports aggregate diagnostics, not 
 """
 
 import argparse
-from array import array
-from collections import defaultdict
 import csv
 import json
 import math
-from pathlib import Path
 import struct
+from array import array
+from collections import defaultdict
+from pathlib import Path
 
 MAX_JSON = 16_384
 MAX_LINE = 4096

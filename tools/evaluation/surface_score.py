@@ -2,11 +2,11 @@
 
 import argparse
 import hashlib
-from collections import defaultdict
 import json
 import math
-from pathlib import Path
 import statistics
+from collections import defaultdict
+from pathlib import Path
 
 from tools.evaluation.fixture import fixture_condition, scene, validate_geometry
 from tools.reconstruction.tsdf import fixture_file, read_u16

@@ -1,8 +1,7 @@
 import unittest
 
-from tools.evaluation.fixture import DOORS, PATH, WALLS, HELDOUT_DOORS, HELDOUT_PATH, HELDOUT_WALLS
+from tools.evaluation.fixture import DOORS, HELDOUT_DOORS, HELDOUT_PATH, HELDOUT_WALLS, PATH, WALLS
 from tools.evaluation.plan_score import crosses, door_matches, plan_report, segment
-
 
 ROUTE = [(x, z) for x, _, z in PATH]
 
@@ -33,7 +32,9 @@ class PlanScoreTest(unittest.TestCase):
         self.assertTrue(match["any_crossing"])
 
     def test_mirror_not_perfect(self):
-        mirrored = lambda lines: [tuple((1 - x, z) for x, z in w) for w in lines]
+        def mirrored(lines):
+            return [tuple((1 - x, z) for x, z in w) for w in lines]
+
         r = plan_report(WALLS, DOORS, ROUTE, mirrored(WALLS), mirrored(DOORS))
         self.assertLess(r["wall_precision"]["fraction"], 1)
         self.assertLess(r["wall_recall"]["fraction"], 1)

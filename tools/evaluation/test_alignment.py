@@ -1,8 +1,8 @@
 import json
 import math
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 
 from tools.evaluation.alignment import apply, compare, fit_rigid_yaw
 from tools.evaluation.fixture import write_fixture

@@ -6,11 +6,11 @@ is used. No RGB/depth pixel-grid equivalence or unseen geometry is assumed.
 """
 
 import argparse
-from contextlib import contextmanager
 import hashlib
 import itertools
 import json
 import math
+from contextlib import contextmanager
 from pathlib import Path
 
 from tools.capture.cloud import frame_transforms, pose_lookup, source_signature

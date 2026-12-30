@@ -3,11 +3,11 @@
 import argparse
 import hashlib
 import json
-from pathlib import Path
 import random
 import shutil
 import struct
 import zipfile
+from pathlib import Path
 
 # Match the current floor archive limits in BackupFormat.kt, not the capture format.
 MAX_FLOOR_BYTES = 64 * 1024 * 1024

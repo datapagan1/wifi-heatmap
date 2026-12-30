@@ -1,7 +1,7 @@
 import json
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 
 from tools.evaluation.fixture import write_fixture
 from tools.evaluation.pose import generate_drift, load_overrides, pose_report

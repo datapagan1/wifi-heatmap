@@ -1,10 +1,10 @@
 import importlib.util
 import json
 import math
-from pathlib import Path
 import struct
 import tempfile
 import unittest
+from pathlib import Path
 
 from tools.evaluation.eth3d_replay import (
     convert_scene,
@@ -13,7 +13,6 @@ from tools.evaluation.eth3d_replay import (
     read_images,
     safe_file,
 )
-
 
 CAMERA = "0 THIN_PRISM_FISHEYE 5 5 4 4 2.5 2.5 0 0 0 0 0 0 0 0\n"
 

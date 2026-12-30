@@ -1,19 +1,16 @@
 """Generate a small, metric indoor geometry fixture; no real-world recording."""
 
 import argparse
-from dataclasses import dataclass
 import json
-from functools import lru_cache
 import math
-from pathlib import Path
 import random
 import struct
+from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
 
-from tools.evaluation.homes import (
-    VERSION as HOME_GENERATOR_VERSION,
-    random_definition,
-    split_manifest,
-)
+from tools.evaluation.homes import VERSION as HOME_GENERATOR_VERSION
+from tools.evaluation.homes import random_definition, split_manifest
 
 
 @dataclass(frozen=True)

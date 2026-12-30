@@ -1,10 +1,10 @@
 import csv
 import json
-from pathlib import Path
-import tempfile
 import shutil
 import struct
+import tempfile
 import unittest
+from pathlib import Path
 
 from tools.capture.reader import (
     AUXILIARY_STREAMS,

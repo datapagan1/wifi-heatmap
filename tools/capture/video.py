@@ -5,9 +5,9 @@ import csv
 import io
 import itertools
 import json
-from pathlib import Path
 import shutil
 import subprocess
+from pathlib import Path
 
 from tools.capture.reader import (
     VIDEO_CLIP_FIELDS,

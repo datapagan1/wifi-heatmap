@@ -4,8 +4,8 @@ import argparse
 import json
 import math
 import re
-from pathlib import Path
 import statistics
+from pathlib import Path
 
 from tools.evaluation.homes import DEVELOPMENT_SEEDS, HELDOUT_SEEDS, VERSION, random_definition
 

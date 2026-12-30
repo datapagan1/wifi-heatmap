@@ -34,5 +34,6 @@ google-services.json
 # Android Profiling
 *.hprof
 
-# Python bytecode
+# Python caches
 __pycache__/
+.ruff_cache/

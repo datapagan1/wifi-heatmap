@@ -1,16 +1,16 @@
 import importlib.util
 import tempfile
-from pathlib import Path
 import unittest
+from pathlib import Path
 
 from tools.reconstruction.stereo_vo import (
     camera_index,
-    selected_timestamps,
-    project,
-    triangulate,
-    relative_pose,
     monocular_relative,
+    project,
+    relative_pose,
     score,
+    selected_timestamps,
+    triangulate,
 )
 
 
@@ -92,6 +92,7 @@ class StereoGeometryTest(unittest.TestCase):
 
     def test_scoring_never_chains_across_failed_edge(self):
         import numpy as np
+
         from tools.reconstruction.tumvi import POSE_HEADER
 
         origin = 1_520_530_320_000_000_001

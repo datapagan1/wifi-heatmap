@@ -1,16 +1,16 @@
 import json
-from pathlib import Path
-import struct
 import statistics
+import struct
 import tempfile
 import unittest
+from pathlib import Path
 
 from tools.evaluation.fixture import (
     DOORS,
-    WALLS,
     HELDOUT_DOORS,
-    HELDOUT_WALLS,
     HELDOUT_PATH,
+    HELDOUT_WALLS,
+    WALLS,
     dot,
     pose,
     render,
@@ -62,9 +62,10 @@ class FixtureTest(unittest.TestCase):
             self.assertEqual(shaded[key], flat[key])
         self.assertIn(2, shaded["labels"])
         self.assertIn(3, shaded["labels"])
-        colors = lambda f, label: {
-            f["rgb"][i * 3 : i * 3 + 3] for i, v in enumerate(f["labels"]) if v == label
-        }
+
+        def colors(f, label):
+            return {f["rgb"][i * 3 : i * 3 + 3] for i, v in enumerate(f["labels"]) if v == label}
+
         self.assertNotEqual(colors(shaded, 2), colors(shaded, 3))
         self.assertEqual(colors(flat, 2), colors(flat, 3))
 

@@ -1,15 +1,15 @@
 import csv
-from fractions import Fraction
 import importlib.util
 import json
-from pathlib import Path
 import re
 import shutil
 import subprocess
 import tempfile
 import unittest
+from fractions import Fraction
+from pathlib import Path
 
-from tools.capture.reader import POSE_FIELDS, VIDEO_FIELDS, VIDEO_CLIP_FIELDS
+from tools.capture.reader import POSE_FIELDS, VIDEO_CLIP_FIELDS, VIDEO_FIELDS
 from tools.capture.rgb_replay import PTSLinks, decode_rgb, write_ppm
 from tools.capture.video import source_signature
 

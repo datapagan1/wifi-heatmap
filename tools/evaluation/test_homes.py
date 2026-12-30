@@ -1,29 +1,29 @@
 import json
 import math
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 
 from tools.evaluation.fixture import (
     concentrated_samples,
-    rgb_edge_mask,
-    layout_definition,
-    render,
-    write_fixture,
-    validate_geometry,
+    fixture_condition,
     frame_poses,
+    layout_definition,
     material_shade,
+    render,
+    rgb_edge_mask,
     scene,
     trace,
-    fixture_condition,
+    validate_geometry,
+    write_fixture,
 )
 from tools.evaluation.homes import (
     DEVELOPMENT_SEEDS,
     HELDOUT_SEEDS,
     TOPOLOGIES,
+    pt_distance,
     random_definition,
     split_manifest,
-    pt_distance,
 )
 from tools.evaluation.plan_score import plan_report
 from tools.evaluation.surface_score import report

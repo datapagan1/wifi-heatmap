@@ -4,11 +4,11 @@ import argparse
 import hashlib
 import json
 import math
-from pathlib import Path
 import statistics
+from pathlib import Path
 
-from tools.reconstruction.colmap import check_inverse, quaternion
 from tools.evaluation.fixture import dot, pose, validate_geometry
+from tools.reconstruction.colmap import check_inverse, quaternion
 
 
 def load_fixture(directory):

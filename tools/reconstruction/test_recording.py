@@ -1,20 +1,19 @@
 import csv
 import hashlib
 import json
-from pathlib import Path
 import shutil
 import struct
 import tempfile
 import unittest
 import zipfile
+from pathlib import Path
 from unittest.mock import patch
 
-from tools.capture.reader import DEPTH_FIELDS, POSE_FIELDS, read_capture
-from tools.reconstruction.recording import reconstruct, observed_route_edges
-from tools.reconstruction.artifact import verify_manifest
-from tools.reconstruction.wall_proposals import proposals
+from tools.capture.reader import DEPTH_FIELDS, POSE_FIELDS
 from tools.evaluation.surface_score import read_ply
-
+from tools.reconstruction.artifact import verify_manifest
+from tools.reconstruction.recording import observed_route_edges, reconstruct
+from tools.reconstruction.wall_proposals import proposals
 
 FIXTURE = Path(__file__).parents[1] / "fixtures" / "capture-v1"
 

@@ -1,11 +1,10 @@
-from pathlib import Path
-import tempfile
 import json
+import tempfile
 import unittest
+from pathlib import Path
 
 from tools.evaluation.fixture import write_fixture
 from tools.reconstruction.tsdf import TSDF, fixture_frames, replay_frames, write_ply
-
 
 IDENTITY = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]
 INTRINSICS = dict(fx=4, fy=4, cx=3.5, cy=3.5)

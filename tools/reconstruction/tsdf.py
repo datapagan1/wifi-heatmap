@@ -1,12 +1,12 @@
 """Small CPU projective TSDF reference for calibrated metric depth, not an app engine."""
 
-from array import array
 import argparse
 import json
 import math
-from pathlib import Path
 import struct
 import time
+from array import array
+from pathlib import Path
 
 
 class TSDF:

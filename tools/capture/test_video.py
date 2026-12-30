@@ -1,12 +1,12 @@
 import csv
-from contextlib import redirect_stdout
 import io
 import json
-from pathlib import Path
 import shutil
 import subprocess
 import tempfile
 import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
 from unittest.mock import patch
 
 from tools.capture.reader import VIDEO_CLIP_FIELDS, VIDEO_FIELDS

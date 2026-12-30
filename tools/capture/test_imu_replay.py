@@ -1,12 +1,11 @@
 import hashlib
 import json
-from pathlib import Path
 import shutil
 import tempfile
 import unittest
+from pathlib import Path
 
 from tools.capture.imu_replay import imu_replay, write_index
-
 
 FIXTURE = Path(__file__).parents[1] / "fixtures" / "capture-v1"
 

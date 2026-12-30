@@ -1,10 +1,10 @@
 import importlib.util
 import json
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 
-from tools.reconstruction.plane_sweep import read_index, predict_all, score, metrics, warp, zncc
+from tools.reconstruction.plane_sweep import metrics, predict_all, read_index, score, warp, zncc
 
 
 def write_index(root, rows, origin="integer_center"):
