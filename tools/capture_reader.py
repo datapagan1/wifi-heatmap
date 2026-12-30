@@ -1,9 +1,10 @@
 """Validate a WiFi Heatmap v1 capture, or reconstruct one recorded depth frame as PLY.
 
-The capture is local, personal data. The CLI reports counts, never identifiers or positions.
+The capture is local, personal data. The CLI reports aggregate diagnostics, not raw identifiers or positions.
 """
 import argparse
 from array import array
+from collections import defaultdict
 import csv
 import json
 import math
@@ -16,6 +17,78 @@ POSE_FIELDS = "id,elapsed_ns,frame_ns,segment,tracking,x,y,z,qx,qy,qz,qw,anchor_
 WIFI_FIELDS = "id,elapsed_ns,wall_ms,pose_id,pose_age_ns,network,rssi_dbm,frequency_mhz,link_mbps,unchanged_ms,ap_identity_available,ping_ms,loss_pct,down_mbps,up_mbps,ping_outcome,ping_start_ns,ping_end_ns,speed_start_ns,speed_end_ns,plan_x_m,plan_y_m,height_m".split(",")
 DEPTH_FIELDS = "id,elapsed_ns,frame_ns,depth_ns,pose_id,segment,kind,width,height,fx,fy,cx,cy,offset,depth_bytes,confidence_bytes".split(",")
 TRANSFORM = ("x", "y", "z", "qx", "qy", "qz", "qw")
+
+
+class TimingRange:
+    """Fixed-memory extrema and file-order differences, not a resampled clock."""
+    def __init__(self):
+        self.count = self.decreases = self.repeats = 0
+        self.low = self.high = self.previous = None
+
+    def add(self, value):
+        if value is None:
+            return
+        if self.previous is not None:
+            self.decreases += value < self.previous
+            self.repeats += value == self.previous
+        self.low = value if self.low is None else min(self.low, value)
+        self.high = value if self.high is None else max(self.high, value)
+        self.previous = value
+        self.count += 1
+
+    def summary(self):
+        return {
+            "count": self.count,
+            "span": None if self.low is None else self.high - self.low,
+            "file_order_decreases": self.decreases,
+            "adjacent_repeats": self.repeats,
+        }
+
+
+class CaptureTiming:
+    """Observe only rows already accepted by the reader. Never retain identifiers or poses."""
+    def __init__(self, start):
+        self.start = start
+        self.elapsed = defaultdict(TimingRange)
+        self.native = defaultdict(lambda: defaultdict(TimingRange))
+        self.links = {}
+        self.wifi_age = TimingRange()
+
+    def observe(self, stream, elapsed, *, native=None, link=None, age=None):
+        self.elapsed[stream].add(elapsed)
+        for name, value in (native or {}).items():
+            self.native[stream][name].add(value)
+        if link is not None:
+            counts = self.links.setdefault(stream, {"resolved": 0, "absent": 0, "unresolved": 0})
+            counts[link] += 1
+        self.wifi_age.add(age)
+
+    def report(self, streams, end):
+        result = {}
+        for key in streams:
+            elapsed = self.elapsed.get(key, TimingRange())
+            result[key] = {
+                "count": elapsed.count,
+                "first_offset_ns": None if elapsed.low is None else elapsed.low - self.start,
+                "last_offset_ns": None if elapsed.high is None else elapsed.high - self.start,
+                "span_ns": None if elapsed.low is None else elapsed.high - elapsed.low,
+                "file_order_decreases": elapsed.decreases,
+                "adjacent_repeats": elapsed.repeats,
+                "native": {name: values.summary() for name, values in self.native.get(key, {}).items()},
+            }
+            if key in ("wifi", "raw_depth", "smoothed_depth", "feature_points", "planes", "video"):
+                result[key]["pose_links"] = self.links.get(key, {"resolved": 0, "absent": 0, "unresolved": 0})
+        return {
+            "run_duration_ns": None if end is None else end - self.start,
+            "streams": result,
+            "resolved_wifi_pose_age_ns": {
+                "count": self.wifi_age.count, "min": self.wifi_age.low, "max": self.wifi_age.high,
+            },
+        }
+
+
+def link_state(pose_id, pose):
+    return "absent" if pose_id is None else "unresolved" if pose is None else "resolved"
 
 
 def require(ok, message):
@@ -136,7 +209,7 @@ def resolved_pose(poses, pose_id, complete, pose_state, message):
     return poses[pose_id]
 
 
-def wifi_records(directory, complete, start, poses, streams):
+def wifi_records(directory, complete, start, poses, streams, timing=None):
     for row in rows(directory / "wifi.csv", WIFI_FIELDS, complete):
         elapsed = integer(row, "elapsed_ns")
         integer(row, "wall_ms")
@@ -162,10 +235,12 @@ def wifi_records(directory, complete, start, poses, streams):
             require(ended is None or began is not None and ended >= began, "Invalid probe range")
             latest = max(latest, ended or elapsed)
         require(streams["wifi"] == "ENABLED", "Wi-Fi rows in inactive source")
+        if timing is not None:
+            timing.observe("wifi", elapsed, link=link_state(pose_id, pose), age=age if pose is not None else None)
         yield latest, pose_id is not None and pose is None
 
 
-def depth_records(directory, complete, start, poses, streams):
+def depth_records(directory, complete, start, poses, streams, timing=None):
     size = (directory / "depth.bin").stat().st_size
     offset = 0
     for row in rows(directory / "depth.csv", DEPTH_FIELDS, complete):
@@ -181,7 +256,7 @@ def depth_records(directory, complete, start, poses, streams):
         require(end <= size, "Truncated depth payload")
         elapsed = integer(row, "elapsed_ns")
         frame = integer(row, "frame_ns")
-        integer(row, "depth_ns")
+        depth_ns = integer(row, "depth_ns")
         require(elapsed >= start, "Depth predates run")
         segment = integer(row, "segment")
         pose_id = integer(row, "pose_id", optional=True)
@@ -194,6 +269,8 @@ def depth_records(directory, complete, start, poses, streams):
         number(row, "cy")
         key = "raw_depth" if row["kind"] == "RAW" else "smoothed_depth"
         require(streams[key] == "ENABLED", "Depth row in inactive source")
+        if timing is not None:
+            timing.observe(key, elapsed, native={"frame_ns": frame, "depth_ns": depth_ns}, link=link_state(pose_id, pose))
         yield row, end, pose_id is not None and pose is None
         offset = end
     require(offset == size, "Unindexed depth bytes")
@@ -269,7 +346,7 @@ def validate_aux(row, key):
                     and row["fx"] > 0 and row["fy"] > 0, "Invalid camera intrinsics")
 
 
-def auxiliary_records(directory, key, complete, start, state):
+def auxiliary_records(directory, key, complete, start, state, timing=None):
     count = 0
     path = directory / (key + ".jsonl")
     with path.open("rb") as stream:
@@ -286,6 +363,17 @@ def auxiliary_records(directory, key, complete, start, state):
             elapsed = row.get("elapsed_ns")
             require(nonnegative_integer(elapsed) and elapsed >= start, "Invalid auxiliary elapsed time")
             validate_aux(row, key)
+            if timing is not None:
+                # Ignore unknown future fields; only these native timestamps were validated.
+                if key in MOTION_STREAMS:
+                    native = {"sensor_ns": row["sensor_ns"]}
+                elif key == "wifi_scan":
+                    native = {"observed_us": row.get("observed_us")}
+                elif key in ("tracking", "light", "camera_intrinsics"):
+                    native = {"frame_ns": row["frame_ns"]}
+                else:
+                    native = {}
+                timing.observe(key, elapsed, native=native)
             yield elapsed
             count += 1
 
@@ -313,7 +401,7 @@ def validate_geometry_metadata(row, key):
         require(row["tracking"] != "TRACKING" or center is not None and x is not None, "Missing tracked plane geometry")
 
 
-def geometry_records(directory, key, complete, start, poses, streams):
+def geometry_records(directory, key, complete, start, poses, streams, timing=None):
     fields, fmt = GEOMETRY_STREAMS[key]
     stride = struct.calcsize(fmt)
     offset = 0
@@ -342,6 +430,11 @@ def geometry_records(directory, key, complete, start, poses, streams):
                                 "Invalid feature point")
                     else:
                         require(all(math.isfinite(v) for v in values), "Invalid plane polygon")
+            if timing is not None:
+                native = {"frame_ns": frame}
+                if key == "feature_points":
+                    native["point_ns"] = integer(row, "point_ns")
+                timing.observe(key, elapsed, native=native, link=link_state(pose_id, pose))
             yield elapsed, end, pose_id is not None and pose is None
             offset = end
         require(offset == size, "Unindexed geometry bytes")
@@ -381,7 +474,7 @@ def video_clips(directory, complete, start, state):
         require(offset == size, "Unindexed video configuration bytes")
 
 
-def video_records(directory, complete, start, poses, streams, clip_times, clip_segments):
+def video_records(directory, complete, start, poses, streams, clip_times, clip_segments, timing=None):
     offset, last_clip = 0, -1
     path = directory / "video.bin"
     with path.open("rb") as payload:
@@ -404,12 +497,15 @@ def video_records(directory, complete, start, poses, streams, clip_times, clip_s
             pose = resolved_pose(poses, pose_id, complete, streams["poses"], "Invalid video pose reference")
             require(pose is None or pose[1] == frame and pose[3] == segment, "Wrong video pose association")
             end = video_payload(payload, row, offset, size)
+            if timing is not None:
+                # The original encoder PTS belongs to its clip; don't aggregate it across clips.
+                timing.observe("video", elapsed, native={"frame_ns": frame}, link=link_state(pose_id, pose))
             yield elapsed, end, pose_id is not None and pose is None
             offset, last_clip = end, clip
         require(offset == size, "Unindexed video bytes")
 
 
-def read_capture(directory):
+def read_capture(directory, timing=False):
     directory = Path(directory)
     paths = [directory / name for name in ("manifest.json", "poses.csv", "wifi.csv", "depth.csv", "depth.bin")]
     marker = directory / "complete.json"
@@ -431,20 +527,23 @@ def read_capture(directory):
     start = manifest.get("start_elapsed_ns")
     require(type(start) is int and start >= 0, "Invalid run start")
     complete = marker.is_file()
+    stats = CaptureTiming(start) if timing else None
     cut = set()
     poses = PoseIndex()
     for pose in recover_records(pose_records(directory, complete, start, streams["poses"]), complete, cut, "poses"):
         poses.append(pose)
+        if stats is not None:
+            stats.observe("poses", pose[0], native={"frame_ns": pose[1]})
     wifi, latest = 0, max(poses.elapsed, default=start)
     missing = {}
-    for when, unresolved in recover_records(wifi_records(directory, complete, start, poses, streams), complete, cut, "wifi"):
+    for when, unresolved in recover_records(wifi_records(directory, complete, start, poses, streams, stats), complete, cut, "wifi"):
         if unresolved:
             missing["wifi"] = missing.get("wifi", 0) + 1
         wifi += 1
         latest = max(latest, when)
     depth, indexed = 0, 0
     by_kind = {"raw_depth": 0, "smoothed_depth": 0}
-    for row, indexed, unresolved in recover_records(depth_records(directory, complete, start, poses, streams), complete, cut, "depth"):
+    for row, indexed, unresolved in recover_records(depth_records(directory, complete, start, poses, streams, stats), complete, cut, "depth"):
         if unresolved:
             missing["depth"] = missing.get("depth", 0) + 1
         latest = max(latest, integer(row, "elapsed_ns"))
@@ -454,14 +553,14 @@ def read_capture(directory):
     auxiliary = {}
     for key in sorted(AUXILIARY_STREAMS):
         auxiliary[key] = 0
-        for when in recover_records(auxiliary_records(directory, key, complete, start, streams[key]), complete, cut, key):
+        for when in recover_records(auxiliary_records(directory, key, complete, start, streams[key], stats), complete, cut, key):
             auxiliary[key] += 1
             latest = max(latest, when)
     geometry, geometry_unindexed = {}, {}
     for key in sorted(geometry_keys):
         geometry[key], indexed_geometry = 0, 0
         for when, indexed_geometry, unresolved in recover_records(
-                geometry_records(directory, key, complete, start, poses, streams), complete, cut, key):
+                geometry_records(directory, key, complete, start, poses, streams, stats), complete, cut, key):
             geometry[key] += 1
             if unresolved:
                 missing[key] = missing.get(key, 0) + 1
@@ -480,7 +579,7 @@ def read_capture(directory):
         video["video_clip_count"] = len(clip_times)
         video["video_count"] = 0
         for elapsed, indexed_video, unresolved in recover_records(
-                video_records(directory, complete, start, poses, streams, clip_times, clip_segments),
+                video_records(directory, complete, start, poses, streams, clip_times, clip_segments, stats),
                 complete, cut, "video"):
             video["video_count"] += 1
             if unresolved:
@@ -542,6 +641,9 @@ def read_capture(directory):
         require(type(final.get("end_elapsed_ns")) is int and final["end_elapsed_ns"] >= latest, "Invalid run end")
         require(final.get("reason") in ("STOPPED", "STORAGE_FULL"), "Unknown completion reason")
         result["reason"] = final["reason"]
+    if stats is not None:
+        result["timing"] = stats.report(result["stream_status"], final["end_elapsed_ns"] if complete else None)
+        result["timing"]["tracked_pose_count"] = sum(poses.tracked)
     return result
 
 
@@ -648,6 +750,7 @@ def write_frame_ply(directory, frame_id, output, space="camera"):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
+    parser.add_argument("--timing", action="store_true", help="Include aggregate acquisition coverage and pose association diagnostics")
     parser.add_argument("--depth-frame", type=int)
     parser.add_argument("--ply-out", type=Path)
     parser.add_argument("--space", choices=("camera", "world", "anchor"), default="camera")
@@ -655,7 +758,7 @@ def main():
     require((args.depth_frame is None) == (args.ply_out is None), "Specify both PLY arguments")
     if args.ply_out:
         write_frame_ply(args.directory, args.depth_frame, args.ply_out, args.space)
-    print(json.dumps(read_capture(args.directory), indent=2))
+    print(json.dumps(read_capture(args.directory, timing=args.timing), indent=2))
 
 
 if __name__ == "__main__":
