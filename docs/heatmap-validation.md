@@ -28,4 +28,27 @@ The test asserts the independently calculated baseline MAE for each layer within
 
 The remaining JVM checks cover through-door vs. blocked-wall interpolation, the nominal radius, fading outer boundary (including negative coordinates), continuity between readings, and confirmed versus estimated wall behavior, coincident readings, scale invariance when the radius is scaled along with coordinates, and missing metrics. In particular, lack of measured ping or speed is not an estimate of zero. The presentation checks assert that the on-screen legend uses the documented units/ranges, that markers disappear on layers without a measurement, and that raster/PNG colors and unsupported areas agree. PNG legend colors and the rendered endpoint values, units and descriptive labels are checked for all five layers by comparing text regions against independently specified expected strings. Physical readability remains a device validation task.
 
+## Fade width trade-off
+
+The default 15% shoulder preserves all five held-out errors above. A wider 30% or 50% shoulder reduces sharp changes between groups of readings, but increases the influence of distant readings. On this same fixture:
+
+| Fade ends at | Signal MAE / RMSE (dB) | Ping MAE (ms) | Loss MAE (points) | Download MAE (Mbps) | Upload MAE (Mbps) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1.15 × radius | 2.369 / 3.224 | 1.616 | 0.234 | 5.691 | 2.460 |
+| 1.30 × radius | 2.536 / 3.429 | 1.715 | 0.242 | 6.040 | 2.609 |
+| 1.50 × radius | 2.798 / 3.775 | 1.859 | 0.259 | 6.544 | 2.825 |
+
+All widths gave 8/8 predictions per layer. In a separate synthetic walk experiment ([#210 review](https://github.com/datapagan1/wifi-heatmap/pull/210)), wider blending reduced jumps between adjacent estimates: the 99.5th percentile fell from 1.64 dB at 1.15 to 1.27 at 1.30 and 0.86 at 1.50. That experiment used noisy signal samples along twelve walk paths and is not equivalent to the five-layer held-out fixture.
+
+A local JVM timing sweep used 1,200 seeded readings and 43,200 pixels (240 × 180, 20 × 15 m, radius 3 m). Median warm render-loop times in milliseconds, eight passes per variant:
+
+| Fade ends at | No walls | 60 solid walls |
+| --- | ---: | ---: |
+| Hard edge (previous implementation) | 45 | 362 |
+| 1.15 × radius | 60 | 353 |
+| 1.30 × radius | 87 | 437 |
+| 1.50 × radius | 96 | 520 |
+
+The default is a compromise, not a statistically calibrated RF model or a guarantee of performance on a phone. Keep the existing held-out assertions, and revisit stronger smoothing if physical use shows residual seams. Measure responsiveness on actual devices.
+
 For physical validation, collect separate readings at held-out locations on one measured floor, retain the measurement layer and band, and report both error and coverage using the same definitions. Repeat after changing the AP placement and compare with a controlled throughput/latency endpoint (#26). Do not use the synthetic numbers above as device accuracy claims.
