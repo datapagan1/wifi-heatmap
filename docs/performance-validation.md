@@ -22,7 +22,7 @@ For battery comparisons use unplugged operation. A USB-connected phone may charg
 On a host with Android Platform Tools and Python 3, connect and authorize exactly one physical test phone. The collection script uses Android's [dumpsys diagnostics](https://developer.android.com/tools/dumpsys) via read-only ADB commands and records only selected aggregate metrics, elapsed time and declared build type; it does not retain raw dumps or run any actions on the phone. Start it after the trial is ready, using a distinct output file for every run:
 
 ```sh
-python3 tools/survey_performance.py manual-01.csv --build-type debug --samples 31 --interval 60
+python3 tools/validation/survey_performance.py manual-01.csv --build-type debug --samples 31 --interval 60
 ```
 
 Fields include battery level/temperature, charge counter (if supported), powered state, platform thermal status, main-process total proportional-set-size memory (PSS), resident set size (RSS), Java/native resident heap summary and allocator-reported Heap Alloc, cumulative HWUI frame totals/janky frames and frame duration percentiles, and available space on `/data`. The start/end elapsed timestamps bracket each query group; the values are snapshots, not synchronous measurements. Unavailable fields are blank, not zero. Some commands may be unsupported on a given Android version. Select the actual installed build type; the tool records it on every row rather than guessing. If the device disconnects, earlier successfully written rows remain in the CSV; label the run incomplete. Do not upload unreviewed output. The script does not reset battery statistics, invoke privileged operations, or capture raw logs.
@@ -42,9 +42,9 @@ Argon2id 256 MiB / three passes / four lanes cost must not be reduced.
 ### Reproducible valid floor
 
 ```sh
-python3 tools/backup_trial_fixture.py near-limit.zip
+python3 tools/validation/backup_trial_fixture.py near-limit.zip
 # Smaller synthetic practice fixture:
-python3 tools/backup_trial_fixture.py practice.zip --surveys 2 --points-per-survey 100
+python3 tools/validation/backup_trial_fixture.py practice.zip --surveys 2 --points-per-survey 100
 ```
 
 The default is a **synthetic legacy import only**, not a new unencrypted backup option. It
@@ -90,8 +90,8 @@ adb shell 'run-as dev.datapagan.heatmap sh -c "cd files && sha256sum *.xyz"' | p
 ```
 
 ```sh
-python3 tools/survey_performance.py seal-01.csv --build-type debug --memory-only --samples 120 --interval 0.5
-python3 tools/survey_performance.py unseal-01.csv --build-type debug --memory-only --samples 120 --interval 0.5
+python3 tools/validation/survey_performance.py seal-01.csv --build-type debug --memory-only --samples 120 --interval 0.5
+python3 tools/validation/survey_performance.py unseal-01.csv --build-type debug --memory-only --samples 120 --interval 0.5
 ```
 
 The fast mode runs only `dumpsys meminfo` to minimize query overhead. Choose the actual build

@@ -3,7 +3,7 @@ import json
 import unittest
 from pathlib import Path
 
-from refresh_depth_devices import DEPTH, FIELDS, check_counts, extract
+from .refresh_depth_devices import DEPTH, FIELDS, check_counts, extract
 
 
 def table(region, rows, header="Device model"):
@@ -76,7 +76,7 @@ class TestDepthSnapshot(unittest.TestCase):
             check_counts(baseline, changed)
 
     def test_committed_snapshot_matches_metadata(self):
-        data = Path(__file__).resolve().parents[1] / "docs/user-guide/depth-data"
+        data = Path(__file__).resolve().parents[2] / "docs/user-guide/depth-data"
         metadata = json.loads((data / "snapshot.json").read_text())
         for kind in ("confirmed", "ambiguous"):
             with (data / f"{kind}.csv").open(newline="", encoding="utf-8") as stream:

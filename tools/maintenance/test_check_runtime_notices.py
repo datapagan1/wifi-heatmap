@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from check_runtime_notices import check_inventory
+from .check_runtime_notices import check_inventory
 
 
 class RuntimeNoticeInventoryTest(unittest.TestCase):

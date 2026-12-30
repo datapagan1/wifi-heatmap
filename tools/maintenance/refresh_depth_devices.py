@@ -18,7 +18,7 @@ TOF = "Supports time-of-flight (ToF) hardware depth sensor"
 AMBIGUOUS = {"Supports Depth AP", "Suppoers Depth API"}
 FIELDS = ("region", "manufacturer", "model", "depth_flag", "other_source_comments")
 LICENSE = "https://creativecommons.org/licenses/by/4.0/"
-DEFAULT_OUTPUT = Path(__file__).resolve().parents[1] / "docs/user-guide/depth-data"
+DEFAULT_OUTPUT = Path(__file__).resolve().parents[2] / "docs/user-guide/depth-data"
 
 
 class DeviceTables(HTMLParser):
