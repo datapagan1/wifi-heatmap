@@ -204,7 +204,7 @@ private fun joinCorners(walls: List<Wall>): List<Wall> {
 private const val SAME_WALL_METERS = .18f
 private const val SAME_WALL_SINE = .17f // about 10 degrees
 
-private fun Wall.runsAlong(wall: Wall): Boolean {
+internal fun Wall.runsAlong(wall: Wall): Boolean {
     val length = (wall.b - wall.a).length()
     val u = (wall.b - wall.a) * (1f / length)
     val start = a - wall.a
@@ -255,8 +255,9 @@ object DepthWalls {
      * Fits estimated walls to depth evidence seen from above, in metres in the AR world's x and z.
      *
      * [cells] has 11 numbers for each 5 cm cell: its x and z index, the hit weight in each 25 cm
-     * band from 0 to 2 m above the floor, and the weight of the rays that passed through it. [path]
-     * has 3 for each walked position: a number that changes after a tracking gap, x and z.
+     * band from 0 to 2 m above the floor, and the weight of the rays that passed through it. A cell
+     * may come more than once; its weights add up. [path] has 3 for each walked position: a number
+     * that changes after a tracking gap, x and z.
      */
     fun extract(cells: FloatArray, path: FloatArray): List<Wall> =
         fitEvidence(cells, path).asList().chunked(4).map { (x, y, u, v) ->

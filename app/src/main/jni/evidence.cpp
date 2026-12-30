@@ -100,7 +100,7 @@ std::vector<float> extractEvidence(const std::vector<float>& data, const std::ve
             if (good && w > 0 && k > 0) { c.hit += w; c.bands |= 1u << k; } // band 0 is mostly floor
         }
         if (!good) continue;
-        passes[{int(data[i]), int(data[i+1])}] = c.pass;
+        passes[{int(data[i]), int(data[i+1])}] += c.pass; // a cell may come once per source
         cells.push_back(c); // a cell that rays only passed through counts against a wall
     }
     Path path;
