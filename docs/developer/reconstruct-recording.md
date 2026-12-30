@@ -45,8 +45,8 @@ limits, not proof the physical path or pose is accurate. They avoid
 connecting disconnected route fragments across unknown space.
 
 A result is partial for a recovered/non-normal recording, reported relevant
-global source drops, unregistered selected-source depth, unsupported
-surface, or no wall candidates. Global drops are conservative, not
+global source drops, unregistered selected-source depth, no usable route
+edges, unsupported surface, or no wall candidates. Global drops are conservative, not
 segment-specific. `complete` means the requested candidate operation ran
 with these checks, **not** that all walls or the room were reconstructed.
 Every result remains candidate-only. A missing eligible source/segment

@@ -95,6 +95,8 @@ def reconstruct(source, output, *, segment, kind, bounds, floor_y,
         partial_reasons.append("recording_reported_drops")
     if any(selected[key] for key in ("excluded_no_pose","excluded_missing_pose","excluded_no_anchor")):
         partial_reasons.append("unregistered_depth")
+    if not edges:
+        partial_reasons.append("no_route_evidence")
     if not surface:
         partial_reasons.append("no_supported_surface")
     if not plan["walls_xz_m"]:

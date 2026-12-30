@@ -50,6 +50,7 @@ class ReconstructRecordingTest(unittest.TestCase):
         with (self.source/"poses.csv").open(newline="") as stream:
             poses=list(csv.DictReader(stream))
         poses[0].update(y=3.5)  # 1.5 m above unchanged anchor, facing -Z.
+        poses[1]=dict(poses[0],id=1,elapsed_ns=130,frame_ns=51,x=1.1)
         write_rows(self.source/"poses.csv",POSE_FIELDS,poses)
         marker=self.source/"complete.json"
         data=json.loads(marker.read_text())
@@ -69,6 +70,7 @@ class ReconstructRecordingTest(unittest.TestCase):
         self.assertEqual(self.snapshot(),before)
         self.assertEqual(result["status"],"complete")
         self.assertEqual(result["selected_frames"],1)
+        self.assertEqual(result["route_edges"],1)
         self.assertGreater(result["surface_vertices"],50)
         self.assertGreaterEqual(result["wall_candidates"],1)
         self.assertTrue(all(abs(p[2]+2)<1e-5 for p in read_ply(self.output/"surface.ply")))
@@ -101,6 +103,20 @@ class ReconstructRecordingTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"lacks"):
             self.run_pipeline(kind="SMOOTHED")
         self.assertFalse(self.output.exists())
+
+    def test_wall_candidate_without_route_evidence_is_partial(self):
+        self.planar_capture()
+        with (self.source/"poses.csv").open(newline="") as stream:
+            poses=list(csv.DictReader(stream))
+        with (FIXTURE/"poses.csv").open(newline="") as stream:
+            poses[1]=list(csv.DictReader(stream))[1]
+        write_rows(self.source/"poses.csv",POSE_FIELDS,poses)
+        result=self.run_pipeline()
+        self.assertEqual(result["status"],"partial")
+        self.assertEqual(result["route_edges"],0)
+        self.assertGreater(result["wall_candidates"],0)
+        manifest=json.loads((self.output/"reconstruction.json").read_text())
+        self.assertIn("no_route_evidence",manifest["result"]["settings"]["partial_reasons"])
 
     def test_raw_and_smoothed_results_are_independent(self):
         self.planar_capture()
