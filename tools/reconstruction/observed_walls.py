@@ -33,14 +33,26 @@ def _headings(points, valid):
     """Angles modulo 90 degrees of the surfaces that stand upright."""
     import numpy as np
     normal = np.cross(points[2:-2, 4:]-points[2:-2, :-4], points[4:, 2:-2]-points[:-4, 2:-2])
-    normal /= np.linalg.norm(normal, axis=-1, keepdims=True)+1e-9
+    size = np.linalg.norm(normal, axis=-1)
+    normal /= size[..., None]+1e-9
     upright = (valid[2:-2, 2:-2] & valid[2:-2, 4:] & valid[2:-2, :-4]
-               & valid[4:, 2:-2] & valid[:-4, 2:-2] & (abs(normal[..., 1]) < .2))
+               & valid[4:, 2:-2] & valid[:-4, 2:-2] & (size > 1e-9) & (abs(normal[..., 1]) < .2))
     return np.degrees(np.arctan2(normal[upright][:, 2], normal[upright][:, 0])) % 90
 
 
+def _widened(seen, axis):
+    """One picture's hits, one cell wider on both sides. Still one vote per cell."""
+    import numpy as np
+    seen = np.moveaxis(seen, axis, 0)
+    wide = seen.copy()
+    wide[1:] |= seen[:-1]
+    wide[:-1] |= seen[1:]
+    return np.moveaxis(wide, 0, axis)
+
+
 def _votes(frames, floor_y, step):
-    """Per plan cell and height band: how many pictures hit it, how many saw past it."""
+    """Per plan cell and height band: how many pictures hit it, hit it or a cell beside
+    it (across each axis), and saw past it."""
     import numpy as np
     clouds, histogram = [], np.zeros(900, int)
     for depth, camera, pose in frames:
@@ -68,6 +80,7 @@ def _votes(frames, floor_y, step):
     cells = np.ceil((np.quantile(plan, .998, 0)+.3-low[:2])/CELL).astype(int)
     shape = (*cells, BANDS)
     hits, passes = np.zeros(shape, int), np.zeros(shape, int)
+    wide = np.zeros((2, *shape), int)
 
     def mark(points):
         seen = np.zeros(shape, bool)
@@ -77,7 +90,10 @@ def _votes(frames, floor_y, step):
         return seen
 
     for points, eye in clouds:
-        hits += mark(points)
+        hit = mark(points)
+        hits += hit
+        for axis in (0, 1):
+            wide[axis] += _widened(hit, axis)
         rays = points[::3]-eye
         length = np.linalg.norm(rays, axis=1)
         seen = np.zeros(shape, bool)
@@ -85,7 +101,7 @@ def _votes(frames, floor_y, step):
             clear = length-.2 > distance
             seen |= mark(eye+rays[clear]*(distance/length[clear])[:, None])
         passes += seen
-    return hits, passes, low[:2], turn
+    return hits, passes, wide, low[:2], turn
 
 
 def _runs(good):
@@ -100,10 +116,8 @@ def _runs(good):
             yield run[0], run[-1]+1
 
 
-def _supported(hits, passes):
+def _supported(hits, wide, passes):
     import numpy as np
-    wide = np.pad(hits, ((1, 1), (0, 0), (0, 0)))
-    wide = wide[:-2]+wide[1:-1]+wide[2:]
     filled = (wide > 0) & (wide >= passes)
     empty = (passes > 0) & ~filled
     count, seen = filled.sum(2), (filled | empty).sum(2)
@@ -127,11 +141,12 @@ def observed_walls(frames, floor_y, step=2):
     votes = _votes(frames, floor_y, step)
     if votes is None:
         return []
+    *grids, low, turn = votes
     walls = []
     for axis in (0, 1):
         order = (0, 1, 2) if axis == 0 else (1, 0, 2)
-        hits, passes = (grid.transpose(order) for grid in votes[:2])
-        good = _supported(hits, passes)
+        hits, passes, wide = (grid.transpose(order) for grid in (*grids[:2], grids[2][axis]))
+        good = _supported(hits, wide, passes)
         strength = hits.sum(2)*good
         taken = np.zeros(good.shape, bool)
         found = [(int(strength[row, a:b].sum()), row, a, b)
@@ -142,8 +157,8 @@ def observed_walls(frames, floor_y, step=2):
                 taken[max(0, row-THICKNESS):row+THICKNESS+1, start:end] = True
                 near = np.arange(max(0, row-1), min(len(good), row+2))
                 weight = hits[near, start:end].sum((1, 2))
-                across = votes[2][axis]+((near+.5)*weight).sum()/weight.sum()*CELL
-                along = (votes[2][1-axis]+cell*CELL for cell in (start, end))
+                across = low[axis]+((near+.5)*weight).sum()/weight.sum()*CELL
+                along = (low[1-axis]+cell*CELL for cell in (start, end))
                 ends = [(across, t) if axis == 0 else (t, across) for t in along]
-                walls.append(tuple(tuple((np.array(p)@votes[3]).tolist()) for p in ends))
+                walls.append(tuple(tuple((np.array(p)@turn).tolist()) for p in ends))
     return walls

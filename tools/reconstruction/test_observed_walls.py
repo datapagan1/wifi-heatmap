@@ -1,13 +1,9 @@
 import importlib.util
 import unittest
 
-from tools.reconstruction.observed_walls import observed_walls
+from tools.reconstruction.observed_walls import _headings, _supported, _widened, observed_walls
 
 CAMERA = dict(fx=60., fy=60., cx=47.5, cy=35.5)
-
-
-def box(low, high):
-    return low, high
 
 
 @unittest.skipUnless(importlib.util.find_spec("numpy"), "optional NumPy")
@@ -24,7 +20,7 @@ class ObservedWallsTest(unittest.TestCase):
         for yaw in np.arange(0, 2*np.pi, np.pi/6):
             for eye in ((1.7, 1.4, 1.3), (2.3, 1.4, 1.7)):
                 forward = np.array([np.sin(yaw), 0, np.cos(yaw)])
-                right = np.array([np.cos(yaw), 0, -np.sin(yaw)])
+                right = np.array([-np.cos(yaw), 0, np.sin(yaw)])
                 pose = np.eye(4)
                 pose[:3, :3] = np.column_stack([right, [0, -1, 0], forward])
                 direction = ray@pose[:3, :3].T
@@ -89,6 +85,24 @@ class ObservedWallsTest(unittest.TestCase):
         walls = observed_walls([(depth*.5, camera, pose)]+frames, 0.)
         inside = [w for w in walls if all(.3 < x < 3.7 and .3 < z < 2.7 for x, z in w)]
         self.assertEqual(inside, [])
+
+    def test_one_picture_is_one_vote_however_thick_its_hits_are(self):
+        import numpy as np
+        hit = np.zeros((20, 10, 20), bool)
+        hit[9:12, :, :12] = True
+        passes = np.zeros(hit.shape, int)
+        passes[10, :, :12] = passes[13:17, :, :12] = 2
+        self.assertEqual(_widened(hit, 0).sum(), 5*10*12)
+        self.assertFalse(_supported(hit.astype(int), _widened(hit, 0).astype(int), passes)[10].any())
+
+    def test_surface_without_a_direction_has_no_heading(self):
+        import numpy as np
+        self.assertEqual(len(_headings(np.zeros((8, 8, 3)), np.ones((8, 8), bool))), 0)
+
+    def test_cameras_are_rotations(self):
+        import numpy as np
+        for _, _, pose in self.frames(turn=.4):
+            self.assertAlmostEqual(np.linalg.det(pose[:3, :3]), 1)
 
     def test_nothing_seen_gives_no_walls_and_bad_depth_is_refused(self):
         import numpy as np
