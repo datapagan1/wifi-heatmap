@@ -1,0 +1,80 @@
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+from reconstruction_fixture import layout_definition, render, write_fixture, validate_geometry
+from reconstruction_homes import DEVELOPMENT_SEEDS, HELDOUT_SEEDS, TOPOLOGIES, random_definition, split_manifest, pt_distance
+from reconstruction_plan_score import plan_report
+from reconstruction_score import report
+
+
+class RandomHomesTest(unittest.TestCase):
+    def test_predeclared_balanced_disjoint_split(self):
+        manifest=split_manifest()
+        self.assertEqual(len(manifest["development"]),6)
+        self.assertEqual(len(manifest["heldout"]),6)
+        self.assertFalse(set(DEVELOPMENT_SEEDS)&set(HELDOUT_SEEDS))
+        for group in ("development","heldout"):
+            for topology in TOPOLOGIES:
+                self.assertEqual(sum(row["topology"]==topology for row in manifest[group]),2)
+        self.assertEqual(random_definition(999)["split"],"custom")
+        self.assertEqual(random_definition(11000),random_definition(11000))
+        self.assertNotEqual(random_definition(11000),random_definition(11003))
+
+    def test_all_fixed_seeds_structurally_valid_no_model_evaluation(self):
+        # Structural smoke only. No reconstruction scores or learned predictions
+        # on held-out seeds are inspected during fixture definition.
+        for seed in DEVELOPMENT_SEEDS+HELDOUT_SEEDS:
+            with self.subTest(seed=seed):
+                layout=f"random-{seed}"
+                d=layout_definition(layout)
+                route=[(x,z) for x,_,z in d["route_xyz_m"]]
+                plan=plan_report(d["walls_xz_m"],d["doors_xz_m"],route,
+                                 d["walls_xz_m"],d["doors_xz_m"])
+                self.assertEqual(plan["path_crossing_walls"],0)
+                self.assertEqual(plan["doors"]["matched"],2)
+                self.assertTrue(all(not item["any_crossing"] for item in plan["opening_obstruction"]))
+                for lo,hi in d["furniture"]:
+                    center=((lo[0]+hi[0])/2,(lo[2]+hi[2])/2)
+                    self.assertGreater(min(pt_distance(center,a,b) for a,b in zip(route,route[1:])),.35)
+                    for x,z in route:
+                        self.assertFalse(lo[0]<=x<=hi[0] and lo[2]<=z<=hi[2])
+                for i,position in enumerate(d["route_xyz_m"]):
+                    for j,(yaw,pitch) in enumerate(d["views"]):
+                        f=render(position,yaw,12,8,True,False,d["seed"]+4*i+j,pitch=pitch,layout=layout)
+                        self.assertTrue(all(z>0 for z in f["depth"]))
+                        self.assertTrue(all(0<label<=255 for label in f["labels"]))
+
+    def test_lighting_changes_only_appearance_not_measured_input(self):
+        d=layout_definition("random-11002")
+        position=d["route_xyz_m"][0]
+        yaw,pitch=d["views"][0]
+        a=render(position,yaw,24,16,False,False,d["seed"],pitch=pitch,layout="random-11002")
+        b=render(position,yaw,24,16,False,False,d["seed"],pitch=pitch,layout="random-11002",flat=True)
+        self.assertNotEqual(a["rgb"],b["rgb"])
+        for key in ("depth","normals","labels","sparse","confidence","camera_to_anchor"):
+            self.assertEqual(a[key],b[key])
+
+    def test_random_manifest_reproducibility_and_scoring_refuses_mismatch(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path=Path(temp)/"random"
+            first=write_fixture(path,8,8,layout="random-11000")
+            actual=json.loads((path/"fixture.json").read_text())
+            self.assertEqual(validate_geometry(actual),("random-11000",first["partition_thickness_m"]))
+            self.assertEqual(first["split"],"development")
+            self.assertEqual(len(first["frames"]),28)
+            self.assertEqual(report(path,[],[.1])["layout"],"random-11000")
+            actual["appearance_seed"]+=1
+            (path/"fixture.json").write_text(json.dumps(actual))
+            with self.assertRaisesRegex(ValueError,"geometry"):
+                report(path,[],[.1])
+
+    def test_bad_random_id(self):
+        for name in ("random--1","random-001","random-2147483648","random-foo"):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                layout_definition(name)
+
+
+if __name__=="__main__":
+    unittest.main()
