@@ -21,9 +21,11 @@ class ArtifactTest(unittest.TestCase):
         self.specs=[("surface_points","surface.ply"),("wall_proposals","plan.json")]
 
     def create(self, specs=None, segment=0, inputs=None, basis="recorded"):
+        specs=self.specs if specs is None else specs
+        specs=[dict(kind=k,path=p,evidence="measured",models=[])
+               for k,p in specs] if all(isinstance(s,tuple) for s in specs) else specs
         return create_manifest(self.source,self.package,segment,inputs or ["raw_depth"],
-                               "tsdf","ref-1",{"voxel_m":.1},"partial",basis,
-                               self.specs if specs is None else specs)
+                               "tsdf","ref-1",{"voxel_m":.1},"partial",basis,specs)
 
     def test_roundtrip_candidate_and_source_immutable(self):
         before={p.name:p.read_bytes() for p in self.source.iterdir()}
@@ -85,6 +87,24 @@ class ArtifactTest(unittest.TestCase):
         manifest["result"]["candidate_only"]=False
         (self.package/"reconstruction.json").write_text(json.dumps(manifest))
         with self.assertRaisesRegex(ValueError,"metadata"):
+            verify_manifest(self.source,self.package)
+
+    def test_learned_evidence_requires_model_and_hash(self):
+        specs=[dict(kind="surface_points",path="surface.ply",evidence="learned_assisted",models=[]),
+               dict(kind="wall_proposals",path="plan.json",evidence="measured",models=[])]
+        with self.assertRaisesRegex(ValueError,"model provenance"):
+            self.create(specs=specs)
+        specs[0]["models"]=[dict(name="example",weights_sha256="bad")]
+        with self.assertRaisesRegex(ValueError,"model provenance"):
+            self.create(specs=specs)
+        specs[0]["models"][0]["weights_sha256"]="a"*64
+        self.create(specs=specs)
+        self.assertEqual(verify_manifest(self.source,self.package)["artifacts"],2)
+        manifest=json.loads((self.package/"reconstruction.json").read_text())
+        self.assertEqual(manifest["artifacts"][0]["evidence"],"learned_assisted")
+        manifest["artifacts"][0]["models"]=[]
+        (self.package/"reconstruction.json").write_text(json.dumps(manifest))
+        with self.assertRaisesRegex(ValueError,"model provenance"):
             verify_manifest(self.source,self.package)
 
     def test_partial_source_and_invalid_plan(self):

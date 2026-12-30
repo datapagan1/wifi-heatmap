@@ -22,7 +22,7 @@ mkdir ./result
 python3 tools/reconstruction_artifact.py create ./recording ./result \
   --segment 0 --input raw_depth --engine projective-tsdf --version reference-1 \
   --settings ./engine-settings.json --status partial --pose-basis recorded \
-  --artifact surface_points surface.ply --artifact wall_proposals plan.json
+  --artifact surface_points surface.ply measured --artifact wall_proposals plan.json
 python3 tools/reconstruction_artifact.py verify ./recording ./result
 ```
 
@@ -42,7 +42,14 @@ The `reconstruction.json` envelope contains:
   segment lists), optional pose solution as derived pose candidate, Gaussian
   splat as appearance-only. Refined pose basis requires a declared pose
   solution; its schema and source-link validation belong to the subsequent
-  engine/pose integration, not this integrity envelope.
+  engine/pose integration, not this integrity envelope. Each artifact declares
+  `measured` (derived from measured observations, not a confirmed surface) or
+  `learned_assisted` with one or more named model-weight SHA-256 digests, supplied
+  with `--model KIND NAME WEIGHTS_SHA256`. Missing or malformed learned model
+  provenance is rejected. Scene-trained splat geometry from images remains an
+  appearance-only artifact; use learned_assisted if pretrained learned evidence
+  contributed, and retain engine settings for per-scene optimization. Each
+  method/variant writes a separate package (one artifact per kind).
 
 The package must be distinct from the recording, contain only declared files
 (and the manifest), avoid symlinks, and use unique kinds and relative paths.

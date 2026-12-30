@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import itertools
 import json
+import re
 from pathlib import Path, PurePosixPath
 
 from capture_reader import (AUXILIARY_STREAMS, DEPTH_FIELDS, GEOMETRY_STREAMS, POSE_FIELDS,
@@ -116,16 +117,37 @@ def verify_plan(path):
             wall_segment(line)
 
 
+def evidence_metadata(evidence, models):
+    if evidence not in ("measured", "learned_assisted") or not isinstance(models,list):
+        raise ValueError("Invalid artifact evidence")
+    if (evidence=="learned_assisted") != bool(models):
+        raise ValueError("Learned-assisted artifact requires model provenance; measured has none")
+    seen=set()
+    for model in models:
+        if (not isinstance(model,dict) or set(model)!={"name","weights_sha256"}
+                or not isinstance(model["name"],str) or not model["name"].strip()
+                or not isinstance(model["weights_sha256"],str)
+                or re.fullmatch(r"[0-9a-f]{64}",model["weights_sha256"]) is None):
+            raise ValueError("Invalid learned model provenance")
+        key=(model["name"],model["weights_sha256"])
+        if key in seen:
+            raise ValueError("Duplicate learned model provenance")
+        seen.add(key)
+    return dict(evidence=evidence,models=models)
+
+
 def artifact_records(root, specifications):
     records = []
     kinds, names = set(),set()
-    for kind,name in specifications:
+    for spec in specifications:
+        kind,name=spec["kind"],spec["path"]
+        evidence=evidence_metadata(spec["evidence"],spec["models"])
         if kind not in ROLES or kind in kinds or name in names:
             raise ValueError("Unknown or duplicate artifact kind/path")
         path = local_artifact(root,name)
         if kind=="wall_proposals":
             verify_plan(path)
-        records.append(dict(kind=kind,path=name,role=ROLES[kind],**digest(path)))
+        records.append(dict(kind=kind,path=name,role=ROLES[kind],**evidence,**digest(path)))
         kinds.add(kind)
         names.add(name)
     if not records:
@@ -186,7 +208,7 @@ def verify_manifest(source,root):
     identity=data["source"]
     if source_identity(source,identity["segment"],identity["declared_inputs"])!=identity:
         raise ValueError("Source recording identity mismatch")
-    records=artifact_records(root,[(a["kind"],a["path"]) for a in data["artifacts"]])
+    records=artifact_records(root,data["artifacts"])
     if records!=data["artifacts"]:
         raise ValueError("Artifact content or role mismatch")
     m=data["result"]
@@ -208,14 +230,23 @@ def main():
     create.add_argument("--settings",type=Path,required=True)
     create.add_argument("--status",choices=("complete","partial"),required=True)
     create.add_argument("--pose-basis",choices=("recorded","refined"),required=True)
-    create.add_argument("--artifact",nargs=2,metavar=("KIND","RELATIVE_PATH"),action="append",required=True)
+    create.add_argument("--artifact",nargs=3,metavar=("KIND","RELATIVE_PATH","EVIDENCE"),action="append",required=True)
+    create.add_argument("--model",nargs=3,metavar=("KIND","NAME","WEIGHTS_SHA256"),action="append",default=[])
     verify=subs.add_parser("verify")
     verify.add_argument("source",type=Path)
     verify.add_argument("package",type=Path)
     args=parser.parse_args()
-    result=(create_manifest(args.source,args.package,args.segment,args.input,args.engine,args.version,
-                            json.loads(args.settings.read_text()),args.status,args.pose_basis,args.artifact)
-            if args.action=="create" else verify_manifest(args.source,args.package))
+    if args.action=="create":
+        specs=[dict(kind=k,path=p,evidence=e,models=[]) for k,p,e in args.artifact]
+        by_kind={s["kind"]:s for s in specs}
+        for kind,name,sha in args.model:
+            if kind not in by_kind:
+                parser.error("Model refers to undeclared artifact")
+            by_kind[kind]["models"].append(dict(name=name,weights_sha256=sha))
+        result=create_manifest(args.source,args.package,args.segment,args.input,args.engine,args.version,
+                               json.loads(args.settings.read_text()),args.status,args.pose_basis,specs)
+    else:
+        result=verify_manifest(args.source,args.package)
     print(json.dumps(result,indent=2))
 
 

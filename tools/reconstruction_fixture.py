@@ -16,6 +16,7 @@ class Surface:
     hi: tuple
     color: tuple
     label: int
+    role: str = "wall"
 
 
 # World frame X/Z horizontal, Y up. Camera frame OpenCV right/down/forward.
@@ -35,6 +36,119 @@ PATH = [(-2, 1.5, .9), (-1, 1.5, .9), (0, 1.5, .9),
 VIEWS = ((0, 0), (90, 0), (205, -12), (265, 10))
 
 
+# Second home: three rooms around an L-shaped footprint, two perpendicular
+# openings, different viewing positions, camera elevations and random seed.
+HELDOUT_WALLS = [
+    ((-4, -3), (3, -3)),
+    ((3, -3), (3, 1)),
+    ((3, 1), (0, 1)),
+    ((0, 1), (0, 4)),
+    ((0, 4), (-4, 4)),
+    ((-4, 4), (-4, -3)),
+    ((-1, -3), (-1, -.6)),
+    ((-1, .4), (-1, 1)),
+    ((-4, 1), (-3.2, 1)),
+    ((-2.2, 1), (0, 1)),
+]
+HELDOUT_DOORS = [((-1, -.6), (-1, .4)), ((-3.2, 1), (-2.2, 1))]
+HELDOUT_HEIGHT = 2.8
+HELDOUT_DOOR_HEIGHT = 2.05
+HELDOUT_PATH = [(2, 1.55, -1.7), (.25, 1.45, -.1), (-1, 1.55, -.1),
+                (-2, 1.6, -.1), (-2.7, 1.55, .65), (-2.7, 1.55, 1.4),
+                (-2.5, 1.5, 2.4), (-1.3, 1.65, 3.2)]
+HELDOUT_VIEWS = ((20, -8), (110, 5), (195, 0), (290, 12))
+
+
+def layout_definition(layout):
+    if layout == "development":
+        return dict(walls_xz_m=WALLS, doors_xz_m=DOORS, route_xyz_m=PATH,
+                    wall_height_m=HEIGHT, door_height_m=DOOR_HEIGHT,
+                    views=VIEWS, default_thickness_m=0, seed=1000,
+                    labels="uint8: 0 invalid, 1-6 walls, 7 floor, 8 ceiling, 9 furniture, 10 lintel")
+    if layout == "heldout":
+        return dict(walls_xz_m=HELDOUT_WALLS, doors_xz_m=HELDOUT_DOORS,
+                    route_xyz_m=HELDOUT_PATH, wall_height_m=HELDOUT_HEIGHT,
+                    door_height_m=HELDOUT_DOOR_HEIGHT, views=HELDOUT_VIEWS,
+                    default_thickness_m=.15, seed=9000,
+                    labels="uint8: 0 invalid, 1-10 walls, 11-12 lintels, 13 floor, 14 ceiling, 15-16 furniture")
+    raise ValueError("Unknown fixture layout")
+
+
+def thickness_for(layout, thickness):
+    definition = layout_definition(layout)
+    if thickness is None:
+        thickness = definition["default_thickness_m"]
+    if not math.isfinite(thickness) or not 0 <= thickness <= 1:
+        raise ValueError("Synthetic partition thickness must be in [0, 1] m")
+    return thickness
+
+
+def validate_geometry(manifest):
+    layout = manifest.get("layout", "development")
+    definition = layout_definition(layout)
+    if (not manifest.get("synthetic") or manifest.get("schema_version") != 1
+            or any(manifest[key] != json.loads(json.dumps(definition[key])) for key in
+                   ("walls_xz_m", "doors_xz_m", "route_xyz_m", "wall_height_m", "door_height_m"))
+            or manifest.get("random_seed_base", definition["seed"]) != definition["seed"]):
+        raise ValueError("Fixture geometry does not match this scoring revision")
+    return layout, thickness_for(layout, manifest.get("partition_thickness_m"))
+
+
+def wall_face(line, low, high, label, offset=0):
+    a, b = line
+    axis = 0 if a[0] == b[0] else 2
+    xlo, xhi = sorted((a[0], b[0]))
+    zlo, zhi = sorted((a[1], b[1]))
+    if axis == 0:
+        xlo += offset
+        xhi += offset
+    else:
+        zlo += offset
+        zhi += offset
+    return Surface(axis, xlo if axis == 0 else zlo,
+                   (xlo, low, zlo), (xhi, high, zhi), (208, 201, 188), label)
+
+
+def heldout_scene(furnished, thickness):
+    surfaces = []
+    half = thickness / 2
+    offsets = (-half, half) if thickness else (0,)
+    for i, line in enumerate(HELDOUT_WALLS, 1):
+        for offset in (offsets if i > 6 else (0,)):
+            surfaces.append(wall_face(line, 0, HELDOUT_HEIGHT, i, offset))
+    for j, door in enumerate(HELDOUT_DOORS):
+        a, b = door
+        label = 11 + j
+        for offset in offsets:
+            surfaces.append(wall_face(door, HELDOUT_DOOR_HEIGHT, HELDOUT_HEIGHT, label, offset))
+        if not thickness:
+            continue
+        vertical = a[0] == b[0]
+        for end, wall_label in zip(door, (7+2*j, 8+2*j)):
+            x, z = end
+            lo, hi = ((x-half, 0, z), (x+half, HELDOUT_DOOR_HEIGHT, z)) if vertical else (
+                (x, 0, z-half), (x, HELDOUT_DOOR_HEIGHT, z+half))
+            surfaces.append(Surface(2 if vertical else 0, z if vertical else x, lo, hi,
+                                    (208, 201, 188), wall_label))
+        y = HELDOUT_DOOR_HEIGHT
+        lo, hi = ((a[0]-half, y, a[1]), (b[0]+half, y, b[1])) if vertical else (
+            (a[0], y, a[1]-half), (b[0], y, b[1]+half))
+        surfaces.append(Surface(1, y, lo, hi, (208, 201, 188), label))
+    # Two rectangles form the L; the absent northeast quadrant is not floor.
+    for (xlo, zlo, xhi, zhi) in ((-4, -3, 3, 1), (-4, 1, 0, 4)):
+        for y, role, color, label in ((0, "floor", (115, 106, 96), 13),
+                                      (HELDOUT_HEIGHT, "ceiling", (228, 229, 224), 14)):
+            surfaces.append(Surface(1, y, (xlo, y, zlo), (xhi, y, zhi), color, label, role))
+    if furnished:
+        for lo, hi, label in (((1.7, 0, -2.9), (2.9, 1.4, -2.3), 15),
+                              ((-3.9, 0, 2.8), (-3.1, 2.05, 3.8), 16)):
+            for axis in range(3):
+                for position in (lo[axis], hi[axis]):
+                    surfaces.append(Surface(axis, position, lo, hi, (105, 78, 64),
+                                            label, "furniture"))
+    return surfaces
+
+
 def walls():
     surfaces = []
     for i, (a, b) in enumerate(WALLS):
@@ -46,13 +160,14 @@ def walls():
     surfaces.append(Surface(0, 0, (0, DOOR_HEIGHT, .4), (0, HEIGHT, 1.4),
                             (208, 201, 188), 10))
     for height, color, label in [(0, (123, 108, 91), 7), (HEIGHT, (229, 229, 224), 8)]:
-        surfaces.append(Surface(1, height, (-3, height, -3), (4, height, 3), color, label))
+        surfaces.append(Surface(1, height, (-3, height, -3), (4, height, 3), color, label, "floor" if label == 7 else "ceiling"))
     return surfaces
 
 
-def scene(furnished, partition_thickness=0):
-    if not math.isfinite(partition_thickness) or not 0 <= partition_thickness <= 1:
-        raise ValueError("Synthetic partition thickness must be in [0, 1] m")
+def scene(furnished, partition_thickness=None, layout="development"):
+    partition_thickness = thickness_for(layout, partition_thickness)
+    if layout == "heldout":
+        return heldout_scene(furnished, partition_thickness)
     surfaces = walls()
     if partition_thickness:
         half = partition_thickness/2
@@ -76,7 +191,7 @@ def scene(furnished, partition_thickness=0):
         lo, hi = (-2.85, 0, -2.2), (-1.9, 1.85, -.9)
         for axis in range(3):
             for position in (lo[axis], hi[axis]):
-                surfaces.append(Surface(axis, position, lo, hi, (115, 82, 57), 9))
+                surfaces.append(Surface(axis, position, lo, hi, (115, 82, 57), 9, "furniture"))
     return surfaces
 
 
@@ -120,10 +235,10 @@ def intrinsics(width, height):
     return dict(fx=width / 2, fy=width / 2, cx=(width - 1) / 2, cy=(height - 1) / 2)
 
 
-def render(position, yaw, width, height, furnished, textured, seed, *, pitch=0, flat=False, partition_thickness=0):
+def render(position, yaw, width, height, furnished, textured, seed, *, pitch=0, flat=False, partition_thickness=None, layout="development"):
     calibration = intrinsics(width, height)
     columns, c2w, w2c = pose(position, yaw, pitch)
-    surfaces = scene(furnished, partition_thickness)
+    surfaces = scene(furnished, partition_thickness, layout)
     rng = random.Random(seed)
     frame_bias = rng.gauss(0, .035)
     rgb, depth, normals, labels, sparse, confidence = [], [], [], [], [], []
@@ -146,14 +261,14 @@ def render(position, yaw, width, height, furnished, textured, seed, *, pitch=0, 
             normals.extend(dot(c, normal) for c in columns)
             labels.append(s.label)
             checker = sum(math.floor(a * 5) for i, a in enumerate(point) if i != s.axis) % 2
-            shade = .7 if textured and (s.label <= 6 or s.label == 10) and checker else 1
+            shade = .7 if textured and s.role == "wall" and checker else 1
             # Directional ambient shading makes even plain corners observable.
             if not flat and s.axis != 1:
                 shade *= (.84 if s.axis == 0 else .96) if normal[s.axis] > 0 else (
                     .68 if s.axis == 0 else 1.0)
             rgb.extend(round(c * shade) for c in s.color)
             # Controlled simulated sampling/noise, not an ARCore sensor-noise model.
-            probability = .22 if textured or 7 <= s.label <= 9 else .06
+            probability = .22 if textured or s.role != "wall" else .06
             valid = rng.random() < probability
             noise = rng.gauss(0, .02)
             sparse.append(max(1, round(1000 * (z + frame_bias + noise))) if valid else 0)
@@ -163,26 +278,29 @@ def render(position, yaw, width, height, furnished, textured, seed, *, pitch=0, 
                 sparse=sparse, confidence=bytes(confidence), frame_bias_m=frame_bias)
 
 
-def write_fixture(output, width=128, height=96, furnished=True, textured=False, flat=False, partition_thickness=0):
+def write_fixture(output, width=128, height=96, furnished=True, textured=False, flat=False,
+                  partition_thickness=None, layout="development"):
     if not (8 <= width <= 1024 and 8 <= height <= 1024):
         raise ValueError("fixture dimensions must be in [8, 1024]")
-    scene(furnished, partition_thickness)  # Validate before creating output.
+    definition = layout_definition(layout)
+    partition_thickness = thickness_for(layout, partition_thickness)
+    scene(furnished, partition_thickness, layout)  # Validate before creating output.
     output = Path(output)
     output.mkdir()
-    manifest = dict(schema_version=1, synthetic=True, furnished=furnished,
-                    textured=textured, flat=flat, width=width, height=height, wall_height_m=HEIGHT,
-                    door_height_m=DOOR_HEIGHT, partition_thickness_m=partition_thickness,
-                    walls_xz_m=WALLS, doors_xz_m=DOORS, route_xyz_m=PATH,
+    manifest = dict(schema_version=1, synthetic=True, layout=layout, furnished=furnished,
+                    textured=textured, flat=flat, width=width, height=height, wall_height_m=definition["wall_height_m"],
+                    door_height_m=definition["door_height_m"], partition_thickness_m=partition_thickness,
+                    walls_xz_m=definition["walls_xz_m"], doors_xz_m=definition["doors_xz_m"],
+                    route_xyz_m=definition["route_xyz_m"], random_seed_base=definition["seed"],
                     axis_convention="anchor X/Z horizontal, Y up; camera OpenCV",
                     depth_encoding="uint16_le_axial_mm; zero invalid",
                     normal_encoding="float32_le_xyz_camera; toward camera",
-                    labels="uint8: 0 invalid, 1-6 walls, 7 floor, 8 ceiling, 9 furniture, 10 lintel",
-                    frames=[])
-    for position in PATH:
-        for yaw, pitch in VIEWS:
+                    labels=definition["labels"], frames=[])
+    for position in definition["route_xyz_m"]:
+        for yaw, pitch in definition["views"]:
             frame_id = len(manifest["frames"])
-            f = render(position, yaw, width, height, furnished, textured, 1000 + frame_id,
-                       pitch=pitch, flat=flat, partition_thickness=partition_thickness)
+            f = render(position, yaw, width, height, furnished, textured, definition["seed"] + frame_id,
+                       pitch=pitch, flat=flat, partition_thickness=partition_thickness, layout=layout)
             base = f"frame-{frame_id:03d}"
             files = {k: base + suffix for k, suffix in
                      [("rgb", ".ppm"), ("depth", ".depth"), ("normals", ".normal"),
@@ -212,10 +330,11 @@ def main():
     parser.add_argument("--empty", action="store_true")
     parser.add_argument("--textured", action="store_true")
     parser.add_argument("--flat", action="store_true", help="Disable directional shading")
-    parser.add_argument("--partition-thickness", type=float, default=0,
+    parser.add_argument("--partition-thickness", type=float,
                         help="Internal wall thickness in metres; zero is stress case")
+    parser.add_argument("--layout", choices=("development", "heldout"), default="development")
     args = parser.parse_args()
-    info = write_fixture(args.output, args.width, args.height, not args.empty, args.textured, args.flat, args.partition_thickness)
+    info = write_fixture(args.output, args.width, args.height, not args.empty, args.textured, args.flat, args.partition_thickness, args.layout)
     print(f"Generated {len(info['frames'])} synthetic calibrated views.")
 
 

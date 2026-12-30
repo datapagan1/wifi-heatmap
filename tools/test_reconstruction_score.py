@@ -61,6 +61,24 @@ class ScoreTest(unittest.TestCase):
             result = report(path, [(.1, 1, 2), (-.1, 1, 2)], [.01])["thresholds"][0]
             self.assertEqual(result["precision"]["fraction"], 0)
 
+    def test_heldout_uses_distinct_geometry_and_finite_faces(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "heldout"
+            write_fixture(path, 8, 8, layout="heldout")
+            # A point on the east wall of the northern room, two true partition faces,
+            # and one point in the missing L-shaped quadrant (no floor).
+            result = report(path, [(0, 1, 2), (-.925, 1, -1), (-1.075, 1, -1),
+                                   (2, 0, 2)], [.01])
+            self.assertEqual(result["layout"], "heldout")
+            self.assertEqual(result["partition_thickness_m"], .15)
+            self.assertEqual(result["thresholds"][0]["precision"]["fraction"], .75)
+            manifest_path = path / "fixture.json"
+            data = json.loads(manifest_path.read_text())
+            data["layout"] = "development"
+            manifest_path.write_text(json.dumps(data))
+            with self.assertRaisesRegex(ValueError, "geometry"):
+                report(path, [], [.1])
+
     def test_ply_exact_xyz_and_reject_trailing(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "surface.ply"
