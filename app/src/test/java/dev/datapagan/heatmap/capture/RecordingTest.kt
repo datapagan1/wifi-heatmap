@@ -5,16 +5,29 @@ import android.app.Application
 import android.content.Intent
 import android.hardware.Sensor
 import android.hardware.SensorManager
+import android.net.ConnectivityManager
 import android.net.wifi.ScanResult
+import android.net.wifi.WifiInfo
 import android.net.wifi.WifiManager
 import android.os.Looper
 import dev.datapagan.heatmap.Prefs
+import dev.datapagan.heatmap.Pt
+import dev.datapagan.heatmap.Sample
+import dev.datapagan.heatmap.WifiReading
+import dev.datapagan.heatmap.captureWifi
 import dev.datapagan.heatmap.recordingMessage
 import java.io.File
+import java.io.IOException
 import java.nio.ByteBuffer
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -24,6 +37,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLooper
+import org.robolectric.shadows.ShadowNetwork
+import org.robolectric.shadows.ShadowNetworkCapabilities
 import org.robolectric.shadows.ShadowSensor
 
 @RunWith(RobolectricTestRunner::class)
@@ -142,6 +158,148 @@ class RecordingTest {
     }
 
     @Test
+    fun observationsWaitingForTheirPingAreBoundedToo() {
+        val recording = recording(queued = 3 * 512)
+        val rows =
+            List(10) {
+                recording.wifi(CaptureWifi(5L + it, 1, network = CaptureNetwork.UNVERIFIED))
+            }
+        // Slowly, so that the writer makes room again. That must not bring back a refused row.
+        rows.forEach {
+            recording.complete(it)
+            Thread.sleep(50)
+        }
+        recording.finish()
+        assertEquals(mapOf(CaptureStream.WIFI to 7L), result!!.drops)
+        val written = recording.file("wifi.csv").lines().drop(1).filter { it.isNotEmpty() }
+        assertEquals(3, written.size)
+    }
+
+    @Test
+    fun aFailedWriteCountsEverythingThatWasNotWritten() {
+        val filled = CountDownLatch(1)
+        val writes = AtomicInteger()
+        val recording =
+            recording({
+                filled.await()
+                if (writes.incrementAndGet() <= 2) Long.MAX_VALUE else throw IOException("gone")
+            })
+        repeat(5) { recording.aux(light(10L + it)) }
+        repeat(4) { recording.wifi(CaptureWifi(20L + it, 1, network = CaptureNetwork.UNVERIFIED)) }
+        filled.countDown()
+        recording.await()
+        assertTrue(recording.stopped)
+        assertEquals(RecordingOutcome.INCOMPLETE, result!!.outcome)
+        assertEquals(
+            mapOf(CaptureStream.LIGHT to 3L, CaptureStream.WIFI to 4L),
+            result!!.drops,
+        )
+        assertEquals(2, recording.file("light.jsonl").lines().count { it.isNotEmpty() })
+        assertFalse(File(recording.directory, "complete.json").exists())
+    }
+
+    @Test
+    fun aRecordingThatCannotStartStopsItsSources() {
+        File(folder.root, "run").mkdirs() // The writer never reuses a directory.
+        val recording = recording()
+        recording.await()
+        var cleaned = false
+        recording.onStop { cleaned = true }
+        assertTrue(recording.stopped && cleaned)
+        assertEquals(RecordingOutcome.NOT_STARTED, result!!.outcome)
+    }
+
+    @Test
+    fun onlyTheSurveysOwnNetworkIsVerified() {
+        fun network(seen: String?, survey: String?): CaptureNetwork {
+            val sample = Sample(Pt(0f, 0f), rssi = -50, frequency = 5180)
+            val reading = WifiReading(sample, ShadowNetwork.newInstance(1), seen)
+            return captureWifi(reading, survey, null, null).network
+        }
+        assertEquals(CaptureNetwork.VERIFIED, network("\"a\"", "\"a\""))
+        assertEquals(CaptureNetwork.CHANGED, network("\"b\"", "\"a\""))
+        assertEquals(CaptureNetwork.UNVERIFIED, network("\"a\"", null))
+        assertEquals(CaptureNetwork.UNVERIFIED, network(null, "\"a\""))
+        assertEquals(CaptureNetwork.UNAVAILABLE, captureWifi(null, "\"a\"", null, null).network)
+    }
+
+    private fun started(): Recording {
+        shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
+        val states = sourceStates(app, emptySet(), depth = false)
+        return startRecording(app, states, CaptureMode.STANDALONE) { result = it }
+    }
+
+    @Test
+    fun eachWifiNetworkReportsItselfUntilTheLastIsLost() {
+        val recording = started()
+        val connections = app.getSystemService(ConnectivityManager::class.java)
+        val callback = shadowOf(connections).networkCallbacks.single()
+        fun connected(id: Int, name: String) {
+            val caps = ShadowNetworkCapabilities.newInstance()
+            shadowOf(caps)
+                .setTransportInfo(
+                    WifiInfo.Builder().setSsid(name.encodeToByteArray()).setRssi(-50).build()
+                )
+            callback.onCapabilitiesChanged(ShadowNetwork.newInstance(id), caps)
+        }
+        connected(1, "first")
+        connected(2, "second")
+        callback.onLost(ShadowNetwork.newInstance(1))
+        connected(2, "roamed")
+        callback.onLost(ShadowNetwork.newInstance(2))
+        recording.finish()
+        val seen =
+            recording
+                .file("connected_identity.jsonl")
+                .lines()
+                .filter { it.isNotEmpty() }
+                .map {
+                    val row = Json.parseToJsonElement(it).jsonObject
+                    row["state"]!!.jsonPrimitive.content to
+                        row["ssid"]!!.jsonPrimitive.contentOrNull
+                }
+        assertEquals(
+            listOf(
+                "UNKNOWN" to null,
+                "CONNECTED" to "first",
+                "CONNECTED" to "second",
+                "CONNECTED" to "roamed",
+                "DISCONNECTED" to null,
+            ),
+            seen,
+        )
+    }
+
+    /** The looper of the newest recording's sources. */
+    private fun sources() =
+        ShadowLooper.getAllLoopers().last {
+            it.thread.name == "capture-sources" && it.thread.isAlive
+        }
+
+    private fun scanDrops(accepted: Boolean): Long? {
+        val wifi = shadowOf(app.getSystemService(WifiManager::class.java))
+        wifi.setStartScanSucceeds(accepted)
+        wifi.setScanResults(emptyList())
+        val recording = started()
+        shadowOf(sources()).idle()
+        app.sendBroadcast(
+            Intent(WifiManager.SCAN_RESULTS_AVAILABLE_ACTION)
+                .putExtra(WifiManager.EXTRA_RESULTS_UPDATED, false)
+        )
+        shadowOf(Looper.getMainLooper()).idle()
+        shadowOf(sources()).idle()
+        recording.finish()
+        assertEquals("", recording.file("wifi_scan.jsonl"))
+        return result!!.drops[CaptureStream.WIFI_SCAN]
+    }
+
+    @Test
+    fun aRefusedOrFailedScanIsCountedOnceWithoutItsOldResults() {
+        assertEquals(1L, scanDrops(accepted = false))
+        assertEquals(1L, scanDrops(accepted = true))
+    }
+
+    @Test
     fun linksDepthAndWifiToRecordedPoses() {
         val recording = recording()
         val camera = CaptureTransform(1f, 1f, 1f, 0f, 0f, 0f, 1f)
@@ -185,7 +343,6 @@ class RecordingTest {
     @Test
     @Suppress("DEPRECATION")
     fun recordsTheNetworkOnlyInTheRecording() {
-        shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
         val wifi = app.getSystemService(WifiManager::class.java)
         val network =
             ScanResult().apply {
@@ -202,14 +359,10 @@ class RecordingTest {
             .apply { isAccessible = true }
             .set(network, wifiSsid("SecretNet"))
         shadowOf(wifi).setScanResults(listOf(network))
-        val states = sourceStates(app, emptySet(), depth = false)
-        val recording = startRecording(app, states, CaptureMode.STANDALONE) { result = it }
-        shadowOf(Looper.getMainLooper()).idle()
+        val recording = started()
         app.sendBroadcast(Intent(WifiManager.SCAN_RESULTS_AVAILABLE_ACTION))
-        repeat(50) {
-            shadowOf(Looper.getMainLooper()).idle()
-            if (recording.file("wifi_scan.jsonl").isEmpty()) Thread.sleep(100)
-        }
+        shadowOf(Looper.getMainLooper()).idle()
+        shadowOf(sources()).idle()
         recording.finish()
         assertEquals(RecordingOutcome.SAVED, result!!.outcome)
         val scan = recording.file("wifi_scan.jsonl")

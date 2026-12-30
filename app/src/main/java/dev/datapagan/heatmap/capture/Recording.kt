@@ -10,7 +10,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 
 private const val MAX_QUEUED_BYTES = 32L * 1024 * 1024
-private const val RECORD_BYTES = 512 // Charged for each small queued observation.
+private const val RECORD_BYTES = 512L // Charged for each small queued observation.
 private const val CHECKPOINT_MS = 5_000L
 private const val NS_PER_MS = 1_000_000
 
@@ -36,7 +36,7 @@ internal class PendingWifi(val event: CaptureWifi) {
     var poseId: Long? = null // Writer thread only.
 }
 
-private class Job(val stream: CaptureStream?, val bytes: Int, val write: (CaptureWriter) -> Unit)
+private class Job(val stream: CaptureStream?, val bytes: Long, val write: (CaptureWriter) -> Unit)
 
 private class PoseRef(val id: Long, val event: CapturePose)
 
@@ -60,6 +60,8 @@ internal class Recording(
     private val cleanup = mutableListOf<() -> Unit>()
     private val pending = mutableSetOf<PendingWifi>()
     private var poses = emptyList<PoseRef>() // The last two, writer thread only.
+    private var ended = false // Whether the writer thread has taken [end].
+    private var closed = false
 
     @Volatile
     var stopped = false
@@ -85,7 +87,7 @@ internal class Recording(
     /** A source could not deliver an observation. */
     @Synchronized
     fun fail(stream: CaptureStream) {
-        if (!stopped && on(stream)) drop(stream)
+        if (!closed && on(stream)) drop(stream)
     }
 
     fun pose(event: CapturePose) =
@@ -99,7 +101,7 @@ internal class Recording(
         val stream =
             if (event.kind == CaptureDepthKind.RAW) CaptureStream.RAW_DEPTH
             else CaptureStream.SMOOTHED_DEPTH
-        offer(stream, event.depth.size + (event.confidence?.size ?: 0)) { out ->
+        offer(stream, event.depth.size.toLong() + (event.confidence?.size ?: 0)) { out ->
             out.depth(event.linkedTo(poseOf(event.frameNs, event.segment)))
         }
     }
@@ -135,11 +137,14 @@ internal class Recording(
             it.auxiliary(event)
         }
 
-    /** Holds the observation until [complete], or until the recording stops. */
+    /**
+     * Holds the observation until [complete], or until the recording stops. Its place in the queue
+     * is taken now, so that waiting observations are bounded too.
+     */
     @Synchronized
     fun wifi(event: CaptureWifi): PendingWifi {
         val row = PendingWifi(event)
-        if (!stopped && on(CaptureStream.WIFI)) {
+        if (!closed && on(CaptureStream.WIFI) && reserve(CaptureStream.WIFI, RECORD_BYTES)) {
             pending.add(row)
             // Runs in order with the poses, so it sees those recorded before this observation.
             queue.add(
@@ -155,35 +160,46 @@ internal class Recording(
     @Synchronized
     fun complete(row: PendingWifi, event: CaptureWifi = row.event) {
         if (pending.remove(row))
-            offer(CaptureStream.WIFI, RECORD_BYTES) { it.wifi(event.copy(poseId = row.poseId)) }
+            queue.add(
+                Job(CaptureStream.WIFI, RECORD_BYTES) {
+                    it.wifi(event.copy(poseId = row.poseId))
+                }
+            )
     }
 
-    /** [action] runs when the recording stops. */
-    @Synchronized
+    /** [action] runs when the recording stops, or now if it has. */
     fun onStop(action: () -> Unit) {
-        if (stopped) action() else cleanup.add(action)
+        val late = synchronized(this) { stopped.also { if (!it) cleanup.add(action) } }
+        if (late) action()
     }
 
-    @Synchronized
     fun stop() {
-        if (stopped) return
+        synchronized(this) {
+            if (stopped) return
+            stopped = true
+        }
+        // Without the monitor, so that a source can deliver its last data from its own thread.
         cleanup.forEach { runCatching(it) }
-        pending.toList().forEach { complete(it) }
-        stopped = true
-        queue.add(end)
+        synchronized(this) {
+            pending.toList().forEach { complete(it) }
+            closed = true
+            queue.add(end)
+        }
     }
 
     /** Waits until the files are closed. */
     fun await() = writer.join()
 
     @Synchronized
-    private fun offer(stream: CaptureStream, bytes: Int, write: (CaptureWriter) -> Unit) {
-        if (stopped || !on(stream)) return
-        if (queued + bytes > maxQueued) drop(stream)
-        else {
-            queued += bytes
-            queue.add(Job(stream, bytes, write))
-        }
+    private fun offer(stream: CaptureStream, bytes: Long, write: (CaptureWriter) -> Unit) {
+        if (!closed && on(stream) && reserve(stream, bytes)) queue.add(Job(stream, bytes, write))
+    }
+
+    /** Takes [bytes] of the queue, or counts a drop. Call with the monitor held. */
+    private fun reserve(stream: CaptureStream, bytes: Long): Boolean {
+        val fits = queued + bytes <= maxQueued
+        if (fits) queued += bytes else drop(stream)
+        return fits
     }
 
     private fun drop(stream: CaptureStream) {
@@ -203,7 +219,7 @@ internal class Recording(
                     else RecordingOutcome.SAVED
             }
         }
-        stop()
+        discard()
         return RecordingResult(outcome, elapsedMs(), bytes(), drops.toMap())
     }
 
@@ -212,7 +228,10 @@ internal class Recording(
             var synced = SystemClock.elapsedRealtime()
             while (true) {
                 val job = queue.poll(CHECKPOINT_MS, TimeUnit.MILLISECONDS)
-                if (job === end) return CaptureEnd.STOPPED
+                if (job === end) {
+                    ended = true
+                    return CaptureEnd.STOPPED
+                }
                 if (job != null) write(out, job)
                 if (SystemClock.elapsedRealtime() - synced >= CHECKPOINT_MS) {
                     out.checkpoint()
@@ -220,10 +239,18 @@ internal class Recording(
                 }
             }
         } catch (_: CaptureStorageFullException) {
-            stop()
-            // Whatever is still queued cannot be written.
-            generateSequence { queue.poll() }.forEach { job -> job.stream?.let(::drop) }
+            discard()
             return CaptureEnd.STORAGE_FULL
+        }
+    }
+
+    /** Counts what is still queued and can no longer be written. Nothing is left after [end]. */
+    private fun discard() {
+        stop()
+        while (!ended) {
+            val job = queue.take()
+            ended = job === end
+            job.stream?.let(::drop)
         }
     }
 

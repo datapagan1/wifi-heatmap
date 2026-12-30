@@ -121,8 +121,8 @@ internal fun captureWifi(
         network =
             when {
                 reading == null -> CaptureNetwork.UNAVAILABLE
-                reading.ssid == null -> CaptureNetwork.UNVERIFIED
-                surveySsid != null && surveySsid != reading.ssid -> CaptureNetwork.CHANGED
+                reading.ssid == null || surveySsid == null -> CaptureNetwork.UNVERIFIED
+                surveySsid != reading.ssid -> CaptureNetwork.CHANGED
                 else -> CaptureNetwork.VERIFIED
             },
         rssi = sample?.rssi,

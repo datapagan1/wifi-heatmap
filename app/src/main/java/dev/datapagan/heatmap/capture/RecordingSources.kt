@@ -20,11 +20,13 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.net.wifi.ScanResult
+import android.net.wifi.WifiInfo
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.SystemClock
+import androidx.annotation.RequiresApi
 import dev.datapagan.heatmap.usableBssid
 import java.io.File
 import java.util.UUID
@@ -115,10 +117,15 @@ internal fun startRecording(
     val thread = HandlerThread("capture-sources").apply { start() }
     val handler = Handler(thread.looper)
     recording.recordSensors(context, handler)
-    recording.recordIdentity(context, handler)
-    recording.recordScans(context, handler)
+    recording.start(CaptureStream.CONNECTED_IDENTITY) { recordIdentity(context, handler) }
+    recording.start(CaptureStream.WIFI_SCAN) { recordScans(context, handler) }
     recording.onStop { thread.quitSafely() }
     return recording
+}
+
+/** A source that cannot start is counted, and leaves the others running. */
+private fun Recording.start(stream: CaptureStream, source: Recording.() -> Unit) {
+    if (on(stream)) runCatching { source() }.onFailure { fail(stream) }
 }
 
 private fun Recording.observe(stream: CaptureStream, read: () -> CaptureAux) {
@@ -127,34 +134,41 @@ private fun Recording.observe(stream: CaptureStream, read: () -> CaptureAux) {
 
 private fun Recording.recordSensors(context: Context, handler: Handler) {
     val manager = context.getSystemService(SensorManager::class.java)
-    SENSORS.filterKeys(::on).forEach { (stream, type) ->
-        val sensor = manager.getDefaultSensor(type) ?: return@forEach
-        val size =
-            when (stream) {
-                CaptureStream.BAROMETER -> 1
-                in UNCALIBRATED_STREAMS -> UNCALIBRATED_VALUES
-                else -> AXES
-            }
-        val listener =
-            object : SensorEventListener {
-                // Non-finite values are refused by CaptureMotion and counted as dropped.
-                override fun onSensorChanged(event: SensorEvent) =
-                    observe(stream) {
-                        CaptureMotion(
-                            stream,
-                            SystemClock.elapsedRealtimeNanos(),
-                            event.timestamp,
-                            event.values.take(size),
-                            event.accuracy,
-                        )
-                    }
-
-                override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
-            }
-        if (manager.registerListener(listener, sensor, SENSOR_PERIOD_US, handler))
-            onStop { manager.unregisterListener(listener) }
-        else fail(stream)
+    SENSORS.forEach { (stream, type) ->
+        start(stream) { recordSensor(manager, stream, manager.getDefaultSensor(type)!!, handler) }
     }
+}
+
+private fun Recording.recordSensor(
+    manager: SensorManager,
+    stream: CaptureStream,
+    sensor: Sensor,
+    handler: Handler,
+) {
+    val size =
+        when (stream) {
+            CaptureStream.BAROMETER -> 1
+            in UNCALIBRATED_STREAMS -> UNCALIBRATED_VALUES
+            else -> AXES
+        }
+    val listener =
+        object : SensorEventListener {
+            // Non-finite values are refused by CaptureMotion and counted as dropped.
+            override fun onSensorChanged(event: SensorEvent) =
+                observe(stream) {
+                    CaptureMotion(
+                        stream,
+                        SystemClock.elapsedRealtimeNanos(),
+                        event.timestamp,
+                        event.values.take(size),
+                        event.accuracy,
+                    )
+                }
+
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+        }
+    check(manager.registerListener(listener, sensor, SENSOR_PERIOD_US, handler))
+    onStop { manager.unregisterListener(listener) }
 }
 
 /**
@@ -177,13 +191,10 @@ internal fun textSsid(name: String?): Pair<String?, CaptureSsidEncoding?> =
     if (name == null || name == "<unknown ssid>" || '\uFFFD' in name) null to null
     else name to CaptureSsidEncoding.TEXT
 
-@Suppress("DEPRECATION")
-private fun identity(wifi: WifiManager, state: CaptureConnectionState): CaptureConnectedIdentity {
-    val now = SystemClock.elapsedRealtimeNanos()
-    val info = if (state == CaptureConnectionState.CONNECTED) wifi.connectionInfo else null
+private fun identity(info: WifiInfo?, state: CaptureConnectionState): CaptureConnectedIdentity {
     val (ssid, encoding) = captureSsid(info?.ssid)
     return CaptureConnectedIdentity(
-        now,
+        SystemClock.elapsedRealtimeNanos(),
         ssid,
         usableBssid(info?.bssid),
         info?.frequency?.takeIf { it > 0 },
@@ -193,28 +204,64 @@ private fun identity(wifi: WifiManager, state: CaptureConnectionState): CaptureC
     )
 }
 
+/** Reports each connected Wi-Fi network's own details, and the end of the last one. */
+private class WifiWatch : ConnectivityManager.NetworkCallback {
+    private val wifi: WifiManager
+    private val record: (WifiInfo?, CaptureConnectionState) -> Unit
+    private val networks = mutableSetOf<Network>() // Callback thread only.
+
+    constructor(wifi: WifiManager, record: (WifiInfo?, CaptureConnectionState) -> Unit) : super() {
+        this.wifi = wifi
+        this.record = record
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    constructor(
+        flags: Int,
+        wifi: WifiManager,
+        record: (WifiInfo?, CaptureConnectionState) -> Unit,
+    ) : super(flags) {
+        this.wifi = wifi
+        this.record = record
+    }
+
+    override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+        networks.add(network)
+        @Suppress("DEPRECATION")
+        val info =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) caps.transportInfo as? WifiInfo
+            // Not tied to a network, so it says nothing certain about one of several.
+            else wifi.connectionInfo.takeIf { networks.size == 1 }
+        record(info, CaptureConnectionState.CONNECTED)
+    }
+
+    override fun onLost(network: Network) {
+        networks.remove(network)
+        if (networks.isEmpty()) record(null, CaptureConnectionState.DISCONNECTED)
+    }
+}
+
 private fun Recording.recordIdentity(context: Context, handler: Handler) {
-    if (!on(CaptureStream.CONNECTED_IDENTITY)) return
     val wifi = context.getSystemService(WifiManager::class.java)
     val connections = context.getSystemService(ConnectivityManager::class.java)
-    fun record(state: CaptureConnectionState) =
-        observe(CaptureStream.CONNECTED_IDENTITY) { identity(wifi, state) }
+    fun record(info: WifiInfo?, state: CaptureConnectionState) =
+        observe(CaptureStream.CONNECTED_IDENTITY) { identity(info, state) }
     val callback =
-        object : ConnectivityManager.NetworkCallback() {
-            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) =
-                record(CaptureConnectionState.CONNECTED)
-
-            override fun onLost(network: Network) = record(CaptureConnectionState.DISCONNECTED)
-        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+            WifiWatch(
+                ConnectivityManager.NetworkCallback.FLAG_INCLUDE_LOCATION_INFO,
+                wifi,
+                ::record,
+            )
+        else WifiWatch(wifi, ::record)
     // No callback arrives while there is no Wi-Fi, so say that nothing is known yet.
     val active = connections.getNetworkCapabilities(connections.activeNetwork)
     if (active?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) != true)
-        record(CaptureConnectionState.UNKNOWN)
+        record(null, CaptureConnectionState.UNKNOWN)
     val request =
         NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build()
-    runCatching { connections.registerNetworkCallback(request, callback, handler) }
-        .onSuccess { onStop { connections.unregisterNetworkCallback(callback) } }
-        .onFailure { fail(CaptureStream.CONNECTED_IDENTITY) }
+    connections.registerNetworkCallback(request, callback, handler)
+    onStop { connections.unregisterNetworkCallback(callback) }
 }
 
 @Suppress("DEPRECATION")
@@ -246,12 +293,20 @@ private fun scan(result: ScanResult, now: Long, batch: Long): CaptureScan {
 @SuppressLint("MissingPermission")
 @Suppress("DEPRECATION")
 private fun Recording.recordScans(context: Context, handler: Handler) {
-    if (!on(CaptureStream.WIFI_SCAN)) return
     val wifi = context.getSystemService(WifiManager::class.java)
     var batch = 0L
+    var waiting = false // For the result of an accepted request. Handler thread only.
     val receiver =
         object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
+                val requested = waiting
+                waiting = false
+                // After a failed scan Android repeats its last results. They are not new. A refused
+                // request was already counted.
+                if (!intent.getBooleanExtra(WifiManager.EXTRA_RESULTS_UPDATED, true)) {
+                    if (requested) fail(CaptureStream.WIFI_SCAN)
+                    return
+                }
                 runCatching {
                     val now = SystemClock.elapsedRealtimeNanos()
                     val results = wifi.scanResults
@@ -270,17 +325,16 @@ private fun Recording.recordScans(context: Context, handler: Handler) {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
         context.registerReceiver(receiver, filter, null, handler, Context.RECEIVER_NOT_EXPORTED)
     else context.registerReceiver(receiver, filter, null, handler)
+    onStop { context.unregisterReceiver(receiver) }
     val request =
         object : Runnable {
             override fun run() {
-                // False means Android throttled the request; the next one is in 30 s.
-                runCatching { wifi.startScan() }.onFailure { fail(CaptureStream.WIFI_SCAN) }
+                if (stopped) return
+                // False means that Android refused, usually because of its limit on scans.
+                waiting = runCatching { wifi.startScan() }.getOrDefault(false)
+                if (!waiting) fail(CaptureStream.WIFI_SCAN)
                 handler.postDelayed(this, SCAN_PERIOD_MS)
             }
         }
     handler.post(request)
-    onStop {
-        handler.removeCallbacks(request)
-        context.unregisterReceiver(receiver)
-    }
 }
