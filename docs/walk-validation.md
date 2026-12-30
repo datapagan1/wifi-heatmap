@@ -103,9 +103,9 @@ includes elapsed time so far. These are observed app states, not proof of unseen
   camera FPS range and CPU/texture dimensions are not measured frame rate. Android thermal state
   is sampled at walk start and report time, not continuously or in degrees. Intentional
   background/lifecycle gaps are not included in the interval measure.
-- Stand-alone depth walks report fresh raw depth images used, the fraction of sampled pixels
+- Stand-alone depth walks report fresh depth images used, the fraction of sampled pixels
   qualified after confidence/range filtering, the count integrated after floor filtering, the 5 cm
-  evidence cell count, old/reprojected and unavailable image attempts, how far depth runs behind the camera, the walls taken from depth or from detected surfaces, and capture attempts skipped
+  evidence cell count, then for raw and smoothed depth separately the images used, the share of pixels with usable depth before range filtering, old and unavailable image attempts and how far depth runs behind the camera, the walls taken from depth or from detected surfaces, and capture attempts skipped
   while the bounded evidence worker was busy. The evidence floor is selected from plausible
   camera heights; stable floor changes and restarts are counted. A large confirmed downward change
   discards the earlier evidence and restarts, while other confirmed shifts keep previously

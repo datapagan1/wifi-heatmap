@@ -36,4 +36,4 @@ internal class DepthPixels(
  * Between new depth images, ARCore returns the last one again, reprojected and with its old
  * timestamp. A new one may be older than the camera frame, as depth takes time to compute.
  */
-internal fun freshRawDepth(rawTimestamp: Long, previous: Long) = rawTimestamp > previous
+internal fun freshDepth(timestamp: Long, previous: Long) = timestamp > previous

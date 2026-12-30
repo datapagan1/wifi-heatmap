@@ -15,7 +15,7 @@ namespace {
 constexpr float kPi = 3.14159265f;
 struct P { float x, y; };
 struct Seg { P a, b; float h = 2.4f; };
-struct Setup { int furniture; float noise, dropout, drift; const char* name; };
+struct Setup { int furniture; float noise, dropout, drift; const char* name; float smooth = 0; }; // smooth: error of a second, blurred image
 
 float len(P a, P b) { return std::hypot(b.x-a.x, b.y-a.y); }
 float away(P q, const Seg& s) {
@@ -104,8 +104,13 @@ struct Home {
             slip.x += normal(o.drift*.004f); slip.y += normal(o.drift*.004f); twist += normal(o.drift*.0015f);
             const P seen{eye.x+slip.x, eye.y+slip.y};
             path.insert(path.end(), {float(k > route.size()/2 ? 1 : 0), seen.x, seen.y});
+            std::vector<float> exact(across*down);
+            for (const bool smooth : {false, true}) {
+            if (smooth && o.smooth <= 0) continue;
             std::map<std::pair<int,int>, std::array<float,9>> image;
-            const float bias = normal(o.noise*.5f);
+            const float bias = normal((smooth ? o.smooth : o.noise)*.5f), trust = smooth ? .5f : 1;
+            std::array<std::array<float,3>,5> waves{}; // smoothed depth is wrong over whole areas, not per pixel
+            if (smooth) for (auto& w : waves) w = {uniform(-.35f,.35f),uniform(-.35f,.35f),uniform(0,2*kPi)};
             for (int i = 0; i < across; ++i) {
                 const float turn = (float(i)/(across-1)-.5f)*1.1f, t = yaw+turn;
                 const P d{std::cos(t),std::sin(t)}, e{std::cos(t+twist),std::sin(t+twist)};
@@ -123,20 +128,30 @@ struct Home {
                     float r = slope < 0 ? 1.5f/-slope : .9f/std::max(slope,1e-3f); // floor or ceiling
                     for (const auto& [range,top] : ahead)
                         if (range < r && 1.5f+range*slope <= top) { r = range; break; }
-                    r *= 1+bias; r += normal(o.noise*r*r/3);
-                    if (r < .25f || r > 3 || uniform(0,1) < o.dropout) continue;
+                    if (smooth) {
+                        float sum = 0, error = 0; int n = 0;
+                        for (int x = std::max(0,i-2); x <= std::min(across-1,i+2); ++x)
+                            for (int y = std::max(0,j-2); y <= std::min(down-1,j+2); ++y, ++n) sum += exact[size_t(x*down+y)];
+                        for (const auto& w : waves) error += std::sin(w[0]*float(i)+w[1]*float(j)+w[2]);
+                        r = sum/float(n)*(1+bias+o.smooth*error/1.6f);
+                    } else {
+                        exact[size_t(i*down+j)] = std::min(r,8.f);
+                        r *= 1+bias; r += normal(o.noise*r*r/3);
+                    }
+                    if (r < .25f || r > 3 || (!smooth && uniform(0,1) < o.dropout)) continue;
                     auto cell = [&](float n) { return std::pair{int(std::floor((seen.x+e.x*n)/.05f)),int(std::floor((seen.y+e.y*n)/.05f))}; };
                     for (float n = .2f; n < r-.15f-.05f*r; n += .04f) {
                         const float h = 1.5f+n*slope;
                         if (h < .3f || h > 2.35f) continue;
-                        auto& w = image[cell(n)][8]; w = std::max(w,1/(1+n*n/4));
+                        auto& w = image[cell(n)][8]; w = std::max(w,trust/(1+n*n/4));
                     }
                     const float h = 1.5f+r*slope;
                     if (h < 0 || h >= 2) continue;
-                    auto& w = image[cell(r)][size_t(h/.25f)]; w = std::max(w,1/(1+r*r/4));
+                    auto& w = image[cell(r)][size_t(h/.25f)]; w = std::max(w,trust/(1+r*r/4));
                 }
             }
             for (const auto& [at,w] : image) for (size_t i = 0; i < 9; ++i) grid[at][i] += w[i];
+            }
         }
     }
     std::vector<float> cells() const {
@@ -257,7 +272,8 @@ int main(int argc, char** argv) {
     assert(extractEvidence(wall(true),{}).empty());
     assert(extractEvidence({},{}).empty() && extractEvidence({NAN,0,1,1,1,1,1,1,1,1,1},{0,0,0}).empty());
     const Setup setups[] = {{0,.03f,.3f,0,"empty"}, {15,.03f,.3f,0,"furnished"}, {15,.06f,.3f,0,"noisy"},
-                            {15,.03f,.7f,0,"sparse"}, {15,.03f,.3f,1,"drift"}};
+                            {15,.03f,.7f,0,"sparse"}, {15,.03f,.3f,1,"drift"},
+                            {15,.06f,.97f,0,"blank",.05f}}; // raw depth is almost empty, smoothed depth fills in
     for (const auto& o : setups) {
         float found = 0, wrong = 0, seen = 0, least = 1, most = 0; int crossed = 0;
         for (unsigned seed = from; seed < from+count; ++seed) {

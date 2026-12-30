@@ -86,7 +86,7 @@ internal class DepthEvidence(private val limit: Int = MAX_CELLS) {
     private var frameQualified = 0L
     private var errors = 0L
     @Volatile
-    var report = "Raw depth evidence: no fresh images"
+    var report = "Depth evidence: no fresh images"
         private set
 
     val usable
@@ -208,7 +208,7 @@ internal class DepthEvidence(private val limit: Int = MAX_CELLS) {
     private fun updateReport() {
         val percent = if (sampled == 0L) "n/a" else "${qualified * PERCENT / sampled}%"
         report =
-            "Raw depth evidence: $frames fresh images · $qualified/$sampled depth pixels qualified ($percent) · " +
+            "Depth evidence: $frames fresh images · $qualified/$sampled depth pixels qualified ($percent) · " +
                 "$accepted integrated · " +
                 "${cells.size} cells · $errors invalid images" +
                 (if (ground == null) " · no floor reference" else "") +

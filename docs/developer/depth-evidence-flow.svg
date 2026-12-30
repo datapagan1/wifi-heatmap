@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 590" role="img" aria-labelledby="title description">
   <title id="title">Two independent depth representations</title>
-  <desc id="description">Tracked ARCore frames supply raw depth and confidence for the temporary hit and free-space grid, and smoothed depth for the saved survey cloud. Floor reference and a segmented walking path constrain estimated walls. Plane fallback is checked against free space and the path. Only the smoothed survey cloud is saved as geometry for PLY export.</desc>
+  <desc id="description">Tracked ARCore frames supply raw depth with confidence, and smoothed depth with less weight, for the temporary hit and free-space grid. Smoothed depth also feeds the saved survey cloud. Floor reference and a segmented walking path constrain estimated walls. Plane fallback is checked against free space and the path. Only the smoothed survey cloud is saved as geometry for PLY export.</desc>
   <defs>
     <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="strokeWidth"><path d="M0 0 8 4 0 8z" fill="#9ca9bb"/></marker>
     <style>
@@ -22,8 +22,8 @@
   <text class="eyebrow" x="35" y="137" fill="#c6b7ff">01 · WALL ESTIMATION</text>
   <text class="eyebrow" x="405" y="137">02 · GEOMETRY EXPORT</text>
   <rect class="raw" x="35" y="147" width="340" height="76" rx="13"/>
-  <text class="label" x="205" y="176">Raw depth + confidence</text>
-  <text class="sub" x="205" y="200">New timestamp · bounded samples</text>
+  <text class="label" x="205" y="176">Raw + smoothed depth</text>
+  <text class="sub" x="205" y="200">Smoothed fills blanks, weighs less</text>
   <rect class="save" x="405" y="147" width="340" height="76" rx="13"/>
   <text class="label" x="575" y="176">Smoothed depth</text>
   <text class="sub" x="575" y="200">Separate survey samples</text>

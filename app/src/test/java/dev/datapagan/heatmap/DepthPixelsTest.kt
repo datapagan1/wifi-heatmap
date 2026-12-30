@@ -32,18 +32,22 @@ class DepthPixelsTest {
     fun everyNewDepthImageIsUsedOnceEvenIfItIsLate() {
         // 30 camera frames a second; every third brings depth that is two frames old.
         for (late in listOf(0L, 2L)) {
-            var last = 0L
+            val source = DepthSource("Raw")
             var used = 0
             for (frame in 3L..32L) {
-                val raw = frame / 3 * 3 - late
-                if (freshRawDepth(raw, last)) {
-                    last = raw
+                val depth = frame / 3 * 3 - late
+                if (source.fresh(depth)) {
+                    source.used(depth, frame, 1, 4)
                     used++
                 }
             }
             assertEquals(10, used)
+            assertEquals(
+                "Raw: 10 images, 25% of pixels usable, 20 old, 0 unavailable, 0 ms behind camera",
+                source.toString(),
+            )
         }
-        assertFalse(freshRawDepth(0, 0))
+        assertFalse(freshDepth(0, 0))
     }
 
     @Test(expected = IllegalArgumentException::class)
