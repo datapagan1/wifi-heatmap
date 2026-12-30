@@ -301,9 +301,11 @@ class ArFeedTest {
         val reader =
             ProcessBuilder(
                     "python3",
-                    "../tools/capture_reader.py",
-                    feed.recording.directory.path,
+                    "-m",
+                    "tools.capture.reader",
+                    feed.recording.directory.absolutePath,
                 )
+                .directory(File(".."))
                 .redirectErrorStream(true)
                 .start()
         val report = reader.inputStream.bufferedReader().readText()

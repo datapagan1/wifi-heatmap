@@ -38,8 +38,8 @@ checkout matching the tested build and the host tools below (FFmpeg 5.1+ for dec
 Replace `./recording` with the extracted folder bearing the recording's own name:
 
 ```sh
-python3 tools/capture_reader.py ./recording --timing
-python3 tools/capture_video.py ./recording ./private-clip-0 --clip 0 --decode-check
+python3 -m tools.capture.reader ./recording --timing
+python3 -m tools.capture.video ./recording ./private-clip-0 --clip 0 --decode-check
 ```
 
 Run the second command only if there are complete video units and a clip 0, with a

@@ -43,7 +43,7 @@ owner's data. Do not silently run it on recordings.
 ## Synthetic development trial
 
 ```sh
-OPENBLAS_NUM_THREADS=1 python tools/reconstruction_eskf.py --seed 20261230 --seconds 12
+OPENBLAS_NUM_THREADS=1 python -m tools.reconstruction.eskf --seed 20261230 --seconds 12
 ```
 
 Known continuous synthetic trajectory, 100 Hz calibrated IMU, gravity

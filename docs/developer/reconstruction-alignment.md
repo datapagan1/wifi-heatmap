@@ -8,7 +8,7 @@ isolates some of that distinction without selecting or applying a pose
 correction to a user recording.
 
 ```sh
-python3 tools/reconstruction_alignment.py /tmp/heldout /tmp/heldout-drift.json \
+python3 -m tools.evaluation.alignment /tmp/heldout /tmp/heldout-drift.json \
   --fit-pose 0 --fit-pose 28 --surface /tmp/heldout-drifted.ply
 # Optional --plan /tmp/plan-candidates.json
 ```

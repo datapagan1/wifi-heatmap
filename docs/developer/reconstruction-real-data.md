@@ -29,7 +29,7 @@ Keep the two extracted directory trees separate. In a separate local environment
 ```sh
 python3 -m venv ./eth3d-env
 ./eth3d-env/bin/pip install pycolmap==4.2.1 numpy==2.6.0 pillow==13.0.0
-./eth3d-env/bin/python tools/eth3d_replay.py \
+./eth3d-env/bin/python -m tools.evaluation.eth3d_replay \
   ./jpg/pipes ./depth/pipes/ground_truth_depth ./pipes-remap --width 448
 ```
 

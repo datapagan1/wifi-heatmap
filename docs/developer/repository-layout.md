@@ -12,7 +12,9 @@ the local research utilities are not part of its APK.
 | `app/src/test/`, `app/src/androidTest/` | Local, native, visual and device regressions |
 | `tools/maintenance/` | Refresh official device support and check reviewed runtime notices |
 | `tools/validation/` | Build synthetic backup trials and evaluate walk accuracy or device performance |
-| `tools/` | Existing research/replay/geometry tools and adjacent tests; domain migration in progress |
+| `tools/capture/` | Capture reader, source fingerprints, depth/IMU/RGB/video replay and exports |
+| `tools/reconstruction/` | Experimental geometry, pose and result-package engines |
+| `tools/evaluation/` | Synthetic/public dataset adapters, fixtures, pose and geometry metrics |
 | `tools/fixtures/` | Small, reproducible synthetic inputs used by the host tests |
 | `ci/`, `.github/` | Reusable quality/build scripts, CI workflows and repository automation |
 | `compliance/` | Reviewed runtime license inventory and bundled notices |
@@ -26,10 +28,7 @@ the local research utilities are not part of its APK.
   related domain rather than introducing a new general-purpose utility for each
   feature.
 - Host maintenance and physical validation commands belong in their named tool
-  directory, with adjacent tests. The research utilities are being organized
-  incrementally under [the repository migration issue](https://github.com/datapagan1/wifi-heatmap/issues/249);
-  follow its current ownership and path decisions before moving capture or
-  reconstruction code.
+  directory, with adjacent tests. Capture reads and fingerprints immutable inputs; reconstruction produces candidate outputs; evaluation creates fixtures and scores outputs. Place new commands and adjacent tests in the relevant package. Invoke host commands from the repository root with `python3 -m tools.<domain>.<module>` (not a custom import path).
 - App-facing and developer-facing instructions belong in the canonical
   [handbook](../index.md). [Capture and reconstruction research](research.md)
   has a separate index to distinguish experimental algorithms from app features.
@@ -41,7 +40,7 @@ the local research utilities are not part of its APK.
 Run all host tool tests from the checkout root:
 
 ```sh
-python3 -m unittest discover -s tools
+python3 -m unittest discover -s tools -t .
 ci/quality
 ```
 

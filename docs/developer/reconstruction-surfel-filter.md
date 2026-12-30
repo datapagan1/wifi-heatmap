@@ -46,7 +46,7 @@ provided by this component.
 ## Controlled development experiment
 
 ```sh
-OPENBLAS_NUM_THREADS=1 python tools/reconstruction_surfel_filter.py --shared-sigma 0.03
+OPENBLAS_NUM_THREADS=1 python -m tools.reconstruction.surfel_filter --shared-sigma 0.03
 ```
 
 The seeded diagnostic generates eight views of two parallel same-facing

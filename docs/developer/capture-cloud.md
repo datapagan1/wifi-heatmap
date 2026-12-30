@@ -5,8 +5,8 @@ fused survey cloud. Use the standard-library Python exporter on an inactive reco
 immutable copy:
 
 ```sh
-python3 tools/capture_cloud.py ./recording ./segment-0-raw.ply --segment 0 --kind RAW
-python3 tools/capture_cloud.py ./recording ./segment-0-smooth.ply --segment 0 --kind SMOOTHED --stride 4
+python3 -m tools.capture.cloud ./recording ./segment-0-raw.ply --segment 0 --kind RAW
+python3 -m tools.capture.cloud ./recording ./segment-0-smooth.ply --segment 0 --kind SMOOTHED --stride 4
 ```
 
 Select exactly one session/anchor segment and depth source. For each validated depth observation

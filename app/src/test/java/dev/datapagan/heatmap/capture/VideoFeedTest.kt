@@ -307,7 +307,13 @@ class VideoFeedTest {
         // Texture intrinsics at the coded size.
         assertEquals(1400f * 1280 / 1920, units[0][8].toFloat(), .001f)
         val reader =
-            ProcessBuilder("python3", "../tools/capture_reader.py", feed.recording.directory.path)
+            ProcessBuilder(
+                    "python3",
+                    "-m",
+                    "tools.capture.reader",
+                    feed.recording.directory.absolutePath,
+                )
+                .directory(File(".."))
                 .redirectErrorStream(true)
                 .start()
         val report = reader.inputStream.bufferedReader().readText()
