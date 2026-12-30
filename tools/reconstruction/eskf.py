@@ -150,6 +150,7 @@ class ESKF:
         predicted = phi @ self.cov @ phi.T + qd
         self.cov = covariance((predicted + predicted.T) / 2, 15)
         self.p, self.v, self.r = p, v, r
+        return phi  # Needed to propagate cross-covariance with a stochastic clone.
 
     def independent_pose_update(self, p, r, measurement_cov, *, gate=16.812):
         """Update with genuinely independent position and orientation information.
