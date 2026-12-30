@@ -9,7 +9,7 @@ import kotlinx.coroutines.withContext
 // The first live AR field is one bounded, anchor-local tile. No stored survey data is truncated.
 internal const val AR_TILE_HALF_METRES = 6f
 internal const val AR_TILE_EDGE = 120
-private const val AR_TILE_ALPHA = 0x78 shl 24
+private const val AR_TILE_ALPHA = 0x78
 private const val MAX_TILE_SAMPLES = 512
 private const val MAX_TILE_WALLS = 256
 private const val MAX_FLOOR_VERTICES = 2048
@@ -51,7 +51,7 @@ internal fun floorContains(polygon: List<Pt>, p: Pt): Boolean {
 }
 
 private fun withinReach(p: Pt, radius: Float): Boolean {
-    val limit = AR_TILE_HALF_METRES + radius
+    val limit = AR_TILE_HALF_METRES + fieldReach(radius)
     return abs(p.x) <= limit && abs(p.y) <= limit
 }
 
@@ -78,9 +78,9 @@ private suspend fun tilePixels(field: Field, surfaces: List<List<Pt>>): IntArray
         currentCoroutineContext().ensureActive()
         for (column in 0 until AR_TILE_EDGE) {
             val p = floorTileCenter(column, row)
-            val value = if (observed(surfaces, p)) field.at(p) else null
+            val value = if (observed(surfaces, p)) field.estimate(p) else null
             pixels[row * AR_TILE_EDGE + column] =
-                if (value == null) 0 else AR_TILE_ALPHA or Layer.Signal.rgb(value)
+                value?.argb(Layer.Signal.rgb(value.value), AR_TILE_ALPHA) ?: 0
         }
     }
     return pixels

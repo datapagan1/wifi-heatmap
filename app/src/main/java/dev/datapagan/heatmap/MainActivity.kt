@@ -775,6 +775,7 @@ private fun Settings(
             save(p.copy(feet = it == "Feet"))
         }
         Text("Heatmap radius · ${p.distance(p.radius)}")
+        Text("Estimates fade over a further 15% of this radius.")
         val radius = rememberSliderState(p.radius, 17, 1f..10f)
         Slider(
             state = radius,
