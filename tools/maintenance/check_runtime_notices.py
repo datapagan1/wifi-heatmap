@@ -1,4 +1,5 @@
 """Refuse release-runtime inventory drift until declarations have been reviewed."""
+
 import csv
 from pathlib import Path
 
@@ -12,9 +13,14 @@ def check_inventory(runtime: Path, inventory: Path):
         raise ValueError("Empty or duplicate runtime notice inventory")
     for row in rows:
         license_text = row["declared_license"]
-        if not any(token in license_text for token in (
-            "apache.org/licenses/LICENSE-2.0", "BSD-3-Clause", "ARCore Additional Terms"
-        )):
+        if not any(
+            token in license_text
+            for token in (
+                "apache.org/licenses/LICENSE-2.0",
+                "BSD-3-Clause",
+                "ARCore Additional Terms",
+            )
+        ):
             raise ValueError(f"Unreviewed license: {row['group']}:{row['artifact']}")
     missing = sorted(set(actual) - set(declared))
     stale = sorted(set(declared) - set(actual))
@@ -33,8 +39,10 @@ if __name__ == "__main__":
         check_inventory(Path("app/build/security/runtime.txt"), inventories[0])
         if Path("LICENSE").read_bytes() != Path("compliance/notices/LGPL-2.1.txt").read_bytes():
             raise ValueError("Packaged app license differs from the repository LICENSE")
-        if (Path("app/src/main/jni/argon2/LICENSE").read_bytes()
-                != Path("compliance/notices/Argon2-LICENSE.txt").read_bytes()):
+        if (
+            Path("app/src/main/jni/argon2/LICENSE").read_bytes()
+            != Path("compliance/notices/Argon2-LICENSE.txt").read_bytes()
+        ):
             raise ValueError("Packaged Argon2 license differs from the vendored one")
     except ValueError as error:
         raise SystemExit(str(error)) from error

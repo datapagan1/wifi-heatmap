@@ -1,14 +1,14 @@
 import csv
 import json
-from pathlib import Path
 import shutil
 import struct
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from tools.capture.cloud import write_segment_cloud
-from tools.capture.reader import POSE_FIELDS, DEPTH_FIELDS
+from tools.capture.reader import DEPTH_FIELDS, POSE_FIELDS
 
 
 class SegmentCloudTest(unittest.TestCase):
@@ -31,15 +31,26 @@ class SegmentCloudTest(unittest.TestCase):
             pose_id = len(list(csv.DictReader(stream)))
         with depth.open("r", newline="") as stream:
             frame_id = len(list(csv.DictReader(stream)))
-        pose.update(id=pose_id, elapsed_ns=140 + pose_id, frame_ns=60 + frame_id, segment=segment, x=2)
+        pose.update(
+            id=pose_id, elapsed_ns=140 + pose_id, frame_ns=60 + frame_id, segment=segment, x=2
+        )
         if not anchor:
             for field in ("x", "y", "z", "qx", "qy", "qz", "qw"):
                 pose["anchor_" + field] = ""
         with poses.open("a", newline="") as stream:
             csv.DictWriter(stream, fieldnames=POSE_FIELDS, lineterminator="\n").writerow(pose)
         binary = d / "depth.bin"
-        frame.update(id=frame_id, elapsed_ns=pose["elapsed_ns"], frame_ns=pose["frame_ns"], depth_ns=pose["frame_ns"],
-                     pose_id=pose_id if linked else "", segment=segment, offset=binary.stat().st_size, kind=kind, confidence_bytes=2 if kind == "RAW" else 0)
+        frame.update(
+            id=frame_id,
+            elapsed_ns=pose["elapsed_ns"],
+            frame_ns=pose["frame_ns"],
+            depth_ns=pose["frame_ns"],
+            pose_id=pose_id if linked else "",
+            segment=segment,
+            offset=binary.stat().st_size,
+            kind=kind,
+            confidence_bytes=2 if kind == "RAW" else 0,
+        )
         with binary.open("ab") as stream:
             stream.write(b"\xe8\x03\x00\x00" + (b"\xff\x00" if kind == "RAW" else b""))
         with depth.open("a", newline="") as stream:
@@ -57,11 +68,22 @@ class SegmentCloudTest(unittest.TestCase):
         self.append_frame(0, linked=False)
         out = self.root / "merged.ply"
         result = write_segment_cloud(self.recording, 0, "RAW", out)
-        self.assertEqual((result["selected_frames"], result["excluded_no_anchor"], result["excluded_no_pose"], result["vertices"]), (2, 1, 1, 2))
+        self.assertEqual(
+            (
+                result["selected_frames"],
+                result["excluded_no_anchor"],
+                result["excluded_no_pose"],
+                result["vertices"],
+            ),
+            (2, 1, 1, 2),
+        )
         header, data = out.read_bytes().split(b"end_header\n", 1)
         self.assertIn(b"element vertex 2", header)
         # Camera at x=1 then x=2, anchor at x=1. The valid point is -0.5 in camera.
-        self.assertEqual(list(struct.iter_unpack("<fffB", data)), [(-0.5, 0.25, -1.0, 255), (0.5, 0.25, -1.0, 255)])
+        self.assertEqual(
+            list(struct.iter_unpack("<fffB", data)),
+            [(-0.5, 0.25, -1.0, 255), (0.5, 0.25, -1.0, 255)],
+        )
 
     def test_no_overwrite_and_storage_preflight(self):
         self.append_frame(0)
@@ -109,11 +131,14 @@ class SegmentCloudTest(unittest.TestCase):
         self.assertFalse(result["capture_complete"])
         self.assertEqual(result["vertices"], 1)
         from tools.capture.cloud import source_signature
+
         signature = source_signature(self.recording)
         changed = list(signature)
         changed[-1] = None
         failed = self.root / "changed.ply"
-        with patch("tools.capture.cloud.source_signature", side_effect=[signature, signature, changed]):
+        with patch(
+            "tools.capture.cloud.source_signature", side_effect=[signature, signature, changed]
+        ):
             with self.assertRaisesRegex(ValueError, "Recording changed"):
                 write_segment_cloud(self.recording, 0, "RAW", failed)
         self.assertFalse(failed.exists())

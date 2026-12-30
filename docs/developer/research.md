@@ -24,6 +24,7 @@ for implementation locations.
 | [RGB plane-sweep baseline](reconstruction-plane-sweep.md) | Conservative multi-view depth without reference input |
 | [Covariance-aware surfels](reconstruction-surfel-filter.md) | Point fusion uncertainty and shared pose error |
 | [Wall-face proposals](reconstruction-wall-proposals.md) | Estimated metric walls with opening/route constraints |
+| [Walls from observed height](reconstruction-observed-walls.md) | Wall candidates for furnished rooms, using rays that see past them |
 | [Recorded depth to plan package](reconstruct-recording.md) | End-to-end measured-depth candidate generation |
 | [Result envelope](reconstruction-artifacts.md) | Source fingerprints, provenance, derived artifacts and candidate status |
 

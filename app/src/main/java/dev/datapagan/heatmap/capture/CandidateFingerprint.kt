@@ -165,3 +165,35 @@ internal fun readFingerprintCheckedCandidate(
     }
     return manifest
 }
+
+internal fun readFingerprintedText(
+    root: File,
+    path: String,
+    expected: CandidateDigest,
+    maxBytes: Int,
+    checkpoint: () -> Unit,
+): String {
+    require(expected.bytes in 1..maxBytes.toLong()) { "Candidate metadata exceeds bound" }
+    val file = resolveCandidateFile(root, path)
+    // The fingerprint was checked by the package validator; retain and verify the exact bytes
+    // parsed now rather than trusting a subsequent read from a mutable path.
+    require(
+        java.nio.file.Files.isRegularFile(file.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)
+    )
+    val content = ByteArray(expected.bytes.toInt())
+    file.inputStream().use { input ->
+        var offset = 0
+        while (offset < content.size) {
+            checkpoint()
+            val n =
+                input.read(content, offset, minOf(CANDIDATE_BUFFER_BYTES, content.size - offset))
+            require(n > 0) { "Candidate metadata changed during read" }
+            offset += n
+        }
+        require(input.read() == -1) { "Candidate metadata changed during read" }
+    }
+    val digest = MessageDigest.getInstance("SHA-256").digest(content)
+    val hash = digest.joinToString("") { "%02x".format(it.toInt() and BYTE_MASK) }
+    require(hash == expected.sha256) { "Candidate metadata changed during read" }
+    return content.decodeToString(throwOnInvalidSequence = true)
+}

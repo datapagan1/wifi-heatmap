@@ -4,12 +4,13 @@ The index references the immutable capture's native binary payloads; it is not a
 copy of the recording or a global reconstruction. A single chosen anchor segment
 is used. No RGB/depth pixel-grid equivalence or unseen geometry is assumed.
 """
+
 import argparse
-from contextlib import contextmanager
 import hashlib
 import itertools
 import json
 import math
+from contextlib import contextmanager
 from pathlib import Path
 
 from tools.capture.cloud import frame_transforms, pose_lookup, source_signature
@@ -37,8 +38,10 @@ def pinhole_transforms(camera, anchor):
     c2a = [[*r, t] for r, t in zip(rotation, translation)]
     a2c = [[*r, -sum(x * y for x, y in zip(r, translation))] for r in columns]
     for matrix in (c2a, a2c):
-        require(all(math.isfinite(value) for row in matrix for value in row),
-                "Nonfinite metric replay transform")
+        require(
+            all(math.isfinite(value) for row in matrix for value in row),
+            "Nonfinite metric replay transform",
+        )
         matrix.append([0.0, 0.0, 0.0, 1.0])
     return c2a, a2c
 
@@ -105,8 +108,10 @@ def depth_replay(directory, segment, kinds=DEPTH_KINDS):
     """
     require(type(segment) is int and segment >= 0, "Invalid segment")
     kinds = tuple(kinds)
-    require(kinds and len(set(kinds)) == len(kinds)
-            and all(k in DEPTH_KINDS for k in kinds), "Select distinct depth sources")
+    require(
+        kinds and len(set(kinds)) == len(kinds) and all(k in DEPTH_KINDS for k in kinds),
+        "Select distinct depth sources",
+    )
     directory = Path(directory)
     signature = source_signature(directory)
     summary = read_capture(directory)
@@ -114,8 +119,14 @@ def depth_replay(directory, segment, kinds=DEPTH_KINDS):
         "segment": segment,
         "capture_complete": summary["complete"],
         "by_kind": {
-            kind: dict(available=0, selected=0, excluded_no_pose=0, excluded_missing_pose=0,
-                       excluded_no_anchor=0, excluded_nonfresh=0)
+            kind: dict(
+                available=0,
+                selected=0,
+                excluded_no_pose=0,
+                excluded_missing_pose=0,
+                excluded_no_anchor=0,
+                excluded_nonfresh=0,
+            )
             for kind in kinds
         },
     }
@@ -144,8 +155,10 @@ def source_digests(directory):
 def write_index(directory, output, segment, kinds=DEPTH_KINDS):
     """Write JSON Lines metadata for an immutable local capture, never copy raw data."""
     directory, output = Path(directory), Path(output)
-    require(not output.resolve().is_relative_to(directory.resolve()),
-            "Output must be outside recording directory")
+    require(
+        not output.resolve().is_relative_to(directory.resolve()),
+        "Output must be outside recording directory",
+    )
     if output.exists():
         raise FileExistsError(output)
     signature = source_signature(directory)
@@ -160,20 +173,28 @@ def write_index(directory, output, segment, kinds=DEPTH_KINDS):
                 def emit(entry):
                     index.write(json.dumps(entry, allow_nan=False, separators=(",", ":")) + "\n")
 
-                emit({
-                    "type": "header", "schema_version": INDEX_VERSION, "segment": segment,
-                    "capture_complete": report["capture_complete"], "source_files": digests,
-                    "depth_payload": "depth.bin", "depth_encoding": "uint16_le_axial_mm",
-                    "confidence_encoding": "uint8_raw_only",
-                    "camera_axes": "opencv_right_down_forward",
-                    "world_axes": "observed_anchor_relative_metres",
-                    "matrix_layout": "row_major_4x4",
-                    "kinds": list(report["by_kind"]),
-                })
+                emit(
+                    {
+                        "type": "header",
+                        "schema_version": INDEX_VERSION,
+                        "segment": segment,
+                        "capture_complete": report["capture_complete"],
+                        "source_files": digests,
+                        "depth_payload": "depth.bin",
+                        "depth_encoding": "uint16_le_axial_mm",
+                        "confidence_encoding": "uint8_raw_only",
+                        "camera_axes": "opencv_right_down_forward",
+                        "world_axes": "observed_anchor_relative_metres",
+                        "matrix_layout": "row_major_4x4",
+                        "kinds": list(report["by_kind"]),
+                    }
+                )
                 for frame in frames:
                     emit({"type": "frame", **frame})
-                require(sum(c["selected"] for c in report["by_kind"].values()) > 0,
-                        "No eligible tracked depth frames in selected segment and sources")
+                require(
+                    sum(c["selected"] for c in report["by_kind"].values()) > 0,
+                    "No eligible tracked depth frames in selected segment and sources",
+                )
                 emit({"type": "summary", **report})
         require(source_signature(directory) == signature, "Recording changed during indexing")
     except BaseException:
