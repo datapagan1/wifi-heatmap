@@ -6,6 +6,8 @@ import kotlin.math.floor
 private const val EVIDENCE_CELL = .05f
 private const val EVIDENCE_STRIDE = 11
 private const val FIRST_WALL_BAND = 3
+private const val MAX_OPEN_STEPS = 6 // 30 cm, the most that a wall from depth may bridge
+private const val MIN_PART = .5f
 private const val ROUTE_STRIDE = 3
 private const val ROUTE_CLEARANCE = .05f
 private const val MAX_ROUTE_STEP = 5f
@@ -30,8 +32,8 @@ internal fun Walk.estimatedWalls(planes: List<Wall>?): List<Wall> {
 }
 
 /**
- * Without walls of which half or more lies in cells that rays passed through more than they hit
- * something. Cells without evidence do not count against a wall.
+ * Splits walls at openings, and drops those that lie mostly in the open. A cell is open if rays
+ * passed through it more than they hit something. Cells without evidence are not.
  */
 internal fun List<Wall>.clearOfSpace(cells: FloatArray): List<Wall> {
     val free = HashSet<Pair<Int, Int>>()
@@ -41,15 +43,37 @@ internal fun List<Wall>.clearOfSpace(cells: FloatArray): List<Wall> {
         val hit = (i + FIRST_WALL_BAND until i + EVIDENCE_STRIDE - 1).sumOf { cells[it].toDouble() }
         if (pass > hit) free += cells[i].toInt() to cells[i + 1].toInt()
     }
-    return filter { wall ->
+    return flatMap { wall ->
         val steps = ceil(wall.length() / EVIDENCE_CELL).toInt().coerceAtLeast(1)
-        val open =
-            (0..steps).count {
-                val p = wall.a + (wall.b - wall.a) * (it / steps.toFloat())
-                floor(p.x / EVIDENCE_CELL).toInt() to floor(p.y / EVIDENCE_CELL).toInt() in free
-            }
-        open * 2 <= steps
+        val points = (0..steps).map { wall.a + (wall.b - wall.a) * (it / steps.toFloat()) }
+        val open = points.map {
+            floor(it.x / EVIDENCE_CELL).toInt() to floor(it.y / EVIDENCE_CELL).toInt() in free
+        }
+        if (true !in open) listOf(wall)
+        else
+            solidParts(open)
+                .map { wall.copy(a = points[it.first], b = points[it.last]) }
+                .filter { it.length() >= MIN_PART }
     }
+}
+
+/** The stretches between openings, without those that are mostly open themselves. */
+private fun solidParts(open: List<Boolean>): List<IntRange> {
+    val parts = mutableListOf<IntRange>()
+    var start = 0
+    var run = 0
+    for (i in 0..open.size) {
+        if (open.getOrElse(i) { false }) run++
+        else {
+            if (run > MAX_OPEN_STEPS) {
+                parts += start until i - run
+                start = i
+            }
+            run = 0
+        }
+    }
+    parts += start until open.size
+    return parts.filter { part -> !part.isEmpty() && part.count { open[it] } * 2 < part.count() }
 }
 
 /**

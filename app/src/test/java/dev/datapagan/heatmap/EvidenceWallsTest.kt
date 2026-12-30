@@ -19,18 +19,36 @@ class EvidenceWallsTest {
 
     @Test
     fun surfacesMayNotCrossSpaceThatDepthSawThrough() {
-        // Cells along x = 0 for z from 0 to 4 m, with hits in the bands above the lowest.
-        fun cells(length: Int, hit: Float, pass: Float) =
-            (0 until length)
-                .flatMap { listOf(0f, it.toFloat(), 9f) + List(7) { hit } + pass }
+        // Cells along x = 0 for z from 0 to 4 m: open ones, else solid above the lowest band.
+        fun cells(solid: Float = 1f, open: (Int) -> Boolean) =
+            (0..80)
+                .flatMap {
+                    val hit = if (open(it)) .1f else solid
+                    listOf(0f, it.toFloat(), 9f) + List(7) { hit } + 1f
+                }
                 .toFloatArray()
         val walls = listOf(Wall(Pt(.02f, 0f), Pt(.02f, 4f), estimated = true))
-        assertTrue(walls.clearOfSpace(cells(80, 0f, 1f)).isEmpty())
-        assertTrue(walls.clearOfSpace(cells(80, .1f, 1f)).isEmpty())
-        assertTrue(walls.clearOfSpace(cells(45, 0f, 1f)).isEmpty())
-        // Seen as solid, open for less than half its length, or not seen at all.
-        assertEquals(walls, walls.clearOfSpace(cells(80, .5f, 1f)))
-        assertEquals(walls, walls.clearOfSpace(cells(30, 0f, 1f)))
-        assertEquals(walls, walls.clearOfSpace(FloatArray(0)))
+        fun parts(cells: FloatArray) =
+            walls.clearOfSpace(cells).map {
+                assertTrue(it.estimated)
+                it.a.y to it.b.y
+            }
+        val whole = listOf(0f to 4f)
+        assertEquals(whole, parts(FloatArray(0)))
+        assertEquals(whole, parts(cells { false }))
+        assertEquals(whole, parts(cells { it % 10 < 3 })) // noise
+        assertTrue(parts(cells { true }).isEmpty())
+        assertTrue(parts(cells { it % 10 < 6 }).isEmpty()) // short, but most of it
+
+        // A doorway of 1 m, and an opening of 1.5 m at one end.
+        val door = parts(cells { it in 30 until 50 })
+        assertEquals(2, door.size)
+        assertEquals(1.45f, door[0].second, .06f)
+        assertEquals(2.5f, door[1].first, .06f)
+        val end = parts(cells { it < 30 }).single()
+        assertEquals(1.5f, end.first, .06f)
+        assertEquals(4f, end.second, .001f)
+        // The rest beside an opening is too short for a wall.
+        assertTrue(parts(cells { it in 5 until 75 }).isEmpty())
     }
 }
