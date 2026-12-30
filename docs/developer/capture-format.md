@@ -196,3 +196,20 @@ python3 -m unittest discover -s tools
 A synthetic fixture under `tools/fixtures/capture-v1` is compared byte-for-byte by the Kotlin writer test and reconstructed by the Python reader test. Tests cover tracking-loss and depth-free pose records, raw/smoothed lengths and offsets, optional RF metrics, incomplete runs, hostile dimensions, and actual PLY point reconstruction.
 
 Interrupted recordings retain the validated prefix of each stream, even if a power cut leaves a long zero-filled tail, malformed terminated record or missing file. The reader stops at the first invalid record and lists affected names in `cut_short_streams` (shared depth index is `depth`). It never skips ahead or silently claims completion. A completed recording remains strict.
+
+## Depth replay for post-capture reconstruction
+
+The selectable scene-reconstruction work ([#213](https://github.com/datapagan1/wifi-heatmap/issues/213), [#214](https://github.com/datapagan1/wifi-heatmap/issues/214)) uses the original local capture rather than the bounded saved survey PLY. The first host adapter validates and indexes one anchor segment without copying the depth payload:
+
+```sh
+python3 tools/capture_replay.py /private/recording /private/depth-index.jsonl --segment 0 --kind BOTH
+```
+
+Select `RAW`, `SMOOTHED` or `BOTH`. The output is a **reference index**, not a self-contained recording, RGB dataset, fused cloud or floor plan. Keep the original inactive capture available and verify its recorded SHA-256 digests before using the index. It does not overwrite the source or an existing index. The terminal prints aggregate selection/exclusion counts only; the private index contains metric camera positions and must be treated as sensitive geometry.
+
+- Header: version, selected segment/sources, recovered-versus-complete state, exact source file digests and binary conventions.
+- Each frame: original ID and pose ID, three timestamps, native depth dimensions and pinhole intrinsics, byte offset/length into `depth.bin`, and the matching raw confidence range if available. Smoothed frames have no fabricated confidence. Source timestamps are monotonic within each accepted kind; repeated/older images are excluded, even if reprojected. Absent pose, unresolved pose, absent anchor and rejected timestamps have separate counts.
+- `camera_to_anchor` and `anchor_to_camera` are row-major 4×4 rigid matrices in metres, with OpenCV camera axes (right, down, forward), and observed AR anchor coordinates for world axes. The inverse uses the same recorded poses; it is not a globally corrected trajectory. Do not mix segments or reproject Wi-Fi into a revised plan without the corresponding revised pose solution.
+- End: counts of available and retained frames, plus exclusions by source. Recovered prefixes remain explicitly incomplete.
+
+A CPU engine can use `depth_replay()` as a streaming context manager and map native little-endian uint16 axial millimetres and uint8 raw confidence by the offsets; no image duplication or artificial recording-wide size cap. For example, an optional NumPy consumer could memory-map one descriptor at a time. Do not combine raw/smoothed estimates as statistically independent observations without an explicit weighting model. Posed RGB keyframe export and COLMAP compatibility require verified mapping from decoded frame PTS to recorded access units, not an assumption that video decode order equals sensor time; that part is a separate follow-up.
