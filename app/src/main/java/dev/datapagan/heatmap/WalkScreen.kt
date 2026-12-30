@@ -7,6 +7,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -45,6 +46,8 @@ fun WalkScreen(
     var saving by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
     var choosing by remember { mutableStateOf(false) }
+    var trackingReport by remember { mutableStateOf<String?>(null) }
+    var savedReadings by remember { mutableStateOf<Int?>(null) }
     var landmarkProgress by remember { mutableStateOf(LandmarkProgress()) }
     var alignmentFrame by remember { mutableStateOf<Long?>(null) }
     var alignmentLosses by remember { mutableStateOf(0) }
@@ -101,8 +104,8 @@ fun WalkScreen(
             when (event) {
                 Lifecycle.Event.ON_RESUME -> {
                     active = true
-                    walk.keepScreenOn = true
-                    walk.start()
+                    walk.keepScreenOn = !saving
+                    if (!saving) walk.start()
                 }
                 Lifecycle.Event.ON_PAUSE -> {
                     checkpoint(force = true)
@@ -211,6 +214,8 @@ fun WalkScreen(
         val ground = latest.floor
         saving = true
         walk.stop()
+        walk.keepScreenOn = false
+        val report = walk.trackingReport(context)
         scope.launch {
             try {
                 val mapped = samples.projectForWalk(alignment, ground)
@@ -228,16 +233,22 @@ fun WalkScreen(
                 val survey = base.copy(samples = mapped, geometry = geometry)
                 val draft = walkDraft(survey, tidyWalls(walls), path, landmarks != null)
                 if (vm.saveWalk(draft.recover(f))) {
-                    exit()
-                    message("Saved ${mapped.size} readings. Check orange wall estimates in Edit.")
+                    savedReadings = mapped.size
+                    trackingReport = report
                 } else {
                     saving = false
-                    walk.start()
+                    if (active) {
+                        walk.keepScreenOn = true
+                        walk.start()
+                    }
                     message("Could not save walk. Check free space and retry.")
                 }
             } catch (_: Exception) {
                 saving = false
-                walk.start()
+                if (active) {
+                    walk.keepScreenOn = true
+                    walk.start()
+                }
                 message("Could not save walk. Check free space and retry.")
             }
         }
@@ -273,6 +284,14 @@ fun WalkScreen(
                 )
                 Text("$signal  ·  ${samples.size} readings")
                 Text(state.health.summary(), style = MaterialTheme.typography.bodySmall)
+                TextButton(
+                    {
+                        trackingReport = walk.trackingReport(context)
+                    },
+                    enabled = !saving,
+                ) {
+                    Text("Tracking report")
+                }
                 Text(base.networkLabel(), style = MaterialTheme.typography.bodySmall)
                 if (transform != null && walk.signalOverlay.renderFailed)
                     Text("AR dots unavailable", style = MaterialTheme.typography.bodySmall)
@@ -442,6 +461,34 @@ fun WalkScreen(
                 }
             }
         }
+    }
+    trackingReport?.let { report ->
+        fun close() {
+            trackingReport = null
+            savedReadings?.let {
+                exit()
+                message("Saved $it readings. Check orange wall estimates in Edit.")
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { close() },
+            title = {
+                Text(
+                    if (savedReadings != null) "Walk saved · tracking report" else "Tracking report"
+                )
+            },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    SelectionContainer { Text(report) }
+                    Text(
+                        "Elapsed callback time, not GPU or ARCore tracking compute time. " +
+                            "Copy this report or crop a screenshot to just its text before sharing.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            },
+            confirmButton = { TextButton({ close() }) { Text("Done") } },
+        )
     }
     if (choosing)
         RecordSheet(

@@ -1,10 +1,12 @@
 package dev.datapagan.heatmap
 
 import android.app.Activity
+import android.content.Context
 import android.opengl.EGL14
 import android.opengl.GLES11Ext.GL_TEXTURE_EXTERNAL_OES
 import android.opengl.GLES20.*
 import android.opengl.GLSurfaceView
+import android.os.PowerManager
 import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -167,6 +169,13 @@ class Walk(private val activity: Activity, val notify: (Tracking) -> Unit) :
     internal var feed by mutableStateOf<ArFeed?>(null)
     @Volatile internal var alignment: Registration? = null
     private val health = TrackingHealth()
+    internal val timing = WalkTiming()
+    internal var cameraTimingInfo = "Camera configuration unavailable"
+        private set
+
+    internal var thermalAtStart: String? = null
+        private set
+
     @Volatile
     internal var latestTracking = Tracking("Starting camera…")
         private set
@@ -204,6 +213,8 @@ class Walk(private val activity: Activity, val notify: (Tracking) -> Unit) :
         if (running) return
         generation++
         health.resume()
+        timing.resume()
+        if (thermalAtStart == null) thermalAtStart = thermalStatus(activity)
         lastCameraTimestamp = 0L
         lastCameraArrival = 0L
         latestTracking = unavailable("Starting camera…")
@@ -226,6 +237,16 @@ class Walk(private val activity: Activity, val notify: (Tracking) -> Unit) :
                     }
                 )
             }
+            cameraTimingInfo =
+                runCatching {
+                        val config = session!!.cameraConfig
+                        val fps = config.fpsRange
+                        val cpu = config.imageSize
+                        val gpu = config.textureSize
+                        "Configured FPS: ${fps.lower}–${fps.upper} · CPU: ${cpu.width}×${cpu.height}" +
+                            " · texture: ${gpu.width}×${gpu.height}"
+                    }
+                    .getOrDefault("Camera configuration unavailable")
             session!!.resume()
             running = true
             onResume()
@@ -295,13 +316,27 @@ class Walk(private val activity: Activity, val notify: (Tracking) -> Unit) :
         val epoch = generation
         val ar = session ?: return
         if (!running) return
+        val started = SystemClock.elapsedRealtimeNanos()
+        var updateStarted = -1L
+        var returned = -1L
+        var timestamp = -1L
+        var error = false
+        val flags =
+            (if (depth) TIMING_DEPTH else 0) or
+                (if (signalOverlay.enabled) TIMING_DOTS else 0) or
+                (if (floorOverlay.enabled) TIMING_FIELD else 0) or
+                (if (feed != null) TIMING_RECORDING else 0) or
+                (if (collecting) TIMING_COLLECTING else 0)
         var stage = "SESSION_UPDATE"
         var cameraPaused = false
         try {
             ar.setDisplayGeometry(display?.rotation ?: 0, width, height)
             ar.setCameraTextureName(preview.texture)
+            updateStarted = SystemClock.elapsedRealtimeNanos()
             val frame = ar.update()
-            if (frame.timestamp == 0L) {
+            returned = SystemClock.elapsedRealtimeNanos()
+            timestamp = frame.timestamp
+            if (timestamp == 0L) {
                 floorOverlay.invalidate()
                 if (latestTracking.position != null) {
                     health.observe("INTERRUPTED", "NO_CAMERA_FRAME")
@@ -394,11 +429,23 @@ class Walk(private val activity: Activity, val notify: (Tracking) -> Unit) :
                 )
             postTracking(epoch, status)
         } catch (_: Exception) {
+            error = true
             floorOverlay.invalidate()
             val reason = stage
             if (!cameraPaused && health.observe("INTERRUPTED", reason)) {
                 postTracking(epoch, unavailable(health.message("INTERRUPTED", reason)))
             }
+        } finally {
+            val ended = SystemClock.elapsedRealtimeNanos()
+            timing.record(
+                ended - started,
+                if (returned >= 0L) returned - updateStarted else -1L,
+                if (returned >= 0L) ended - returned else -1L,
+                timestamp,
+                returned,
+                flags,
+                error,
+            )
         }
     }
 
@@ -429,3 +476,26 @@ class Walk(private val activity: Activity, val notify: (Tracking) -> Unit) :
         }
     }
 }
+
+private fun thermalStatus(context: Context): String =
+    when (
+        runCatching { context.getSystemService(PowerManager::class.java)?.currentThermalStatus }
+            .getOrNull()
+    ) {
+        PowerManager.THERMAL_STATUS_NONE -> "None"
+        PowerManager.THERMAL_STATUS_LIGHT -> "Light"
+        PowerManager.THERMAL_STATUS_MODERATE -> "Moderate"
+        PowerManager.THERMAL_STATUS_SEVERE -> "Severe"
+        PowerManager.THERMAL_STATUS_CRITICAL -> "Critical"
+        PowerManager.THERMAL_STATUS_EMERGENCY -> "Emergency"
+        PowerManager.THERMAL_STATUS_SHUTDOWN -> "Shutdown"
+        else -> "Unavailable"
+    }
+
+internal fun Walk.trackingReport(context: Context): String =
+    latestTracking.health.summary() +
+        "\n" +
+        cameraTimingInfo +
+        "\n" +
+        "Thermal status: ${thermalAtStart ?: "Unavailable"} at start · ${thermalStatus(context)} now\n" +
+        timing.summary()
