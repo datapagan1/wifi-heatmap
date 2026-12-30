@@ -1,0 +1,62 @@
+# Local reconstruction result envelope (experimental)
+
+The post-capture tools deliberately keep acquisition immutable. This small
+versioned host manifest is a proposed shared envelope for independent
+reconstruction methods, not an Android import format or a geometry acceptance
+certificate. Every result stays a candidate until user review, regardless of
+whether an engine calls the run complete. A visual Gaussian splat is explicitly
+appearance-only; it cannot establish a metric floor plan.
+
+Create a separate local result directory containing only the derived artifacts
+you intend to retain. The host tool validates the capture with the existing
+reader, requires tracked anchor observations and the declared depth/image/
+geometry sources in the chosen segment, and hashes every recognized source file
+including Wi-Fi/pose streams and recovered tails. It rejects unrecognized source
+streams rather than claiming an incomplete fingerprint. It does not duplicate
+raw payloads, change the capture, or share/export anything automatically.
+
+```sh
+mkdir ./result
+# Run a reconstruction engine to produce result/surface.ply and result/plan.json.
+# Write engine-settings.json separately, e.g. {"voxel_m": 0.1}.
+python3 tools/reconstruction_artifact.py create ./recording ./result \
+  --segment 0 --input raw_depth --engine projective-tsdf --version reference-1 \
+  --settings ./engine-settings.json --status partial --pose-basis recorded \
+  --artifact surface_points surface.ply --artifact wall_proposals plan.json
+python3 tools/reconstruction_artifact.py verify ./recording ./result
+```
+
+The `reconstruction.json` envelope contains:
+
+- Source schema, selected segment and observed-anchor metric coordinate frame;
+  complete/recovered source status, counts of selected segment observations,
+  declared input source names (poses implicit), per-file byte counts and
+  SHA-256. Counts are available observations, **not** per-engine processed
+  frames or proof all observations are calibrated.
+- Declared engine, version, settings, complete/partial result and pose basis.
+  These are caller assertions, not a proof of which algorithm produced bytes.
+  Every manifest is candidate-only.
+- Artifact kind, role, relative file path, byte counts and SHA-256. A first
+  narrow vocabulary: surface points/mesh as derived geometry candidates,
+  wall proposals as derived plan candidates (explicit finite wall/door
+  segment lists), optional pose solution as derived pose candidate, Gaussian
+  splat as appearance-only. Refined pose basis requires a declared pose
+  solution; its schema and source-link validation belong to the subsequent
+  engine/pose integration, not this integrity envelope.
+
+The package must be distinct from the recording, contain only declared files
+(and the manifest), avoid symlinks, and use unique kinds and relative paths.
+Verification recomputes source and artifact hashes, refuses missing, changed,
+duplicate or unlisted artifacts, changed role/metadata and invalid plan segment
+shape. Hashes are **not authentication** or proof of sensor correctness,
+artifact metric alignment, execution provenance or a physically sound plan.
+Use inactive immutable captures and derived directories. This format does not
+yet validate arbitrary mesh/splat/pose-solution contents or prove a proposed
+plan's topology. The app must not accept/replace a plan based on this envelope
+alone. It should later verify source/segment/pose associations with actual
+engine artifacts, preview estimated candidates and preserve original/manual
+walls and measurements until explicit user acceptance.
+
+No home data is needed for testing or exchange. Keep artifacts on the phone
+or an explicitly user-controlled workstation; a saved derived result is not
+an authorization to upload the underlying private recording.
