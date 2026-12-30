@@ -207,13 +207,14 @@ internal fun RecordSheet(
         ) {
             Text("Record data", style = MaterialTheme.typography.titleLarge)
             Text(
-                "Saves shapes and distances seen by the camera (no photos or video), sensor " +
-                    "readings, and the names and IDs of your network and of nearby ones."
+                "Records video of your home as the camera sees it (no sound), shapes and " +
+                    "distances, sensor readings, and the names and IDs of your network and of " +
+                    "nearby ones. Each has a switch below."
             )
             Text(
-                "It stays in this app on this phone, is not encrypted and is not uploaded. It " +
-                    "stops when you tap Stop or leave the walk or the app. Pausing the walk does not " +
-                    "stop it."
+                "It is stored only on this phone and leaves it only if you export it. It is " +
+                    "not encrypted. Recording stops when you tap Stop or leave the walk or the " +
+                    "app. Pausing the walk does not stop it."
             )
             Text(
                 "Export or delete recordings in Settings, Recordings. Clearing the app's " +
@@ -239,8 +240,7 @@ internal fun RecordSheet(
                     Text("Allow precise location")
                 }
             }
-            // The app does not record video yet, so there is nothing to switch.
-            states.minus(CaptureStream.VIDEO).forEach { (stream, state) ->
+            states.forEach { (stream, state) ->
                 SourceSwitch(stream, state) { on ->
                     setOff(if (on) off - stream.wire else off + stream.wire)
                 }

@@ -47,8 +47,12 @@ class RecordingUiTest {
         await("Record data")
         ui.onNodeWithText("Record data").performClick()
         await("Start recording")
-        assertTrue(ui.onAllNodesWithText("Camera video").fetchSemanticsNodes().isEmpty())
         ui.onNodeWithText("The camera is not tracking", substring = true).assertExists()
+        // Listed like every source; here it has neither a camera nor an encoder.
+        ui.onNodeWithText("Camera video").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("Records video of your home", substring = true)
+            .performScrollTo()
+            .assertIsDisplayed()
         ui.onNodeWithText("Start recording").performScrollTo().performClick()
         await("Stop recording")
         ui.onNodeWithText("Stop recording").assertIsDisplayed()

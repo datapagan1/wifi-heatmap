@@ -279,7 +279,7 @@ private fun ExportWarning(dismiss: () -> Unit, choose: () -> Unit) {
         title = { Text("Export this recording?") },
         text = {
             Text(
-                "The ZIP file is not encrypted. It contains the shape of your home, the " +
+                "The ZIP file is not encrypted. It can contain video of your home, its shape, the " +
                     "names and IDs of your network and of nearby ones, times and details of " +
                     "this phone. Anyone who has the file can read it.",
                 Modifier.verticalScroll(rememberScrollState()),

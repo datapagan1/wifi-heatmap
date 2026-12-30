@@ -5,6 +5,8 @@ import android.app.Application
 import android.content.Intent
 import android.hardware.Sensor
 import android.hardware.SensorManager
+import android.media.MediaCodecInfo
+import android.media.MediaFormat
 import android.net.ConnectivityManager
 import android.net.wifi.ScanResult
 import android.net.wifi.WifiInfo
@@ -38,7 +40,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.MediaCodecInfoBuilder
 import org.robolectric.shadows.ShadowLooper
+import org.robolectric.shadows.ShadowMediaCodecList
 import org.robolectric.shadows.ShadowNetwork
 import org.robolectric.shadows.ShadowNetworkCapabilities
 import org.robolectric.shadows.ShadowSensor
@@ -93,6 +97,21 @@ class RecordingTest {
             ByteArray(pixels),
         )
 
+    private fun avcEncoder(): MediaCodecInfo {
+        val mime = MediaFormat.MIMETYPE_VIDEO_AVC
+        val capabilities =
+            MediaCodecInfoBuilder.CodecCapabilitiesBuilder.newBuilder()
+                .setMediaFormat(MediaFormat.createVideoFormat(mime, 1280, 720))
+                .setIsEncoder(true)
+                .setColorFormats(intArrayOf(MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface))
+                .build()
+        return MediaCodecInfoBuilder.newBuilder()
+            .setName("test.avc")
+            .setIsEncoder(true)
+            .setCapabilities(capabilities)
+            .build()
+    }
+
     @Test
     fun everySourceIsOnByDefaultAndEachStateIsResolved() {
         assertTrue(Prefs().recordingOff.isEmpty())
@@ -126,8 +145,17 @@ class RecordingTest {
                 Sensor.TYPE_MAGNETIC_FIELD_UNCALIBRATED,
             )) sensors.addSensor(ShadowSensor.newInstance(type))
         val all = sourceStates(app, emptySet(), camera = true, depth = true)
+        // No video encoder until one is registered.
         assertEquals(CaptureStreamState.UNAVAILABLE, all[CaptureStream.VIDEO])
         assertTrue(all.minus(CaptureStream.VIDEO).values.all { it == CaptureStreamState.ENABLED })
+    }
+
+    // Apart from the above: Android reads the codec list once.
+    @Test
+    fun aSurfaceEncoderMakesVideoAvailable() {
+        ShadowMediaCodecList.addCodec(avcEncoder())
+        val states = sourceStates(app, emptySet(), camera = true, depth = false)
+        assertEquals(CaptureStreamState.ENABLED, states[CaptureStream.VIDEO])
     }
 
     @Test

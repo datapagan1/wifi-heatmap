@@ -59,7 +59,10 @@ internal class Recording(
     private val drops = ConcurrentHashMap<CaptureStream, Long>()
     private val cleanup = mutableListOf<() -> Unit>()
     private val pending = mutableSetOf<PendingWifi>()
-    private var poses = emptyList<PoseRef>() // The last two, writer thread only.
+    private val poses = ArrayDeque<PoseRef>() // At most RECENT_POSE_LINKS, writer thread only.
+    private var clipId = -1L // Writer thread only.
+    private var videoCut = false // Writer thread only. The next unit has to be a keyframe.
+    private var drain: (() -> Unit)? = null // Not null until the encoder has been drained.
     private var ended = false // Whether the writer thread has taken [end].
 
     @Volatile
@@ -86,10 +89,18 @@ internal class Recording(
         if (!stopped && on(stream)) drop(stream)
     }
 
+    /** The encoder did not deliver a frame it had accepted, perhaps before the stop. */
+    @Synchronized
+    fun videoLost() {
+        if (!stopped || drain != null) drop(CaptureStream.VIDEO)
+    }
+
     fun pose(event: CapturePose) =
         offer(CaptureStream.POSES, RECORD_BYTES) {
             val id = it.pose(event)
-            poses = poses.takeLast(1) + PoseRef(id, event)
+            poses.addLast(PoseRef(id, event))
+            // Video comes out later than its pose; the writer cannot link further back than this.
+            if (poses.size > RECENT_POSE_LINKS) poses.removeFirst()
         }
 
     /** Links the frame to its pose if that was recorded; [event] carries no pose ID. */
@@ -117,11 +128,36 @@ internal class Recording(
             it.geometry(build(frame.copy(poseId = poseOf(frame.frameNs, frame.segment))))
         }
 
+    /**
+     * One encoded access unit, preceded by [clip] if it is the first of one. [bytes] is the size of
+     * both payloads. Returns false if it was not queued. The encoder may still deliver here after
+     * the stop, until it is drained.
+     */
+    @Synchronized
+    fun video(
+        clip: CaptureVideo.Clip?,
+        bytes: Long,
+        frameNs: Long,
+        segment: Int,
+        unit: (clipId: Long, poseId: Long?) -> CaptureVideo.AccessUnit,
+    ) =
+        offer(CaptureStream.VIDEO, bytes + RECORD_BYTES, !stopped || drain != null) {
+            val cut = videoCut
+            videoCut = true // Until this unit is written: the ones after it depend on it.
+            if (clip != null) {
+                clipId = -1 // A clip that fails to write must not leave its units in the last one.
+                clipId = it.video(clip)
+            }
+            val next = unit(clipId, poseOf(frameNs, segment))
+            require(next.keyFrame || !cut) { "The unit before it was not written" }
+            it.video(next)
+            videoCut = false
+        }
+
     // Writer thread only: the recorded pose of this very frame, if there is one.
     private fun poseOf(frameNs: Long, segment: Int) =
         poses
-            .lastOrNull()
-            ?.takeIf {
+            .lastOrNull {
                 it.event.frameNs == frameNs &&
                     it.event.segment == segment &&
                     it.event.camera != null
@@ -170,6 +206,16 @@ internal class Recording(
         if (late) action()
     }
 
+    /**
+     * [action] makes the video encoder deliver its last frames. It runs on the writer thread after
+     * the stop, since it may take a while. Returns false if the recording has already stopped.
+     */
+    @Synchronized
+    fun onDrain(action: () -> Unit): Boolean {
+        if (!stopped) drain = action
+        return !stopped
+    }
+
     fun stop() {
         synchronized(this) {
             if (stopped) return
@@ -187,9 +233,15 @@ internal class Recording(
     fun await() = writer.join()
 
     @Synchronized
-    private fun offer(stream: CaptureStream, bytes: Long, write: (CaptureWriter) -> Unit) {
-        if (!stopped && on(stream) && reserve(stream, bytes)) queue.add(Job(stream, bytes, write))
-    }
+    private fun offer(
+        stream: CaptureStream,
+        bytes: Long,
+        open: Boolean = !stopped,
+        write: (CaptureWriter) -> Unit,
+    ) =
+        (open && on(stream) && reserve(stream, bytes)).also {
+            if (it) queue.add(Job(stream, bytes, write))
+        }
 
     /** Takes [bytes] of the queue, or counts a drop. Call with the monitor held. */
     private fun reserve(stream: CaptureStream, bytes: Long): Boolean {
@@ -224,7 +276,7 @@ internal class Recording(
             var synced = SystemClock.elapsedRealtime()
             while (true) {
                 val job = queue.poll(CHECKPOINT_MS, TimeUnit.MILLISECONDS)
-                if (job === end) {
+                if (job === end && drained()) {
                     ended = true
                     return CaptureEnd.STOPPED
                 }
@@ -245,9 +297,20 @@ internal class Recording(
         stop()
         while (!ended) {
             val job = queue.take()
-            ended = job === end
+            if (job === end) ended = drained()
             job.stream?.let(::drop)
         }
+    }
+
+    /** Writer thread, at [end]. After draining, [end] comes again behind the last frames. */
+    private fun drained(): Boolean {
+        val action = synchronized(this) { drain } ?: return true
+        runCatching(action)
+        synchronized(this) {
+            drain = null
+            queue.add(end)
+        }
+        return false
     }
 
     private fun write(out: CaptureWriter, job: Job) {
@@ -268,6 +331,7 @@ internal class Recording(
             drops[CaptureStream.SMOOTHED_DEPTH] ?: 0,
             drops.filterKeys { it in AUXILIARY_STREAMS },
             drops.filterKeys { it in GEOMETRY_STREAMS },
+            drops[CaptureStream.VIDEO] ?: 0,
         )
 }
 

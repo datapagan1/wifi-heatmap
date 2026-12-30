@@ -1,6 +1,7 @@
 package dev.datapagan.heatmap
 
 import android.app.Activity
+import android.opengl.EGL14
 import android.opengl.GLES11Ext.GL_TEXTURE_EXTERNAL_OES
 import android.opengl.GLES20.*
 import android.opengl.GLSurfaceView
@@ -11,10 +12,14 @@ import androidx.compose.runtime.setValue
 import com.google.ar.core.*
 import com.google.ar.core.exceptions.NotYetAvailableException
 import dev.datapagan.heatmap.capture.ArFeed
+import dev.datapagan.heatmap.capture.CODED_UV
 import dev.datapagan.heatmap.capture.depthIntrinsics
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.nio.FloatBuffer
+import javax.microedition.khronos.egl.EGL10
 import javax.microedition.khronos.egl.EGLConfig
+import javax.microedition.khronos.egl.EGLDisplay
 import javax.microedition.khronos.opengles.GL10
 import kotlin.math.*
 
@@ -27,6 +32,8 @@ private fun floats(vararg data: Float) =
 private class Preview {
     private val vertices = floats(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)
     private val uv = floats(*FloatArray(8))
+    @Suppress("SpreadOperator") // Copied once.
+    private val coded = floats(*CODED_UV)
     private var program = 0
     var texture = 0
 
@@ -72,6 +79,13 @@ private class Preview {
             Coordinates2d.TEXTURE_NORMALIZED,
             uv,
         )
+        paint(uv)
+    }
+
+    /** The camera image alone, uncropped and in its own orientation, for the recording. */
+    fun drawCoded() = paint(coded)
+
+    private fun paint(uv: FloatBuffer) {
         glUseProgram(program)
         glActiveTexture(GL_TEXTURE0)
         glBindTexture(GL_TEXTURE_EXTERNAL_OES, texture)
@@ -88,6 +102,55 @@ private class Preview {
                 glGetAttribLocation(program, key)
             )
         }
+    }
+}
+
+private const val EGL_RECORDABLE_ANDROID = 0x3142
+private const val COLOR_BITS = 8
+private const val DEPTH_BITS = 16
+
+/**
+ * GLSurfaceView's default config (RGB 8/8/8, depth 16, ES2, window), preferably one that a video
+ * encoder's surface can use too, so that the recording can draw to it.
+ */
+// A named object, not a lambda: unit tests have no EGL10, which a lambda resolves as soon as it
+// is made.
+internal object WalkConfig : GLSurfaceView.EGLConfigChooser {
+    override fun chooseConfig(egl: EGL10, display: EGLDisplay): EGLConfig {
+        val wanted =
+            intArrayOf(
+                EGL10.EGL_RED_SIZE,
+                COLOR_BITS,
+                EGL10.EGL_GREEN_SIZE,
+                COLOR_BITS,
+                EGL10.EGL_BLUE_SIZE,
+                COLOR_BITS,
+                EGL10.EGL_DEPTH_SIZE,
+                DEPTH_BITS,
+                EGL10.EGL_RENDERABLE_TYPE,
+                EGL14.EGL_OPENGL_ES2_BIT,
+                EGL10.EGL_SURFACE_TYPE,
+                EGL10.EGL_WINDOW_BIT,
+            )
+        fun value(config: EGLConfig, attribute: Int) =
+            IntArray(1).also { egl.eglGetConfigAttrib(display, config, attribute, it) }[0]
+        fun first(attributes: IntArray): EGLConfig? {
+            val count = IntArray(1)
+            egl.eglChooseConfig(display, attributes, null, 0, count)
+            val configs = arrayOfNulls<EGLConfig>(count[0])
+            egl.eglChooseConfig(display, attributes, configs, configs.size, count)
+            // Exactly these sizes: deeper colour sorts first.
+            return configs.filterNotNull().firstOrNull {
+                value(it, EGL10.EGL_RED_SIZE) == COLOR_BITS &&
+                    value(it, EGL10.EGL_GREEN_SIZE) == COLOR_BITS &&
+                    value(it, EGL10.EGL_BLUE_SIZE) == COLOR_BITS &&
+                    value(it, EGL10.EGL_ALPHA_SIZE) == 0
+            }
+        }
+        return checkNotNull(
+            first(wanted + intArrayOf(EGL_RECORDABLE_ANDROID, 1, EGL10.EGL_NONE))
+                ?: first(wanted + EGL10.EGL_NONE)
+        )
     }
 }
 
@@ -125,6 +188,7 @@ class Walk(private val activity: Activity, val notify: (Tracking) -> Unit) :
 
     init {
         setEGLContextClientVersion(2)
+        setEGLConfigChooser(WalkConfig)
         preserveEGLContextOnPause = true
         setRenderer(this)
     }
@@ -220,7 +284,7 @@ class Walk(private val activity: Activity, val notify: (Tracking) -> Unit) :
             val now = SystemClock.elapsedRealtime()
             floorOverlay.draw(ar, frame, now, collecting)
             signalOverlay.draw(frame.camera)
-            feed?.frame(ar, frame, floor, alignment)
+            feed?.frame(ar, frame, floor, alignment, preview::drawCoded)
             if (now - last < 150) return
             last = now
             val camera = frame.camera

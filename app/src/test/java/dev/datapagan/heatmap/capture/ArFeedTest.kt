@@ -3,6 +3,7 @@ package dev.datapagan.heatmap.capture
 import com.google.ar.core.Anchor
 import com.google.ar.core.Camera
 import com.google.ar.core.CameraIntrinsics
+import com.google.ar.core.Coordinates2d
 import com.google.ar.core.Frame
 import com.google.ar.core.LightEstimate
 import com.google.ar.core.Plane
@@ -77,8 +78,10 @@ private class FakePlane(
 }
 
 /** One ARCore session whose next frame the test sets up. */
-private class FakeAr {
+internal class FakeAr {
     var timestamp = 1L
+    var onRotation: () -> Unit = {} // Runs just before the video accepts the frame.
+    var upU = -.5f // The texture direction at the top of the screen.
     var pointNs = 10L
     var released = 0
     var detached = 0
@@ -112,6 +115,16 @@ private class FakeAr {
     val frame =
         object : Frame() {
             override fun getTimestamp() = this@FakeAr.timestamp
+
+            override fun transformCoordinates2d(
+                inputCoordinates: Coordinates2d,
+                inputVertices2d: FloatBuffer,
+                outputCoordinates: Coordinates2d,
+                outputVertices2d: FloatBuffer,
+            ) {
+                onRotation()
+                outputVertices2d.put(floatArrayOf(.5f, .5f, .5f + upU, .5f)).rewind()
+            }
 
             override fun getCamera() = this@FakeAr.camera
 
@@ -167,7 +180,8 @@ class ArFeedTest {
                 "35",
                 null,
                 CaptureMode.STANDALONE,
-                sourceStates(off, emptySet(), emptySet()),
+                // VideoFeedTest covers video; there is no encoder here.
+                sourceStates(off + "video", emptySet(), emptySet()),
             ),
         ) {
             result = it

@@ -16,8 +16,8 @@ internal fun ArPrivacyNotice() {
     )
     Text(
         "Google collects account or device identifiers, performance diagnostics and ARCore " +
-            "usage data. WiFi Heatmap does not save raw camera footage. Draw and Import do not " +
-            "require the AR runtime."
+            "usage data. WiFi Heatmap saves camera video only when you record data. Draw and " +
+            "Import do not require the AR runtime."
     )
     TextButton({
         browser.openUri("https://play.google.com/store/apps/details?id=com.google.ar.core")
