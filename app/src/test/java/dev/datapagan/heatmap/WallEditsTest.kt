@@ -265,4 +265,30 @@ class WallEditsTest {
         assertFalse(e.nudge(Pt(2.5f, 0f)))
         assertTrue(e.nudge(Pt(1f, 0f)))
     }
+
+    @Test
+    fun doorsStayWhileADrawnWallHoldsThem() {
+        val guess = Wall(Pt(0f, 0f), Pt(2f, 0f), estimated = true)
+        val drawn = Wall(Pt(0f, 0f), Pt(2f, 0f))
+        val door = Wall(Pt(2f, 0f), Pt(3f, 0f), door = true)
+        val beyond = Wall(Pt(3f, 0f), Pt(4f, 0f))
+        // Overlapping walls in any order, then a drawn wall on the other side of the door.
+        assertEquals(listOf(door, drawn), listOf(guess, door, drawn).withoutEstimates())
+        assertEquals(listOf(drawn, door), listOf(drawn, door, guess).withoutEstimates())
+        assertEquals(listOf(door, drawn), listOf(door, guess, drawn).withoutEstimates())
+        assertEquals(listOf(door, beyond), listOf(guess, door, beyond).withoutEstimates())
+        assertEquals(emptyList<Wall>(), listOf(guess, door).withoutEstimates())
+        assertEquals(listOf(door), listOf(door).withoutEstimates())
+        // Overlapping doors on one drawn wall, and a door behind a door.
+        val wider = Wall(Pt(2f, 0f), Pt(3.2f, 0f), door = true)
+        val next = Wall(Pt(3f, 0f), Pt(4f, 0f), door = true)
+        for ((one, other) in listOf(door to wider, wider to door, door to next, next to door)) {
+            val kept = listOf(drawn, one, other)
+            assertEquals(kept, listOf(drawn, one, guess, other).withoutEstimates())
+            assertEquals(emptyList<Wall>(), listOf(one, guess, other).withoutEstimates())
+        }
+        // A drawn wall around the corner does not hold the door.
+        val corner = Wall(Pt(3f, 0f), Pt(3f, 2f))
+        assertEquals(listOf(corner), listOf(guess, door, corner).withoutEstimates())
+    }
 }
