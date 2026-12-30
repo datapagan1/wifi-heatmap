@@ -40,15 +40,23 @@ def rows(path, fields, complete):
         sequence = 0
         while raw := stream.readline(MAX_LINE + 1):
             require(len(raw) <= MAX_LINE, f"{path.name}: row too large")
-            if not raw.endswith(b"\n"):
-                require(not complete, f"{path.name}: truncated row in completed capture")
-                break
+            require(raw.endswith(b"\n"), f"{path.name}: truncated row")
             values = next(csv.reader([raw.decode("utf-8").rstrip("\n")], strict=True))
             require(len(values) == len(fields), f"{path.name}: wrong field count")
             row = dict(zip(fields, values))
             require(integer(row, "id") == sequence, f"{path.name}: non-contiguous IDs")
             sequence += 1
             yield row
+
+
+def recover_records(records, complete, cut, key):
+    """Stop at a damaged record only for interrupted captures; never skip ahead."""
+    try:
+        yield from records
+    except (ValueError, csv.Error, FileNotFoundError, RecursionError, OverflowError):
+        if complete:
+            raise
+        cut.add(key)
 
 
 def integer(row, key, optional=False):
@@ -101,8 +109,7 @@ class PoseIndex:
         return self.elapsed[index], None if frame < 0 else frame, bool(self.tracked[index]), self.segment[index]
 
 
-def read_pose_index(directory, complete, start):
-    poses = PoseIndex()
+def pose_records(directory, complete, start, state):
     for row in rows(directory / "poses.csv", POSE_FIELDS, complete):
         elapsed = integer(row, "elapsed_ns")
         frame = integer(row, "frame_ns", optional=True)
@@ -116,12 +123,11 @@ def read_pose_index(directory, complete, start):
         require(all(v is None for v in alignment) or all(v is not None for v in alignment), "Partial plan registration")
         require((camera is not None) == (row["tracking"] == "TRACKING"), "Tracking/pose mismatch")
         require(camera is not None or anchor is None, "Anchor without camera pose")
-        poses.append((elapsed, frame, camera is not None, segment))
-    return poses
+        require(state == "ENABLED", "Pose rows in inactive source")
+        yield elapsed, frame, camera is not None, segment
 
 
-def wifi_count(directory, complete, start, poses):
-    count, latest = 0, start
+def wifi_records(directory, complete, start, poses, state):
     for row in rows(directory / "wifi.csv", WIFI_FIELDS, complete):
         elapsed = integer(row, "elapsed_ns")
         integer(row, "wall_ms")
@@ -131,8 +137,6 @@ def wifi_count(directory, complete, start, poses):
         age = integer(row, "pose_age_ns", optional=True)
         require((pose_id is None) == (age is None), "Incomplete Wi-Fi pose association")
         if pose_id is not None:
-            if pose_id >= len(poses) and not complete:
-                break  # Only the valid prefix survived a cross-file interrupted write.
             require(pose_id < len(poses) and poses[pose_id][2], "Invalid Wi-Fi pose reference")
             require(elapsed - poses[pose_id][0] == age, "Wrong Wi-Fi pose age")
         for key in ("rssi_dbm", "frequency_mhz", "link_mbps", "ping_ms", "loss_pct", "down_mbps", "up_mbps", "plan_x_m", "plan_y_m", "height_m"):
@@ -141,17 +145,18 @@ def wifi_count(directory, complete, start, poses):
         require(row["ap_identity_available"] in ("", "true", "false"), "Invalid identity state")
         require(row["ping_outcome"] in ("", "Unavailable", "ConnectionChanged", "Measured"), "Invalid ping outcome")
         require(bool(row["plan_x_m"]) == bool(row["plan_y_m"]), "Incomplete plan position")
+        latest = elapsed
         for first, last in (("ping_start_ns", "ping_end_ns"), ("speed_start_ns", "speed_end_ns")):
             began = integer(row, first, optional=True)
             ended = integer(row, last, optional=True)
             require(began is None or began >= elapsed, "Probe predates measurement")
             require(ended is None or began is not None and ended >= began, "Invalid probe range")
             latest = max(latest, ended or elapsed)
-        count += 1
-    return count, latest
+        require(state == "ENABLED", "Wi-Fi rows in inactive source")
+        yield latest
 
 
-def depth_records(directory, complete, start, poses):
+def depth_records(directory, complete, start, poses, streams):
     size = (directory / "depth.bin").stat().st_size
     offset = 0
     for row in rows(directory / "depth.csv", DEPTH_FIELDS, complete):
@@ -164,10 +169,7 @@ def depth_records(directory, complete, start, poses):
         require(confidence == (pixels if row["kind"] == "RAW" else 0), "Invalid confidence length")
         require(integer(row, "offset") == offset, "Non-contiguous depth offset")
         end = offset + depth + confidence
-        if end > size:
-            require(not complete, "Truncated depth in completed capture")
-            # Only the valid indexed prefix is recoverable; never invent missing depth.
-            break
+        require(end <= size, "Truncated depth payload")
         elapsed = integer(row, "elapsed_ns")
         frame = integer(row, "frame_ns")
         integer(row, "depth_ns")
@@ -175,17 +177,108 @@ def depth_records(directory, complete, start, poses):
         segment = integer(row, "segment")
         pose_id = integer(row, "pose_id", optional=True)
         if pose_id is not None:
-            if pose_id >= len(poses) and not complete:
-                break
             require(pose_id < len(poses) and poses[pose_id][2], "Invalid depth pose reference")
             require(poses[pose_id][1] == frame, "Depth and associated pose frame differ")
             require(poses[pose_id][3] == segment, "Depth and associated pose segment differ")
         require(number(row, "fx") > 0 and number(row, "fy") > 0, "Invalid focal length")
         number(row, "cx")
         number(row, "cy")
+        key = "raw_depth" if row["kind"] == "RAW" else "smoothed_depth"
+        require(streams[key] == "ENABLED", "Depth row in inactive source")
         yield row, end
         offset = end
-    require(not complete or offset == size, "Unindexed depth bytes in completed capture")
+    require(offset == size, "Unindexed depth bytes")
+
+
+UNCALIBRATED_STREAMS = {"accelerometer_uncalibrated", "gyroscope_uncalibrated", "magnetometer_uncalibrated"}
+MOTION_STREAMS = {"accelerometer", "gyroscope", "magnetometer", "barometer"} | UNCALIBRATED_STREAMS
+AUXILIARY_STREAMS = MOTION_STREAMS | {"connected_identity", "wifi_scan", "tracking", "light", "camera_intrinsics"}
+MAX_AUX_RECORD_BYTES = 16_384
+
+
+def nonnegative_integer(value):
+    return type(value) is int and 0 <= value <= 2**63 - 1
+
+
+def finite_number(value):
+    if type(value) not in (int, float):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
+def validate_aux(row, key):
+    """Fixed small observation schemas; do not expose raw values in errors."""
+    if key in MOTION_STREAMS:
+        values = row.get("values")
+        require(nonnegative_integer(row.get("sensor_ns")), "Invalid sensor timestamp")
+        require(isinstance(values, list) and len(values) == (1 if key == "barometer" else 6 if key in UNCALIBRATED_STREAMS else 3)
+                and all(finite_number(v) for v in values), "Invalid motion values")
+        require(row.get("accuracy") is None or type(row["accuracy"]) is int, "Invalid sensor accuracy")
+    elif key in ("connected_identity", "wifi_scan"):
+        for field in ("ssid", "bssid", "capabilities"):
+            require(row.get(field) is None or isinstance(row[field], str), "Invalid radio metadata text")
+        ssid, encoding = row.get("ssid"), row.get("ssid_encoding")
+        require((ssid is None and encoding is None) or (ssid is not None and encoding in ("TEXT", "HEX")),
+                "Invalid SSID encoding")
+        if encoding == "HEX":
+            require(bool(ssid) and len(ssid) % 2 == 0 and all(c in "0123456789abcdefABCDEF" for c in ssid),
+                    "Invalid hexadecimal SSID")
+        for field in ("frequency_mhz", "rssi_dbm", "channel_width", "center_freq0_mhz", "center_freq1_mhz", "wifi_standard"):
+            require(row.get(field) is None or type(row[field]) is int, "Invalid radio metadata number")
+        if key == "connected_identity":
+            require(row.get("state") in ("CONNECTED", "DISCONNECTED", "UNKNOWN"), "Invalid connection state")
+            require(row["state"] != "DISCONNECTED" or all(row.get(f) is None for f in
+                    ("ssid", "bssid", "frequency_mhz", "rssi_dbm")), "Disconnected identity has AP fields")
+        if key == "wifi_scan":
+            require(nonnegative_integer(row.get("batch_id")), "Invalid scan batch")
+            timestamp = row.get("observed_us")
+            require(timestamp is None or nonnegative_integer(timestamp), "Invalid scan timestamp")
+            require(timestamp is not None or all(row.get(f) is None for f in
+                    ("ssid", "bssid", "frequency_mhz", "rssi_dbm", "capabilities", "channel_width",
+                     "center_freq0_mhz", "center_freq1_mhz", "wifi_standard")), "Invalid empty scan")
+    else:
+        require(nonnegative_integer(row.get("frame_ns")) and nonnegative_integer(row.get("segment")),
+                "Invalid frame association")
+        if key == "tracking":
+            require(row.get("tracking") in ("TRACKING", "PAUSED", "STOPPED"), "Invalid tracking state")
+            require(row.get("failure_reason") is None or isinstance(row["failure_reason"], str),
+                    "Invalid tracking reason")
+        elif key == "light":
+            require(type(row.get("valid")) is bool, "Invalid light state")
+            intensity, color = row.get("pixel_intensity"), row.get("color_correction")
+            require(intensity is None or finite_number(intensity), "Invalid intensity")
+            require(color is None or isinstance(color, list) and len(color) == 4
+                    and all(finite_number(v) for v in color), "Invalid light color")
+            require(row["valid"] or intensity is None and color is None, "Invalid light observation")
+        elif key == "camera_intrinsics":
+            require(all(nonnegative_integer(row.get(f)) and row[f] > 0 for f in ("width", "height")),
+                    "Invalid camera dimensions")
+            require(all(finite_number(row.get(f)) for f in ("fx", "fy", "cx", "cy"))
+                    and row["fx"] > 0 and row["fy"] > 0, "Invalid camera intrinsics")
+
+
+def auxiliary_records(directory, key, complete, start, state):
+    count = 0
+    path = directory / (key + ".jsonl")
+    with path.open("rb") as stream:
+        while raw := stream.readline(MAX_AUX_RECORD_BYTES + 1):
+            require(len(raw) <= MAX_AUX_RECORD_BYTES, "Invalid auxiliary metadata record length")
+            require(raw.endswith(b"\n"), "Truncated auxiliary record")
+            try:
+                row = json.loads(raw)
+            except (ValueError, UnicodeError):
+                raise ValueError("Invalid auxiliary JSON") from None
+            require(isinstance(row, dict) and nonnegative_integer(row.get("id")) and row["id"] == count,
+                    "Invalid auxiliary record ID")
+            require(state == "ENABLED", "Auxiliary record in inactive source")
+            elapsed = row.get("elapsed_ns")
+            require(nonnegative_integer(elapsed) and elapsed >= start, "Invalid auxiliary elapsed time")
+            validate_aux(row, key)
+            yield elapsed
+            count += 1
 
 
 def read_capture(directory):
@@ -198,34 +291,44 @@ def read_capture(directory):
     require(manifest.get("schema_version") == 1, "Unsupported capture version")
     require(manifest.get("mode") in ("MANUAL", "STANDALONE", "ALIGNED"), "Unknown capture mode")
     streams = manifest.get("streams")
-    known = {"poses", "wifi", "raw_depth", "smoothed_depth"}
+    known = {"poses", "wifi", "raw_depth", "smoothed_depth"} | AUXILIARY_STREAMS
     states = {"ENABLED", "DISABLED", "PERMISSION_DENIED", "UNAVAILABLE"}
     require(isinstance(streams, dict) and known <= set(streams), "Required capture streams missing")
     require(all(isinstance(streams[k], str) and streams[k] in states for k in known), "Invalid stream status")
     start = manifest.get("start_elapsed_ns")
     require(type(start) is int and start >= 0, "Invalid run start")
     complete = marker.is_file()
-    poses = read_pose_index(directory, complete, start)
-    wifi, latest = wifi_count(directory, complete, start, poses)
-    latest = max(latest, max(poses.elapsed, default=start))
+    cut = set()
+    poses = PoseIndex()
+    for pose in recover_records(pose_records(directory, complete, start, streams["poses"]), complete, cut, "poses"):
+        poses.append(pose)
+    wifi, latest = 0, max(poses.elapsed, default=start)
+    for when in recover_records(wifi_records(directory, complete, start, poses, streams["wifi"]), complete, cut, "wifi"):
+        wifi += 1
+        latest = max(latest, when)
     depth, indexed = 0, 0
     by_kind = {"raw_depth": 0, "smoothed_depth": 0}
-    require(not len(poses) or streams["poses"] == "ENABLED", "Pose rows in inactive source")
-    require(not wifi or streams["wifi"] == "ENABLED", "Wi-Fi rows in inactive source")
-    for row, indexed in depth_records(directory, complete, start, poses):
+    for row, indexed in recover_records(depth_records(directory, complete, start, poses, streams), complete, cut, "depth"):
         latest = max(latest, integer(row, "elapsed_ns"))
         key = "raw_depth" if row["kind"] == "RAW" else "smoothed_depth"
-        require(streams[key] == "ENABLED", "Depth row in inactive source")
         by_kind[key] += 1
         depth += 1
+    auxiliary = {}
+    for key in sorted(AUXILIARY_STREAMS):
+        auxiliary[key] = 0
+        for when in recover_records(auxiliary_records(directory, key, complete, start, streams[key]), complete, cut, key):
+            auxiliary[key] += 1
+            latest = max(latest, when)
     result = {
         "complete": complete,
         "pose_count": len(poses),
         "wifi_count": wifi,
         "depth_count": depth,
-        "stream_status": {k: {"state": streams[k], "count": count} for k, count in {"poses":len(poses), "wifi":wifi, **by_kind}.items()},
-        "unindexed_depth_bytes": paths[4].stat().st_size - indexed,
+        "stream_status": {k: {"state": streams[k], "count": count} for k, count in {"poses":len(poses), "wifi":wifi, **by_kind, **auxiliary}.items()},
+        "unindexed_depth_bytes": (paths[4].stat().st_size if paths[4].exists() else 0) - indexed,
     }
+    if cut:
+        result["cut_short_streams"] = sorted(cut)
     unknown = sorted(set(streams) - known)
     if unknown:
         result["unrecognized_streams"] = unknown
@@ -236,6 +339,14 @@ def read_capture(directory):
         for k in ("dropped_poses", "dropped_wifi", "dropped_depth", "dropped_raw_depth", "dropped_smoothed_depth"):
             require(type(final.get(k)) is int and final[k] >= 0, "Invalid drop count")
             result[k] = final[k]
+        for name in ("aux_counts", "aux_drops"):
+            values = final.get(name)
+            require(isinstance(values, dict) and AUXILIARY_STREAMS <= set(values)
+                    and all(nonnegative_integer(values[k]) for k in AUXILIARY_STREAMS), "Invalid auxiliary completion counts")
+            if name == "aux_counts":
+                require(all(values[k] == auxiliary[k] for k in AUXILIARY_STREAMS), "Auxiliary completion count mismatch")
+            else:
+                result[name] = {k: values[k] for k in sorted(AUXILIARY_STREAMS)}
         require(result["dropped_depth"] == result["dropped_raw_depth"] + result["dropped_smoothed_depth"], "Depth drop counts mismatch")
         require(type(final.get("end_elapsed_ns")) is int and final["end_elapsed_ns"] >= latest, "Invalid run end")
         require(final.get("reason") in ("STOPPED", "STORAGE_FULL"), "Unknown completion reason")

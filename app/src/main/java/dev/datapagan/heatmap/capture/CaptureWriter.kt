@@ -19,6 +19,7 @@ private const val DEPTH_HEADER =
     "id,elapsed_ns,frame_ns,depth_ns,pose_id,segment,kind,width,height,fx,fy,cx,cy," +
         "offset,depth_bytes,confidence_bytes\n"
 private const val TRANSFORM_FIELDS = 7
+private const val MAX_AUX_RECORD_BYTES = 16_384
 private const val COMPLETION_RESERVE = 65_536L // Space for final marker and filesystem overhead.
 internal const val RECENT_POSE_LINKS = 4096
 
@@ -35,6 +36,7 @@ private constructor(
     private var poseCount = 0L
     private var wifiCount = 0L
     private var depthCount = 0L
+    private val auxCounts = AUXILIARY_STREAMS.associateWith { 0L }.toMutableMap()
     private var depthOffset = 0L
     private var latestElapsedNs = info.startElapsedNs
     private val poseLinks = arrayOfNulls<PoseLink>(RECENT_POSE_LINKS)
@@ -79,7 +81,7 @@ private constructor(
     }
 
     fun pose(event: CapturePose): Long {
-        requireEnabled(CaptureStream.POSES)
+        info.requireEnabled(CaptureStream.POSES)
         require(event.elapsedNs >= info.startElapsedNs)
         val fields =
             listOf(poseCount, event.elapsedNs, event.frameNs, event.segment, event.tracking) +
@@ -100,7 +102,7 @@ private constructor(
     }
 
     fun wifi(event: CaptureWifi): Long {
-        requireEnabled(CaptureStream.WIFI)
+        info.requireEnabled(CaptureStream.WIFI)
         require(event.elapsedNs >= info.startElapsedNs)
         val age =
             event.poseId?.let {
@@ -116,7 +118,7 @@ private constructor(
 
     fun depth(event: CaptureDepth): Long {
         require(event.elapsedNs >= info.startElapsedNs)
-        requireEnabled(
+        info.requireEnabled(
             if (event.kind == CaptureDepthKind.RAW) CaptureStream.RAW_DEPTH
             else CaptureStream.SMOOTHED_DEPTH
         )
@@ -137,6 +139,26 @@ private constructor(
         depthOffset += size
         latestElapsedNs = maxOf(latestElapsedNs, event.elapsedNs)
         return depthCount++
+    }
+
+    /** Append one complete auxiliary observation. JSON escaping preserves arbitrary SSID text. */
+    fun auxiliary(event: CaptureAux): Long {
+        info.requireEnabled(event.stream)
+        require(event.elapsedNs >= info.startElapsedNs)
+        val id = auxCounts.getValue(event.stream)
+        val row =
+            (buildJsonObject {
+                    put("id", id)
+                    put("elapsed_ns", event.elapsedNs)
+                    event.fields(this)
+                }
+                    .toString() + "\n")
+                .encodeToByteArray()
+        require(row.size <= MAX_AUX_RECORD_BYTES) { "Invalid auxiliary metadata record length" }
+        writing(row.size.toLong()) { sinks.auxiliary.getValue(event.stream).write(row) }
+        auxCounts[event.stream] = id + 1
+        latestElapsedNs = maxOf(latestElapsedNs, event.elapsedNs)
+        return id
     }
 
     /** Flushes durable records in dependency order; actual scheduling belongs to the caller. */
@@ -160,6 +182,18 @@ private constructor(
             put("dropped_depth", drops.rawDepth + drops.smoothedDepth)
             put("dropped_raw_depth", drops.rawDepth)
             put("dropped_smoothed_depth", drops.smoothedDepth)
+            put(
+                "aux_counts",
+                buildJsonObject {
+                    AUXILIARY_STREAMS.forEach { put(it.wire, auxCounts.getValue(it)) }
+                },
+            )
+            put(
+                "aux_drops",
+                buildJsonObject {
+                    AUXILIARY_STREAMS.forEach { put(it.wire, drops.auxiliary[it] ?: 0L) }
+                },
+            )
         }
             .toString()
             .encodeToByteArray()
@@ -179,12 +213,6 @@ private constructor(
         if (!closed) {
             closed = true
             sinks.close()
-        }
-    }
-
-    private fun requireEnabled(stream: CaptureStream) {
-        require(info.streams[stream] == CaptureStreamState.ENABLED) {
-            "Source not enabled: ${stream.wire}"
         }
     }
 
@@ -212,6 +240,12 @@ private constructor(
         } finally {
             if (!success) failed = true
         }
+    }
+}
+
+private fun CaptureInfo.requireEnabled(stream: CaptureStream) {
+    require(streams[stream] == CaptureStreamState.ENABLED) {
+        "Source not enabled: ${stream.wire}"
     }
 }
 
@@ -307,6 +341,7 @@ private constructor(
     val wifi: FileOutputStream,
     val depth: FileOutputStream,
     val depthIndex: FileOutputStream,
+    val auxiliary: Map<CaptureStream, FileOutputStream>,
 ) : Closeable {
     companion object {
         fun open(directory: File): CaptureSinks {
@@ -320,6 +355,7 @@ private constructor(
                         stream("wifi.csv"),
                         stream("depth.bin"),
                         stream("depth.csv"),
+                        AUXILIARY_STREAMS.associateWith { stream("${it.wire}.jsonl") },
                     )
                 opened = true
                 return sinks
@@ -329,10 +365,13 @@ private constructor(
         }
     }
 
-    fun sync() = listOf(poses, wifi, depth, depthIndex).forEach { it.fd.sync() }
+    fun sync() =
+        (listOf(poses, wifi, depth, depthIndex) + auxiliary.values).forEach { it.fd.sync() }
 
     override fun close() {
         // Attempt to close every descriptor even if one fails.
-        listOf(poses, wifi, depth, depthIndex).forEach { runCatching { it.close() } }
+        (listOf(poses, wifi, depth, depthIndex) + auxiliary.values).forEach {
+            runCatching { it.close() }
+        }
     }
 }

@@ -1,6 +1,6 @@
 # Experimental multimodal capture format v1
 
-This is the recording foundation for [#151](https://github.com/datapagan1/wifi-heatmap/issues/151), not a live capture UI or physical-device validation. A normal survey still stores its existing readings and bounded derived geometry. A capture run is a separate, local acquisition dataset: Wi-Fi observations, recorded depth frames from which point clouds can be reconstructed, and observed localization poses. This first version implements Wi-Fi, depth and poses only; the manifest is extensible for additional separately defined streams. No upload or background collection. An exported recording contains sensitive geometry, times and device metadata and is **not encrypted** by this format.
+This is the recording foundation for [#151](https://github.com/datapagan1/wifi-heatmap/issues/151), not a live capture UI or physical-device validation. A normal survey still stores its existing readings and bounded derived geometry. A capture run is a separate, local acquisition dataset: Wi-Fi observations, recorded depth frames from which point clouds can be reconstructed, and observed localization poses. This version implements Wi-Fi, depth, poses, connected/scan metadata, motion, tracking, light and camera calibration. The manifest is extensible for separately defined video and geometry streams. No upload or background collection. An exported recording contains sensitive geometry, times, device metadata and potentially SSIDs/BSSIDs and is **not encrypted** by this format.
 
 ## Run layout
 
@@ -47,6 +47,25 @@ z_camera = -z
 
 Apply the camera pose to obtain the observed world frame, or additionally inverse anchor pose for valid anchor-relative coordinates. Do not combine world frames across anchor drift or relocalization; metadata/segments and physical validation are essential. Existing survey PLY is a separate fused/downsampled product, not this source stream. See [ARCore Raw Depth guidance](https://developers.google.com/ar/develop/java/depth/raw-depth) and [Pose](https://developers.google.com/ar/reference/java/com/google/ar/core/Pose).
 
+## Additional local capture streams
+
+Every following source has its own manifest status, and a UTF-8 `.jsonl` file named by that source. Each line is a compact independent JSON object, LF-terminated, with contiguous per-source `id` and `elapsed_ns`. JSON escaping preserves arbitrary names, including commas and newlines; null is unavailable, not zero. Headerless empty files are intentional. The final marker contains `aux_counts` and `aux_drops` by source; incomplete recordings report recovered counts only. There is no total capture cap; a 16 KiB bound on these fixed small metadata observations protects parsing, not image/point-cloud payloads.
+
+| Source | Native observations |
+| --- | --- |
+| `accelerometer`, `gyroscope`, `magnetometer` | `sensor_ns` (native elapsed-time nanoseconds), three `values` in Android device axes, respectively m/s², rad/s and µT, nullable Android `accuracy`. |
+| `accelerometer_uncalibrated`, `gyroscope_uncalibrated`, `magnetometer_uncalibrated` | Six native values: three uncalibrated axes, then three estimated bias/drift components in the corresponding units. Independent source status/switch. |
+| `barometer` | Same timestamp and accuracy, one pressure value in hPa. |
+| `connected_identity` | `ssid`, `bssid`, `frequency_mhz`, `rssi_dbm` as observed; `state` is CONNECTED, DISCONNECTED or UNKNOWN. Disconnected contains no AP data. Connected may have null identifiers if hidden/redacted; unavailable/redacted values are null, never placeholders treated as verified identity. |
+| `wifi_scan` | `batch_id` identifies one delivered result set, `observed_us` is Android ScanResult time in microseconds since boot; SSID/BSSID, frequency, RSSI, capabilities, native Android `channel_width` and `wifi_standard` constants and `center_freq0_mhz`/`center_freq1_mhz`. An empty result has null observed timestamp and null AP fields. One row per delivered AP, no network identity inference. |
+| `tracking` | Native `frame_ns`, `segment`, tracking state and nullable failure reason. Independent of recorded poses. |
+| `light` | Frame timestamp/segment, `valid`, nullable pixel intensity and four-channel color correction if available. Invalid estimates contain no fabricated values. |
+| `camera_intrinsics` | Frame timestamp/segment, image dimensions and `fx,fy,cx,cy` for the CPU camera image, in its native pixel coordinates. Distinct from depth image intrinsics and future video track. |
+
+Both radio sources store `ssid_encoding`: TEXT (no extra wrapper quotes), HEX (hexadecimal original non-UTF-8 SSID bytes, no added quotes), or null when the SSID is unavailable. Do not treat unknown or redacted identities as verified; empty text may indicate a hidden SSID.
+
+Native sensor/scan/frame time is kept alongside acquisition/delivery elapsed time; do not silently assume time synchronization. Android may throttle scans or redact identifiers; the live feed must preserve actual availability and mark permission denial, drops and empty results. These sources belong only to deliberate foreground capture, all supported sources default on with independent switches. No changes to ordinary surveys, no background capture or upload. Host summary prints counts/status only, never raw IDs, locations or readings.
+
 ## Storage and interruption
 
 - The writer exclusively creates a new directory. No fixed total bytes, pose-count or pixel-count limits are imposed by the format. The writer checks available storage before each record and reserves filesystem space for its completion marker. On low space it refuses the next whole record before writing; live integration should finish the prefix with STORAGE_FULL and show the user why. If available space changes during a write, an I/O failure leaves an incomplete but recoverable prefix. Queue prioritization and dropped-event accounting belong to the live feed; never silently skip data. The reader checks actual payload lengths and uses a compact pose index and bounded reconstruction buffers, rather than assuming a maximum scan size.
@@ -72,3 +91,5 @@ python3 -m unittest discover -s tools
 ```
 
 A synthetic fixture under `tools/fixtures/capture-v1` is compared byte-for-byte by the Kotlin writer test and reconstructed by the Python reader test. Tests cover tracking-loss and depth-free pose records, raw/smoothed lengths and offsets, optional RF metrics, incomplete runs, hostile dimensions, and actual PLY point reconstruction.
+
+Interrupted recordings retain the validated prefix of each stream, even if a power cut leaves a long zero-filled tail, malformed terminated record or missing file. The reader stops at the first invalid record and lists affected names in `cut_short_streams` (shared depth index is `depth`). It never skips ahead or silently claims completion. A completed recording remains strict.
