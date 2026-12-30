@@ -6,18 +6,21 @@
 #include <cstring>
 #include <string>
 
+// NOLINTNEXTLINE(bugprone-suspicious-include): reaches the unexported function.
 #include "../../main/jni/argon2key.cpp"
 
 static bool failMalloc = false;
 
+// NOLINTBEGIN(bugprone-reserved-identifier): names fixed by the linker option --wrap.
 extern "C" {
 void* __real_malloc(size_t);
 void* __wrap_malloc(size_t n) { return failMalloc && n > (1 << 20) ? nullptr : __real_malloc(n); }
 }
+// NOLINTEND(bugprone-reserved-identifier)
 
 static std::string hex(const uint8_t* bytes) {
     char out[65];
-    for (int i = 0; i < 32; ++i) std::snprintf(out + 2 * i, 3, "%02x", bytes[i]);
+    for (size_t i = 0; i < 32; ++i) std::snprintf(out + 2 * i, 3, "%02x", bytes[i]);
     return out;
 }
 

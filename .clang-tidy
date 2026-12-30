@@ -1,0 +1,7 @@
+# Left out: our loops step angles and distances on purpose, and (x, y, z) are all floats.
+Checks: >
+  -*,clang-analyzer-*,bugprone-*,performance-*,
+  -bugprone-easily-swappable-parameters,-clang-analyzer-security.FloatLoopCounter
+WarningsAsErrors: '*'
+# Without this the analyzer skips functions in headers.
+ExtraArgs: ['-Xclang', '-analyzer-opt-analyze-headers']

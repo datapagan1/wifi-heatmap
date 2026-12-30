@@ -55,6 +55,7 @@ void runs(const std::vector<Cell>& cells, const Path& path, float angle, float d
         const Cell* cell;
     };
     std::vector<Item> items;
+    items.reserve(cells.size());
     for (const auto& c : cells) items.push_back({dot({c.x, c.z}, v), dot({c.x, c.z}, u), &c});
     std::sort(items.begin(), items.end(), [](const Item& a, const Item& b) { return a.v < b.v; });
     if (items.empty()) return;

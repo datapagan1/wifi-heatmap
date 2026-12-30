@@ -147,7 +147,7 @@ struct Home {
             twist += normal(o.drift * .0015f);
             const P seen{eye.x + slip.x, eye.y + slip.y};
             path.insert(path.end(), {float(k > route.size() / 2 ? 1 : 0), seen.x, seen.y});
-            std::vector<float> exact(across * down);
+            std::vector<float> exact(size_t(across) * size_t(down));
             for (const bool smooth : {false, true}) {
                 if (smooth && o.smooth <= 0) continue;
                 std::map<std::pair<int, int>, std::array<float, 9>> image;
@@ -187,12 +187,12 @@ struct Home {
                             for (int x = std::max(0, i - 2); x <= std::min(across - 1, i + 2); ++x)
                                 for (int y = std::max(0, j - 2); y <= std::min(down - 1, j + 2);
                                      ++y, ++n)
-                                    sum += exact[size_t(x * down + y)];
+                                    sum += exact[size_t(x) * size_t(down) + size_t(y)];
                             for (const auto& w : waves)
                                 error += std::sin(w[0] * float(i) + w[1] * float(j) + w[2]);
                             r = sum / float(n) * (1 + bias + o.smooth * error / 1.6f);
                         } else {
-                            exact[size_t(i * down + j)] = std::min(r, 8.f);
+                            exact[size_t(i) * size_t(down) + size_t(j)] = std::min(r, 8.f);
                             r *= 1 + bias;
                             r += normal(o.noise * r * r / 3);
                         }
