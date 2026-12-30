@@ -784,6 +784,7 @@ private fun Settings(
             },
         )
         Toggle("Ping while sampling", p.probe) { save(p.copy(probe = it)) }
+        LightWalkSetting(p, save)
         OutlinedTextField(
             host,
             { host = it.trim() },
