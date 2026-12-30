@@ -161,12 +161,11 @@ internal object WalkConfig : GLSurfaceView.EGLConfigChooser {
 class Walk(
     private val activity: Activity,
     val light: Boolean = false,
-    imuExperiment: Boolean = false,
     val notify: (Tracking) -> Unit,
 ) : GLSurfaceView(activity), GLSurfaceView.Renderer {
-    private val imu = if (imuExperiment) imuProbe(activity) else null
+    private val imu = imuProbe(activity)
     internal val imuSummary: String
-        get() = imu?.summary() ?: "IMU listener experiment: off"
+        get() = imu.summary()
 
     private val preview = Preview()
     internal val signalOverlay = SignalOverlay(activity.resources.displayMetrics.density)
@@ -244,7 +243,7 @@ class Walk(
                     requested = true
                     return
                 }
-                imu?.start()
+                imu.start()
                 val ar = Session(activity)
                 session = ar
                 val depthSupport = ar.isDepthModeSupported(Config.DepthMode.AUTOMATIC)
@@ -270,12 +269,12 @@ class Walk(
                             " · texture: ${gpu.width}×${gpu.height}"
                     }
                     .getOrDefault("Camera configuration unavailable")
-            imu?.start()
+            imu.start()
             session!!.resume()
             running = true
             onResume()
         } catch (_: Exception) {
-            imu?.stop()
+            imu.stop()
             latestTracking =
                 unavailable(
                     "AR unavailable. Check camera access and Google Play Services for AR, or use manual mode."
@@ -307,7 +306,7 @@ class Walk(
             floorOverlay.invalidate()
             session?.pause()
         } finally {
-            imu?.stop()
+            imu.stop()
         }
     }
 

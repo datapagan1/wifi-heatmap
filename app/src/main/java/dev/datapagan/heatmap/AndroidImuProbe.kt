@@ -11,7 +11,10 @@ import android.os.SystemClock
 
 private const val IMU_PERIOD_US = 8_000
 
-/** Register independently of ARCore, before its session starts. No values are read or retained. */
+/**
+ * Register independently before ARCore starts: this mitigated repeated tracking drops on an S24+.
+ * See https://github.com/google-ar/arcore-android-sdk/issues/1799. No values are read or retained.
+ */
 internal fun imuProbe(context: Context): ImuProbe =
     ImuProbe(SystemClock::elapsedRealtime) { kind, delivered ->
         val manager = context.getSystemService(SensorManager::class.java) ?: return@ImuProbe null

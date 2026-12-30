@@ -30,8 +30,7 @@ internal class ImuProbe(
     }
 
     fun summary(): String =
-        "IMU listener experiment: on (125 Hz requested)\n" +
-            channels.joinToString("\n") { it.summary(nowMs()) }
+        "IMU listeners (125 Hz requested)\n" + channels.joinToString("\n") { it.summary(nowMs()) }
 
     private class Channel(
         private val kind: ImuKind,

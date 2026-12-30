@@ -12,10 +12,4 @@ internal fun LightWalkSetting(p: Prefs, save: (Prefs) -> Unit) {
         "For testing lost tracking. Measures signal only: no walls, depth, dots, ping or recording.",
         style = MaterialTheme.typography.bodySmall,
     )
-    Toggle("IMU listener experiment", p.imuExperiment) { save(p.copy(imuExperiment = it)) }
-    Text(
-        "For testing tracking on the next walk. Requests 125 Hz motion listeners; " +
-            "counts events only, stores no sensor values.",
-        style = MaterialTheme.typography.bodySmall,
-    )
 }

@@ -135,7 +135,6 @@ private fun databaseFile(app: Context, next: Int = 0): File {
  * @property probe run ping probes.
  * @property cap data limit of a speed test in MB, per direction.
  * @property lightWalk walk with as little work beside tracking as possible, to compare tracking.
- * @property imuExperiment opt-in diagnostic to register no-op IMU listeners before ARCore.
  * @property recordingOff data recording sources switched off, by manifest name.
  */
 @Serializable
@@ -150,7 +149,6 @@ data class Prefs(
     val probe: Boolean = true,
     val cap: Int = 50,
     val lightWalk: Boolean = false,
-    val imuExperiment: Boolean = false,
     val recordingOff: Set<String> = emptySet(),
 ) {
     val unit
@@ -225,6 +223,9 @@ private fun Maps.finishDeletion(doomed: List<File>, stored: Pair<List<Floor>, In
 private val Context.settings by preferencesDataStore("options")
 private val key = stringPreferencesKey("prefs")
 
+// Upgrades must retain other preferences when a setting is retired.
+internal val prefsJson = Json { ignoreUnknownKeys = true }
+
 /** What to delete. A null survey means the whole floor. */
 internal class Removal(val survey: Survey?)
 
@@ -277,7 +278,7 @@ class Maps @Inject constructor(val app: Application) : ViewModel() {
     val prefs =
         app.settings.data
             .map {
-                it[key]?.let { value -> Json.decodeFromString<Prefs>(value) } ?: Prefs()
+                it[key]?.let { value -> prefsJson.decodeFromString<Prefs>(value) } ?: Prefs()
             }
             .stateIn(viewModelScope, SharingStarted.Eagerly, Prefs())
 
@@ -447,6 +448,6 @@ class Maps @Inject constructor(val app: Application) : ViewModel() {
 
     /** Persists [p] asynchronously. */
     fun settings(p: Prefs) {
-        viewModelScope.launch { app.settings.edit { it[key] = Json.encodeToString(p) } }
+        viewModelScope.launch { app.settings.edit { it[key] = prefsJson.encodeToString(p) } }
     }
 }

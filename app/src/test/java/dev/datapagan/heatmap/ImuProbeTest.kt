@@ -18,6 +18,8 @@ class ImuProbeTest {
                 callbacks[kind] = delivered
                 ({ cleanups++ })
             }
+        assertEquals(0, registrations)
+        assertTrue(probe.summary().startsWith("IMU listeners (125 Hz requested)"))
         probe.start()
         probe.start()
         assertEquals(2, registrations)
@@ -78,10 +80,5 @@ class ImuProbeTest {
         assertTrue(probe.summary().contains("gyro: registered 2 · failed/unavailable 0"))
         assertTrue(probe.summary().contains("2 deliveries · 1.0 Hz"))
         assertFalse(probe.summary().contains("NaN"))
-    }
-
-    @Test
-    fun experimentDefaultsOff() {
-        assertFalse(Prefs().imuExperiment)
     }
 }
