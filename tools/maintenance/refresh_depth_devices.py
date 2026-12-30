@@ -82,18 +82,23 @@ def extract(html):
             comments = [part for part in row[2] if part]
             # A changed or combined flag requires manual review, even if a separate
             # positive flag is present. ToF hardware alone is not a Depth API flag.
-            flags = [part for part in comments
-                     if part in {DEPTH, NO_DEPTH} or part in AMBIGUOUS]
-            if any("depth" in part.lower() and part not in flags and part != TOF
-                   for part in comments):
+            flags = [part for part in comments if part in {DEPTH, NO_DEPTH} or part in AMBIGUOUS]
+            if any(
+                "depth" in part.lower() and part not in flags and part != TOF for part in comments
+            ):
                 raise ValueError(f"Unrecognized depth flag: {region}: {row}")
             if len(flags) > 1:
                 raise ValueError(f"Conflicting depth flags: {region}: {row}")
             if not flags or flags[0] == NO_DEPTH:
                 continue
             flag = flags[0]
-            record = (region, manufacturer, model, flag,
-                      " | ".join(part for part in comments if part != flag))
+            record = (
+                region,
+                manufacturer,
+                model,
+                flag,
+                " | ".join(part for part in comments if part != flag),
+            )
             kind = "confirmed" if flag == DEPTH else "ambiguous"
             (confirmed if kind == "confirmed" else ambiguous).append(record)
             counts[region][kind] += 1
@@ -125,8 +130,11 @@ def main():
     parser.add_argument("html", type=Path, help="saved English HTML from the official source")
     parser.add_argument("--date", required=True, type=date.fromisoformat, help="retrieval date")
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
-    parser.add_argument("--accept-count-change", action="store_true",
-                        help="only after inspecting the source and reviewing a large/ambiguous count change")
+    parser.add_argument(
+        "--accept-count-change",
+        action="store_true",
+        help="only after inspecting the source and reviewing a large/ambiguous count change",
+    )
     args = parser.parse_args()
     raw = args.html.read_bytes()
     confirmed, ambiguous, counts = extract(raw.decode("utf-8"))
@@ -139,14 +147,21 @@ def main():
     args.output.mkdir(parents=True, exist_ok=True)
     write_csv(args.output / "confirmed.csv", confirmed)
     write_csv(args.output / "ambiguous.csv", ambiguous)
-    metadata.write_text(json.dumps({
-        "source": SOURCE,
-        "retrieved_on": args.date.isoformat(),
-        "source_sha256": hashlib.sha256(raw).hexdigest(),
-        "attribution": "Google, ARCore supported devices. Adapted into filtered regional CSV rows.",
-        "license": LICENSE,
-        "counts": counts,
-    }, indent=2) + "\n", encoding="utf-8")
+    metadata.write_text(
+        json.dumps(
+            {
+                "source": SOURCE,
+                "retrieved_on": args.date.isoformat(),
+                "source_sha256": hashlib.sha256(raw).hexdigest(),
+                "attribution": "Google, ARCore supported devices. Adapted into filtered regional CSV rows.",
+                "license": LICENSE,
+                "counts": counts,
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
     print(json.dumps(counts, indent=2))
 
 

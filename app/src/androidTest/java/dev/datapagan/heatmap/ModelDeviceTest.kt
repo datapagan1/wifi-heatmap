@@ -8,6 +8,13 @@ import android.opengl.GLES20.GL_UNSIGNED_BYTE
 import android.opengl.GLES20.glGetError
 import android.opengl.GLES20.glReadPixels
 import android.opengl.Matrix
+import dev.datapagan.heatmap.viewer.ModelFrame
+import dev.datapagan.heatmap.viewer.ModelOrbit
+import dev.datapagan.heatmap.viewer.ModelRenderer
+import dev.datapagan.heatmap.viewer.ModelTexture
+import dev.datapagan.heatmap.viewer.PlanModel
+import dev.datapagan.heatmap.viewer.modelMatrix
+import dev.datapagan.heatmap.viewer.planModel
 import java.nio.ByteBuffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

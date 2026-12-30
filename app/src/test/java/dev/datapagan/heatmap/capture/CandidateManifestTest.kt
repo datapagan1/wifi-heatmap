@@ -1,7 +1,6 @@
 package dev.datapagan.heatmap.capture
 
 import java.io.File
-import java.util.zip.ZipInputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -13,25 +12,9 @@ import org.junit.rules.TemporaryFolder
 class CandidateManifestTest {
     @get:Rule val folder = TemporaryFolder()
 
-    private fun fixture(): Pair<File, File> {
-        val root = folder.newFolder()
-        val resource =
-            requireNotNull(javaClass.getResourceAsStream("/reconstruction-candidate-v1.zip"))
-        ZipInputStream(resource).use { zip ->
-            while (true) {
-                val entry = zip.nextEntry ?: break
-                val output = File(root, entry.name)
-                require(output.canonicalFile.toPath().startsWith(root.canonicalFile.toPath()))
-                output.parentFile?.mkdirs()
-                output.outputStream().use { zip.copyTo(it) }
-            }
-        }
-        return File(root, "capture") to File(root, "result")
-    }
-
     @Test
     fun pythonCandidateFingerprintsMatch() {
-        val (source, result) = fixture()
+        val (source, result) = candidateFixture(folder)
         val manifest = readFingerprintCheckedCandidate(source, result, 0)
         assertEquals("complete", manifest.result.status)
         assertEquals("recorded", manifest.result.poseBasis)
@@ -43,7 +26,7 @@ class CandidateManifestTest {
 
     @Test
     fun wrongSegmentAndChangedSourceFail() {
-        val (source, result) = fixture()
+        val (source, result) = candidateFixture(folder)
         assertThrows(IllegalArgumentException::class.java) {
             readFingerprintCheckedCandidate(source, result, 1)
         }
@@ -55,7 +38,7 @@ class CandidateManifestTest {
 
     @Test
     fun changedArtifactOrUndeclaredFileFail() {
-        val (source, result) = fixture()
+        val (source, result) = candidateFixture(folder)
         File(result, "plan.json").appendText(" ")
         assertThrows(IllegalArgumentException::class.java) {
             readFingerprintCheckedCandidate(source, result, 0)
@@ -68,7 +51,7 @@ class CandidateManifestTest {
 
     @Test
     fun sourceAndArtifactNamesCannotEscapeOrChangeRole() {
-        val (_, result) = fixture()
+        val (_, result) = candidateFixture(folder)
         val json = File(result, "reconstruction.json").readText()
         for (path in listOf("../capture/depth.bin", "/absolute", "a//b", "a/./b", "a\\b")) {
             assertFalse(safeCandidatePath(path))
@@ -88,7 +71,7 @@ class CandidateManifestTest {
 
     @Test
     fun cancellationPropagatesWithoutChangingContent() {
-        val (source, result) = fixture()
+        val (source, result) = candidateFixture(folder)
         val before = File(result, "reconstruction.json").readBytes()
         assertThrows(InterruptedException::class.java) {
             readFingerprintCheckedCandidate(source, result, 0) { throw InterruptedException() }

@@ -1,5 +1,10 @@
-package dev.datapagan.heatmap
+package dev.datapagan.heatmap.viewer
 
+import dev.datapagan.heatmap.Floor
+import dev.datapagan.heatmap.Pt
+import dev.datapagan.heatmap.Wall
+import dev.datapagan.heatmap.insertDoor
+import dev.datapagan.heatmap.room
 import java.io.DataOutputStream
 import java.io.File
 import kotlinx.coroutines.runBlocking

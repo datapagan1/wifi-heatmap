@@ -1,11 +1,10 @@
-from pathlib import Path
-import tempfile
 import json
+import tempfile
 import unittest
+from pathlib import Path
 
 from tools.evaluation.fixture import write_fixture
 from tools.reconstruction.tsdf import TSDF, fixture_frames, replay_frames, write_ply
-
 
 IDENTITY = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]
 INTRINSICS = dict(fx=4, fy=4, cx=3.5, cy=3.5)
@@ -13,7 +12,7 @@ INTRINSICS = dict(fx=4, fy=4, cx=3.5, cy=3.5)
 
 class TSDFTest(unittest.TestCase):
     def test_plane_from_axial_depth(self):
-        grid = TSDF((-.2, -.2, .5), (.2, .2, 2.5), .1, .2)
+        grid = TSDF((-0.2, -0.2, 0.5), (0.2, 0.2, 2.5), 0.1, 0.2)
         grid.integrate([2000] * 64, 8, 8, INTRINSICS, IDENTITY)
         points = list(grid.surface_points())
         self.assertEqual(len(points), 16)
@@ -24,7 +23,7 @@ class TSDFTest(unittest.TestCase):
         self.assertEqual(grid.weights[-1], 0)
 
     def test_pose_translation(self):
-        grid = TSDF((-.2, -.2, 1.5), (.2, .2, 3.5), .1, .2)
+        grid = TSDF((-0.2, -0.2, 1.5), (0.2, 0.2, 3.5), 0.1, 0.2)
         moved = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, -1], [0, 0, 0, 1]]
         grid.integrate([2000] * 64, 8, 8, INTRINSICS, moved)
         points = list(grid.surface_points())
@@ -33,25 +32,25 @@ class TSDFTest(unittest.TestCase):
             self.assertAlmostEqual(point[2], 3)
 
     def test_unknown_and_confidence_not_invented(self):
-        grid = TSDF((-.2, -.2, 1), (.2, .2, 2.4), .1, .2)
+        grid = TSDF((-0.2, -0.2, 1), (0.2, 0.2, 2.4), 0.1, 0.2)
         grid.integrate([0] * 64, 8, 8, INTRINSICS, IDENTITY)
         grid.integrate([2000] * 64, 8, 8, INTRINSICS, IDENTITY, bytes(64))
         self.assertEqual(grid.observed_count(), 0)
         self.assertEqual(list(grid.surface_points()), [])
         grid.integrate([2000] * 64, 8, 8, INTRINSICS, IDENTITY, bytes([128]) * 64)
         self.assertEqual(list(grid.surface_points(min_weight=1)), [])
-        self.assertTrue(list(grid.surface_points(min_weight=.5)))
+        self.assertTrue(list(grid.surface_points(min_weight=0.5)))
 
     def test_no_interpolation_through_unobserved_voxel(self):
         grid = TSDF((0, 0, 0), (3, 1, 1), 1, 1)
-        grid.sums[0], grid.sums[2] = .5, -.5
+        grid.sums[0], grid.sums[2] = 0.5, -0.5
         grid.weights[0], grid.weights[2] = 1, 1
         self.assertEqual(list(grid.surface_points()), [])
 
     def test_invalid_inputs(self):
         with self.assertRaises(ValueError):
-            TSDF((0, 0, 0), (1, 1, 1), .2, .1)
-        grid = TSDF((0, 0, 0), (1, 1, 1), .1, .2)
+            TSDF((0, 0, 0), (1, 1, 1), 0.2, 0.1)
+        grid = TSDF((0, 0, 0), (1, 1, 1), 0.1, 0.2)
         with self.assertRaises(ValueError):
             grid.integrate([1000], 1, 1, INTRINSICS, IDENTITY, bytes(2))
         with self.assertRaises(ValueError):

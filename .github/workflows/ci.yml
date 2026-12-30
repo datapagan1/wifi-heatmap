@@ -33,8 +33,10 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - name: Workflow syntax, ktfmt, Detekt and native geometry tests
-        run: ci/quality
+      - name: Workflow syntax, Kotlin and Python lint and format
+        run: ci/lint
+      - name: Native and Python host tests
+        run: ci/test-host
       - name: Check committed history for secrets
         run: ci/tool gitleaks git --redact --no-banner .
   android:

@@ -71,7 +71,7 @@ private fun packagePaths(root: File, expected: Set<String>, checkpoint: () -> Un
     return files
 }
 
-private fun resolveCandidateFile(root: File, path: String): File {
+internal fun resolveCandidateFile(root: File, path: String): File {
     require(safeCandidatePath(path))
     val parts = path.split('/')
     var directory = root
