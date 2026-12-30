@@ -26,7 +26,7 @@ The package/application ID `dev.datapagan.heatmap` is used outside the Gradle ap
 3. Keep changes scoped, add regressions for behavior that matters, and update relevant Markdown in the same PR. Run focused tests plus the repository quality checks. Use Commitizen-style subjects and link the issue.
 4. Open a PR; an independent reviewer checks the latest exact revision. Resolve feedback and wait for every enabled check. Do not self-merge or push to main. Do not publish, sign or tag a release without the owner.
 
-[Libraries and architecture](architecture.md), [data and coordinate contracts](data-model.md), and [testing/release](testing-release.md) give the project-specific context. The experimental [capture format](capture-format.md) and [anchor-relative depth cloud exporter](capture-cloud.md) document offline research data. The generated reference complements these pages and links back to the implementation.
+[Libraries and architecture](architecture.md), [data and coordinate contracts](data-model.md), and [testing/release](testing-release.md) give the project-specific context. The experimental [capture format](capture-format.md) [anchor-relative depth cloud exporter](capture-cloud.md), and [camera video extractor](capture-video.md) document offline research data. The generated reference complements these pages and links back to the implementation.
 
 ## Generated Kotlin reference
 

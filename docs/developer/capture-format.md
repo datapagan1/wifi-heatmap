@@ -111,7 +111,7 @@ source opt-outs. It is not part of this format.
   encoded output; unmatched/dropped units are counted. The first recorded access unit in
   each clip must be a keyframe. The encoder normalizes any length-prefixed output to Annex B
   before appending. Codec configuration is separate from frame data. No MP4 index is needed
-  on the phone for retaining a valid prefix; a separate host mux step can create a container.
+  on the phone for retaining a valid prefix. The [host extractor](capture-video.md) writes one clip and its exact timing sidecar; a future container mux must preserve presentation timing without inventing timestamps.
 - The writer appends each binary payload before its index, with actual storage preflight and
   no arbitrary recording-wide size/duration limit. Completed runs validate exact
   `video_clip_count`, `video_count` (access units), and nonnegative `dropped_video`.
