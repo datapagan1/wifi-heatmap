@@ -135,6 +135,12 @@ internal class CameraStates {
     private var drops = 0
     private var last = false
 
+    /** Initializing again after a deliberate pause is not a drop. */
+    @Synchronized
+    fun resume() {
+        last = false
+    }
+
     @Synchronized
     fun add(tracking: Boolean) {
         if (tracking) tracked++ else paused++

@@ -226,6 +226,7 @@ class Walk(
         generation++
         health.resume(SystemClock.elapsedRealtime())
         timing.resume()
+        cameraStates.resume()
         if (thermalAtStart == null) thermalAtStart = thermalStatus(activity)
         lastCameraTimestamp = 0L
         lastCameraArrival = 0L

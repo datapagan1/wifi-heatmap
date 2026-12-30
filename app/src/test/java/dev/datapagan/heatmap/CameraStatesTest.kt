@@ -12,4 +12,16 @@ class CameraStatesTest {
         }
         assertEquals("Frames tracked: 3 · not tracked: 5 · drops: 2", states.summary())
     }
+
+    @Test
+    fun leavingTheAppIsNotADrop() {
+        val states = CameraStates()
+        states.add(true)
+        states.resume()
+        states.add(false)
+        assertEquals("Frames tracked: 1 · not tracked: 1 · drops: 0", states.summary())
+        states.add(true)
+        states.add(false)
+        assertEquals("Frames tracked: 2 · not tracked: 2 · drops: 1", states.summary())
+    }
 }
