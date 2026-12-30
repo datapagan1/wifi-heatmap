@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 590" role="img" aria-labelledby="title description">
+  <title id="title">Two independent depth representations</title>
+  <desc id="description">Tracked ARCore frames supply raw depth and confidence for the temporary hit and free-space grid, and smoothed depth for the saved survey cloud. Floor reference and a segmented walking path constrain estimated walls. Plane fallback is checked against free space and the path. Only the smoothed survey cloud is saved as geometry for PLY export.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="strokeWidth"><path d="M0 0 8 4 0 8z" fill="#9ca9bb"/></marker>
+    <style>
+      .box{fill:#232b3b;stroke:#49566d;stroke-width:1.5}
+      .raw{fill:#282445;stroke:#aa98e8;stroke-width:1.5}
+      .save{fill:#173c38;stroke:#4db8a8;stroke-width:1.5}
+      .arrow{fill:none;stroke:#9ca9bb;stroke-width:2;marker-end:url(#arrow)}
+      .label{font:600 19px system-ui,sans-serif;fill:#f4f6fb;text-anchor:middle}
+      .sub{font:15px system-ui,sans-serif;fill:#c4cbd7;text-anchor:middle}
+      .eyebrow{font:600 12px system-ui,sans-serif;letter-spacing:1.4px;fill:#a7f3d0}
+    </style>
+  </defs>
+  <rect x="1" y="1" width="778" height="588" rx="22" fill="#161c27" stroke="#394254"/>
+  <rect class="box" x="236" y="27" width="308" height="62" rx="13"/>
+  <text class="label" x="390" y="52">Tracked ARCore frame</text>
+  <text class="sub" x="390" y="75">Current camera pose</text>
+  <path class="arrow" d="M310 89V111H350V144"/>
+  <path class="arrow" d="M470 89V111H720V144"/>
+  <text class="eyebrow" x="35" y="137" fill="#c6b7ff">01 · WALL ESTIMATION</text>
+  <text class="eyebrow" x="405" y="137">02 · GEOMETRY EXPORT</text>
+  <rect class="raw" x="35" y="147" width="340" height="76" rx="13"/>
+  <text class="label" x="205" y="176">Raw depth + confidence</text>
+  <text class="sub" x="205" y="200">New timestamp · bounded samples</text>
+  <rect class="save" x="405" y="147" width="340" height="76" rx="13"/>
+  <text class="label" x="575" y="176">Smoothed depth</text>
+  <text class="sub" x="575" y="200">Separate survey samples</text>
+  <path class="arrow" d="M205 223V247"/>
+  <path class="arrow" d="M575 223V247"/>
+  <rect class="raw" x="35" y="250" width="340" height="91" rx="13"/>
+  <text class="label" x="205" y="278">5 cm evidence grid</text>
+  <text class="sub" x="205" y="302">8 floor-relative hit bands + ray passes</text>
+  <text class="sub" x="205" y="323">One worker · temporary evidence</text>
+  <rect class="save" x="405" y="250" width="340" height="91" rx="13"/>
+  <text class="label" x="575" y="278">Voxel cloud</text>
+  <text class="sub" x="575" y="302">Up to 180,000 points</text>
+  <text class="sub" x="575" y="323">Partial status if saturated</text>
+  <path class="arrow" d="M205 341V365"/>
+  <path class="arrow" d="M575 341V365"/>
+  <rect class="raw" x="35" y="368" width="340" height="91" rx="13"/>
+  <text class="label" x="205" y="396">Native wall fit</text>
+  <text class="sub" x="205" y="420">Support, free space and path vetoes</text>
+  <text class="sub" x="205" y="441">Rough, checked plane fallback</text>
+  <rect class="save" x="405" y="368" width="340" height="91" rx="13"/>
+  <text class="label" x="575" y="396">Saved survey geometry</text>
+  <text class="sub" x="575" y="420">Plan coordinates + height</text>
+  <text class="sub" x="575" y="441">Private XYZ file</text>
+  <path class="arrow" d="M205 459V483"/>
+  <path class="arrow" d="M575 459V483"/>
+  <rect class="box" x="35" y="486" width="340" height="69" rx="13"/>
+  <text class="label" x="205" y="513">Estimated wall lines</text>
+  <text class="sub" x="205" y="537">Transform → editable floor plan</text>
+  <rect class="box" x="405" y="486" width="340" height="69" rx="13"/>
+  <text class="label" x="575" y="513">Geometry PLY</text>
+  <text class="sub" x="575" y="537">Explicit export</text>
+</svg>
