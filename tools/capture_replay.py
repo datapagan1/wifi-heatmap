@@ -78,16 +78,17 @@ def selected_frames(directory, summary, lookup, segment, kinds, report):
             continue
         counts = report["by_kind"][kind]
         counts["available"] += 1
-        transforms, excluded = frame_transforms(row, lookup)
-        if excluded:
-            counts[excluded] += 1
-            continue
         timestamp = integer(row, "depth_ns")
         if timestamp <= last_depth.get(kind, 0):
             counts["excluded_nonfresh"] += 1
             continue
-        descriptor = frame_descriptor(row, transforms)
+        # A first-seen image without a pose is not new at its later reprojection.
         last_depth[kind] = timestamp
+        transforms, excluded = frame_transforms(row, lookup)
+        if excluded:
+            counts[excluded] += 1
+            continue
+        descriptor = frame_descriptor(row, transforms)
         counts["selected"] += 1
         yield descriptor
 
