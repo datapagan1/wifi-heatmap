@@ -4,5 +4,6 @@ android.permission.ACCESS_LOCAL_NETWORK
 android.permission.ACCESS_NETWORK_STATE
 android.permission.ACCESS_WIFI_STATE
 android.permission.CAMERA
+android.permission.CHANGE_WIFI_STATE
 android.permission.INTERNET
 dev.datapagan.heatmap.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION

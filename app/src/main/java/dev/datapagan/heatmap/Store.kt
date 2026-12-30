@@ -134,6 +134,7 @@ private fun databaseFile(app: Context, next: Int = 0): File {
  * @property identifiers store BSSID and probe targets with samples.
  * @property probe run ping probes.
  * @property cap data limit of a speed test in MB, per direction.
+ * @property recordingOff data recording sources switched off, by manifest name.
  */
 @Serializable
 data class Prefs(
@@ -146,6 +147,7 @@ data class Prefs(
     val dynamic: Boolean = true,
     val probe: Boolean = true,
     val cap: Int = 50,
+    val recordingOff: Set<String> = emptySet(),
 ) {
     val unit
         get() = if (feet) "ft" else "m"
@@ -263,6 +265,10 @@ class Maps @Inject constructor(val app: Application) : ViewModel() {
     internal val archiving = MutableStateFlow(false)
     /** A restore waiting for its passphrase. In memory only. */
     internal val locked = MutableStateFlow<Locked?>(null)
+    /** How the last data recording ended, until the user dismisses it. */
+    internal val recordingNotice = MutableStateFlow<String?>(null)
+    internal val recordingExport = MutableStateFlow<RecordingExport?>(null)
+    internal var recordingExportJob: Job? = null
     val prefs =
         app.settings.data
             .map {

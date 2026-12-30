@@ -20,6 +20,21 @@ Stand-alone Walk & Scan estimates wall lines in the AR frame and samples the con
 
 The optional [live AR signal view](../ar-overlay.md) overlays color-coded measured RSSI dots and a translucent estimated field on the detected floor. Use the separate Dots and Field on/off chips. Dots are actual samples; hollow marks may be stale. Field color is an estimate based on nearby fresh readings and detected floor/walls; transparent areas have no estimate. Neither view claims depth occlusion, directional RF imaging or floor recognition accuracy.
 
+## Record data
+
+**Record data** on the walk screen saves what the phone observes for later analysis. It is separate from your survey and starts only when you tap **Start recording**.
+
+It saves camera positions, depth, feature points, detected surfaces, motion and pressure sensors, light, camera calibration, Wi-Fi readings, and the names and IDs of your network and of nearby ones. It saves no photos or video. Each source has its own switch and is on unless your phone lacks it. Network names and nearby networks need precise location, with location turned on in Android; without it the rest is still recorded. Without camera positions, depth cannot be joined into one 3D map.
+
+The recording stops when you tap **Stop recording**, leave or finish the walk, or leave the app. Pausing the walk does not stop it. If the phone runs out of storage, it stops and keeps what it has. A message then tells you how it ended and whether any data was missed.
+
+Recordings stay in the app, unencrypted, until you delete them. Find them under **Settings, Recordings**, with their date, length, size and whether they are complete.
+
+- **Export** saves one recording as a ZIP file where you choose. The file is not encrypted: it holds the shape of your home, network names and IDs, times and phone details, and anyone who has it can read it. A cancelled or failed export removes the partial file, or tells you to.
+- **Delete** removes one recording for good. It cannot be undone.
+
+A recording still being saved can be neither exported nor deleted. Clearing the app's storage or uninstalling removes all recordings, along with your surveys.
+
 ## Finish, check, and correct
 
 Tap **Finish** to save. Inspect the orange estimated walls in Edit, compare actual room shape and doorway widths, and correct errors manually. Corner joining and straightening can resolve nearby wall ends but do not guarantee closed rooms or real dimensional accuracy. In Edit, a proposed straight gap is dashed on the plan: choose Add wall, Add opening or Leave gap. Where two walls would meet at a missing corner, both legs are dashed: choose Add walls or Leave gap. Use Undo if needed. The app does not automatically recognize actual openings, and other geometry may still need manual editing. Existing floor plans (drawn, imported or already scanned) are not changed by wall estimation on a subsequent aligned walk. A depth scan locks the floor's physical scale; avoid overriding a measured depth model using arbitrary plan scaling.
