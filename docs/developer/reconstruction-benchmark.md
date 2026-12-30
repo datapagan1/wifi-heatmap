@@ -148,3 +148,37 @@ and excess wall length. Five closely spaced copies of each true wall can
 have perfect tolerance-based precision and recall yet a fivefold length
 ratio. Always report those values together with declared door precision/
 recall, obstruction and route crossings, not wall ratios alone.
+
+### Held-out home (do not tune on it)
+
+The default `--layout development` remains the original two-room rectangular
+fixture (its generated raster payloads are unchanged). Use it to tune thresholds,
+weights, calibration, or feature choices. Freeze those choices before running
+`--layout heldout`, a different L-shaped three-room home with two perpendicular,
+off-centre openings, 2.8 m ceiling, 2.05 m lintels, default 15 cm thick internal
+walls, optional two differently placed cabinets, and a route turning through two
+doors. There are 32 views at different yaw, pitch and height. The controlled
+noise seed base differs (9000 instead of 1000). The northeast notch contains
+no fabricated floor or ceiling. Label numbers are layout-specific; the manifest
+defines them, along with layout name, wall/door centerlines, thickness and route.
+
+```sh
+python3 tools/reconstruction_fixture.py /tmp/development --layout development \
+  --partition-thickness .15 --empty --width 64 --height 48
+python3 tools/reconstruction_fixture.py /tmp/heldout --layout heldout \
+  --empty --width 64 --height 48
+python3 tools/tsdf_reference.py /tmp/heldout /tmp/heldout-sparse.ply \
+  --bounds -4.4 -.4 -3.4 3.4 3.2 4.4 --voxel .15 --truncation .3 --min-weight .7
+python3 tools/reconstruction_score.py /tmp/heldout /tmp/heldout-sparse.ply
+```
+
+With those settings the held-out blank, empty sparse reference yielded 96.9%
+precision / 17.0% visible coverage at 10 cm tolerance (99.5% / 51.1% at 20 cm).
+This is a fixed-setting synthetic baseline, not a physical or learned-model result.
+Compare learned and geometric methods on **the same** images, measured inputs,
+poses, thresholds and sampling; report each layout separately. Do not select
+parameters on the held-out result or use the dense oracle as input in a measured
+competition. If later changes use held-out feedback for tuning, introduce a new
+evaluation layout rather than continuing to call this independent. Both scorers
+validate the declared known-layout geometry, retain the layout/partition metadata
+in results, and refuse a development/held-out geometry mismatch.

@@ -1,6 +1,6 @@
 import unittest
 
-from reconstruction_fixture import DOORS, PATH, WALLS
+from reconstruction_fixture import DOORS, PATH, WALLS, HELDOUT_DOORS, HELDOUT_PATH, HELDOUT_WALLS
 from reconstruction_plan_score import crosses, door_matches, plan_report, segment
 
 
@@ -16,6 +16,20 @@ class PlanScoreTest(unittest.TestCase):
         self.assertEqual(r["opening_obstruction"][0]["interior_covered_fraction"], 0)
         self.assertFalse(r["opening_obstruction"][0]["any_crossing"])
         self.assertEqual(r["path_crossing_walls"], 0)
+
+    def test_heldout_topology_and_two_doors(self):
+        route = [(x,z) for x,_,z in HELDOUT_PATH]
+        r = plan_report(HELDOUT_WALLS, HELDOUT_DOORS, route, HELDOUT_WALLS, HELDOUT_DOORS)
+        self.assertAlmostEqual(r["wall_precision"]["fraction"], 1)
+        self.assertEqual(r["doors"]["matched"], 2)
+        self.assertEqual(r["path_crossing_walls"], 0)
+        self.assertTrue(all(not o["any_crossing"] for o in r["opening_obstruction"]))
+        sealed = plan_report(HELDOUT_WALLS, HELDOUT_DOORS, route,
+                             HELDOUT_WALLS + [HELDOUT_DOORS[1]], HELDOUT_DOORS)
+        self.assertEqual(sealed["path_crossing_walls"], 1)
+        self.assertEqual(sum(o["any_crossing"] for o in sealed["opening_obstruction"]), 1)
+        match = next(o for o in sealed["opening_obstruction"] if o["door"] == HELDOUT_DOORS[1])
+        self.assertTrue(match["any_crossing"])
 
     def test_mirror_not_perfect(self):
         mirrored = lambda lines: [tuple((1-x, z) for x, z in w) for w in lines]

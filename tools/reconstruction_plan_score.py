@@ -4,6 +4,8 @@ import json
 import math
 from pathlib import Path
 
+from reconstruction_fixture import validate_geometry
+
 
 def segment(raw):
     if (len(raw) != 2 or any(len(p) != 2 for p in raw)
@@ -155,11 +157,12 @@ def main():
     parser.add_argument("--angle", type=float, default=15)
     args = parser.parse_args()
     fixture = json.loads((args.fixture / "fixture.json").read_text())
+    layout, thickness = validate_geometry(fixture)
     plan = json.loads(args.plan.read_text())
     route = [(x, z) for x, _, z in fixture["route_xyz_m"]]
     report = plan_report(fixture["walls_xz_m"], fixture["doors_xz_m"], route,
                          plan["walls_xz_m"], plan["doors_xz_m"], args.tolerance, args.angle)
-    print(json.dumps(report, indent=2))
+    print(json.dumps(dict(layout=layout, partition_thickness_m=thickness, **report), indent=2))
 
 
 if __name__ == "__main__":
