@@ -89,10 +89,9 @@ fun PlanCanvas(
             "Cursor at %.2f meters, %.2f meters.".format(cursor.x, cursor.y) +
                 when (values.size) {
                     0 -> " No ${layer.title} reading at this point."
-                    1 -> " ${layer.title} %.1f ${layer.unit}.".format(values.first())
+                    1 -> " ${layer.title} ${layer.text(values.first())}."
                     else ->
-                        " ${layer.title} average %.1f ${layer.unit} across ${values.size} readings."
-                            .format(values.average())
+                        " ${layer.title} average ${layer.text(values.average())} across ${values.size} readings."
                 }
     Canvas(
         modifier
