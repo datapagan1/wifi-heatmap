@@ -1,23 +1,55 @@
 package dev.datapagan.heatmap
 
+import kotlin.math.ceil
+import kotlin.math.floor
+
+private const val EVIDENCE_CELL = .05f
+private const val EVIDENCE_STRIDE = 11
+private const val FIRST_WALL_BAND = 3
 private const val ROUTE_STRIDE = 3
 private const val ROUTE_CLEARANCE = .05f
 private const val MAX_ROUTE_STEP = 5f
 
 /**
  * The walls of a finished walk in AR metres, or none without [planes], the walls that ARCore's
- * surfaces gave. Those are rougher than walls from depth, but better than an empty plan.
+ * surfaces gave. Those are rougher than walls from depth, but better than an empty plan. They must
+ * not cross space that depth saw through.
  */
 internal fun Walk.estimatedWalls(planes: List<Wall>?): List<Wall> {
     if (planes == null || evidencePath.saturated) return emptyList()
     val route = evidencePath.snapshot()
+    val cells = if (depth) rawDepthInput.snapshot() else FloatArray(0)
     val fromDepth =
-        if (depth && depthEvidence.usable)
-            tidyWalls(DepthWalls.extract(rawDepthInput.snapshot(), route)).clearOfPath(route)
+        if (cells.isEmpty()) emptyList()
+        else tidyWalls(DepthWalls.extract(cells, route)).clearOfPath(route)
+    val fromPlanes =
+        if (fromDepth.isEmpty()) tidyWalls(planes).clearOfPath(route).clearOfSpace(cells)
         else emptyList()
-    val fromPlanes = if (fromDepth.isEmpty()) tidyWalls(planes).clearOfPath(route) else emptyList()
     wallSummary = "\nWalls: ${fromDepth.size} from depth · ${fromPlanes.size} from surfaces"
     return fromDepth + fromPlanes
+}
+
+/**
+ * Without walls of which half or more lies in cells that rays passed through more than they hit
+ * something. Cells without evidence do not count against a wall.
+ */
+internal fun List<Wall>.clearOfSpace(cells: FloatArray): List<Wall> {
+    val free = HashSet<Pair<Int, Int>>()
+    for (i in cells.indices step EVIDENCE_STRIDE) {
+        val pass = cells[i + EVIDENCE_STRIDE - 1]
+        // The lowest band is mostly floor.
+        val hit = (i + FIRST_WALL_BAND until i + EVIDENCE_STRIDE - 1).sumOf { cells[it].toDouble() }
+        if (pass > hit) free += cells[i].toInt() to cells[i + 1].toInt()
+    }
+    return filter { wall ->
+        val steps = ceil(wall.length() / EVIDENCE_CELL).toInt().coerceAtLeast(1)
+        val open =
+            (0..steps).count {
+                val p = wall.a + (wall.b - wall.a) * (it / steps.toFloat())
+                floor(p.x / EVIDENCE_CELL).toInt() to floor(p.y / EVIDENCE_CELL).toInt() in free
+            }
+        open * 2 <= steps
+    }
 }
 
 /**

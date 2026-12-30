@@ -81,31 +81,33 @@ internal class RawDepthInput(private val evidence: DepthEvidence) {
     fun capture(frame: Frame, camera: Camera, pose: Pose, now: Long) {
         if (!canCapture(now)) return
         try {
+            var stamp = 0L
             val input =
                 frame.acquireRawDepthImage16Bits().use { raw ->
                     if (!freshRawDepth(raw.timestamp, lastTimestamp)) {
                         oldImages++
                         return
                     }
-                    lastTimestamp = raw.timestamp
-                    lagNs += frame.timestamp - raw.timestamp
-                    usedImages++
+                    stamp = raw.timestamp
                     frame.acquireRawDepthConfidenceImage().use { confidence ->
                         require(raw.width == confidence.width && raw.height == confidence.height)
                         read(raw, confidence, camera, pose)
                     }
                 }
-            if (
-                !worker.offer {
-                    try {
-                        input.integrate(evidence)
-                    } catch (_: Exception) {
-                        evidence.discardFrame()
-                    }
+            val accepted = worker.offer {
+                try {
+                    input.integrate(evidence)
+                } catch (_: Exception) {
+                    evidence.discardFrame()
                 }
-            )
-                busySkips++
-            lastCapture = now
+            }
+            if (accepted) {
+                // Only now is the image used; until then it is tried again with the next frame.
+                lastTimestamp = stamp
+                lagNs += frame.timestamp - stamp
+                usedImages++
+                lastCapture = now
+            } else busySkips++
         } catch (_: NotYetAvailableException) {
             // Normal while initializing; no partial frame was integrated.
             unavailableImages++
