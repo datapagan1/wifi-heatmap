@@ -53,11 +53,10 @@ internal fun depthWalls(
 ): Pair<List<Wall>, List<Wall>> {
     fun List<Wall>.clear() = clearOfSpace(raw).clearOfPath(route)
     val sure = tidyWalls(fromRaw).clear()
-    // Tidying keeps the number and the order of the walls.
+    // Tidying keeps the number and the order. It may move walls to meet a corner, so the raw ones
+    // are returned as they were.
     val joined = tidyWalls(sure + fromBoth.flatMap { it.beyond(sure) }.clear())
-    return sure.mapIndexed { i, wall ->
-        joined[i].takeIf { listOf(it).clear() == listOf(it) } ?: wall
-    } to joined.drop(sure.size).clear()
+    return sure to joined.drop(sure.size).clear()
 }
 
 /** The parts of a wall that run along none of [walls]. */

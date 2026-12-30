@@ -50,6 +50,23 @@ class EvidenceWallsTest {
     }
 
     @Test
+    fun rawWallsAreExactlyWhatRawDepthGivesAlone() {
+        val raw = listOf(Wall(Pt(0f, 0f), Pt(4f, 0f), estimated = true))
+        // Corners that would shorten, extend or turn the raw wall.
+        for (corner in
+            listOf(
+                Wall(Pt(3.8f, .05f), Pt(3.8f, 2f), estimated = true),
+                Wall(Pt(4.2f, .05f), Pt(4.2f, 2f), estimated = true),
+                Wall(Pt(4f, 0f), Pt(4.1f, 3f), estimated = true),
+            )) {
+            val (sure, unsure) = depthWalls(raw, listOf(corner), none, none)
+            assertEquals(depthWalls(raw, emptyList(), none, none).first, sure)
+            assertEquals(raw, sure)
+            assertEquals(1, unsure.size)
+        }
+    }
+
+    @Test
     fun smoothedDepthExtendsRawWallsButNotThroughOpenSpaceOrThePath() {
         val raw = listOf(wall(.025f, 0f, 1f))
         fun added(raw: List<Wall>, both: Wall, cells: FloatArray, route: FloatArray = none) =
