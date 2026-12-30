@@ -10,6 +10,8 @@ For separate long-run battery, memory and responsiveness trials, use the [physic
 2. Connect to one Wi-Fi network. Disable identifier collection and active speed tests. Start a standalone Walk & Scan; hold the phone still at each marked location, above the marker, for about 8–10 seconds, with a consistent phone height and orientation. Repeat for an imported calibrated plan. Do not start a speed test or manually add readings.
 3. At each stop record the start/end times of the **stationary** window using the same clock as the phone (Unix epoch milliseconds). Keep the windows separate, in route order. A and B must be the first two measured stops; the last stop repeats A. Record deliberate tracking interruptions and unexpected failures separately, including whether the app paused or lost readings. Do not chase live rings or move into obstacles while recording.
 4. Finish, save, and export the survey as CSV. Keep the CSV and plan locally. Repeat each device/mode at least three times, including one run with an induced tracking interruption in a safe place; do not combine interrupted and uninterrupted runs in one accuracy result. Record the elapsed duration and tracking loss count, plus any recovery or re-marking required.
+
+   The Walk & Scan status panel counts transitions away from a usable pose, including application interruptions; reason counts are entries into reported reason states (not frame counts). Normal initialization and intentional lifecycle pauses do not add losses. Record the displayed reasons, whether the camera preview moves, and whether the same route improves with Dots and Field off and recording disabled. Do not treat a different focus mode or a better message as proof of the cause.
 5. Check the estimated walls and doorway widths against the tape measurements independently of the position accuracy report. Do not use the wall preview or fitted wall endpoints as ground truth.
 
 Example reference CSV schema (illustrative values only, substitute measured coordinates and actual timestamps):
@@ -57,3 +59,21 @@ For each run, share only a sanitized row like:
 | Test device A | Standalone | 1 | — | — | — | — | — | Not yet run |
 
 Include the standalone anchor-distance error, whether Depth was available, the app commit, and any failed/repeated runs. Report per-run results, not just the best run. The provisional #21 targets (median at most 0.5 m, worst at most 1.5 m) still require owner confirmation. An incomplete run cannot demonstrate either target, and simulated geometry results cannot substitute for physical measurements.
+
+
+### Investigating repeated tracking loss
+
+Normal surveying uses the camera's ARCore session default focus mode, rather than forcing
+autofocus. See [ARCore focus guidance](https://developers.google.com/ar/reference/java/com/google/ar/core/Config.FocusMode).
+If tracking repeatedly pauses, compare the same well-lit, textured route with and without
+the AR overlays and without recording. On an attached test device, Google's
+[performance guidance](https://developers.google.com/ar/develop/performance) recommends
+checking for VIO CPU starvation. Immediately after reproducing, count matching messages
+locally in the recent log buffer:
+
+```sh
+adb logcat -d -t 2000 | grep -c 'VIO frequency low'
+```
+
+The bounded buffer can miss older messages. A nonzero count supports a CPU-contention hypothesis;
+it does not establish a cause on its own. Do not send full logcat or private data.

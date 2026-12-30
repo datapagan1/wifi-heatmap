@@ -166,8 +166,15 @@ class Walk(private val activity: Activity, val notify: (Tracking) -> Unit) :
     /** The running data recording, if any. */
     internal var feed by mutableStateOf<ArFeed?>(null)
     @Volatile internal var alignment: Registration? = null
+    private val health = TrackingHealth()
+    @Volatile
+    internal var latestTracking = Tracking("Starting camera…")
+        private set
+
     private var last = 0L
     private var lastFrameTimestamp = 0L
+    private var lastCameraTimestamp = 0L
+    private var lastCameraArrival = 0L
     private var lastDepth = 0L
     private var floor: Float? = null
     private var walls = emptyList<Wall>()
@@ -196,7 +203,11 @@ class Walk(private val activity: Activity, val notify: (Tracking) -> Unit) :
     fun start() {
         if (running) return
         generation++
-        notify(Tracking("Starting camera…"))
+        health.resume()
+        lastCameraTimestamp = 0L
+        lastCameraArrival = 0L
+        latestTracking = unavailable("Starting camera…")
+        notify(latestTracking)
         try {
             if (session == null) {
                 val status = ArCoreApk.getInstance().requestInstall(activity, !requested)
@@ -209,10 +220,9 @@ class Walk(private val activity: Activity, val notify: (Tracking) -> Unit) :
                 depth = ar.isDepthModeSupported(Config.DepthMode.AUTOMATIC)
                 knownDepthSupport = depth
                 ar.configure(
-                    Config(ar).apply {
+                    ar.config.apply {
                         planeFindingMode = Config.PlaneFindingMode.HORIZONTAL_AND_VERTICAL
                         if (depth) depthMode = Config.DepthMode.AUTOMATIC
-                        focusMode = Config.FocusMode.AUTO
                     }
                 )
             }
@@ -220,11 +230,11 @@ class Walk(private val activity: Activity, val notify: (Tracking) -> Unit) :
             running = true
             onResume()
         } catch (_: Exception) {
-            notify(
-                Tracking(
+            latestTracking =
+                unavailable(
                     "AR unavailable. Check camera access and Google Play Services for AR, or use manual mode."
                 )
-            )
+            notify(latestTracking)
         }
     }
 
@@ -242,6 +252,7 @@ class Walk(private val activity: Activity, val notify: (Tracking) -> Unit) :
         running = false
         generation++
         onPause()
+        latestTracking = unavailable("Paused")
         floorOverlay.invalidate()
         session?.pause()
     }
@@ -264,7 +275,19 @@ class Walk(private val activity: Activity, val notify: (Tracking) -> Unit) :
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) =
         glViewport(0, 0, width, height)
 
+    private fun unavailable(message: String) =
+        Tracking(
+            message,
+            floor = floor,
+            walls = walls,
+            count = cloud.size,
+            depth = depth,
+            health = health.evidence,
+        )
+
     private fun postTracking(epoch: Long, state: Tracking) {
+        if (!canDeliverTracking(epoch, generation, running)) return
+        latestTracking = state
         post { if (canDeliverTracking(epoch, generation, running)) notify(state) }
     }
 
@@ -272,31 +295,52 @@ class Walk(private val activity: Activity, val notify: (Tracking) -> Unit) :
         val epoch = generation
         val ar = session ?: return
         if (!running) return
+        var stage = "SESSION_UPDATE"
         try {
             ar.setDisplayGeometry(display?.rotation ?: 0, width, height)
             ar.setCameraTextureName(preview.texture)
             val frame = ar.update()
             if (frame.timestamp == 0L) {
                 floorOverlay.invalidate()
+                if (latestTracking.position != null) {
+                    health.observe("INTERRUPTED", "NO_CAMERA_FRAME")
+                    postTracking(epoch, unavailable("Waiting for a new camera frame"))
+                }
                 return
             }
-            preview.draw(frame)
             val now = SystemClock.elapsedRealtime()
+            val camera = frame.camera
+            val tracking = camera.trackingState
+            val reason = camera.trackingFailureReason.name
+            if (isNewPoseFrame(frame.timestamp, lastCameraTimestamp)) {
+                lastCameraTimestamp = frame.timestamp
+                lastCameraArrival = now
+            }
+            if (
+                tracking == TrackingState.TRACKING && now - lastCameraArrival > MAX_TRACKING_AGE_MS
+            ) {
+                if (health.observe("INTERRUPTED", "FROZEN_FRAME")) {
+                    postTracking(epoch, unavailable("Waiting for a new camera frame"))
+                }
+                floorOverlay.invalidate()
+                return
+            }
+            val changed = health.observe(tracking.name, reason)
+            if (tracking != TrackingState.TRACKING && changed) {
+                postTracking(epoch, unavailable(health.message(tracking.name, reason)))
+            }
+            stage = "PREVIEW_OR_OVERLAY"
+            preview.draw(frame)
             floorOverlay.draw(ar, frame, now, collecting)
             signalOverlay.draw(frame.camera)
+            stage = "RECORDING_FRAME"
             feed?.frame(ar, frame, floor, alignment, preview::drawCoded)
             if (now - last < 150) return
             last = now
-            val camera = frame.camera
-            if (camera.trackingState != TrackingState.TRACKING) {
-                postTracking(
-                    epoch,
-                    Tracking("Tracking paused · face a textured area and move slowly"),
-                )
-                return
-            }
+            if (tracking != TrackingState.TRACKING) return
             if (!isNewPoseFrame(frame.timestamp, lastFrameTimestamp)) return
             lastFrameTimestamp = frame.timestamp
+            stage = "POSE_OR_GEOMETRY"
             val pose = camera.pose
             if (collecting) {
                 val planes =
@@ -337,6 +381,7 @@ class Walk(private val activity: Activity, val notify: (Tracking) -> Unit) :
                     cloud.size,
                     depth,
                     observedAtMs = now,
+                    health = health.evidence,
                     signalPosition =
                         if (collecting)
                             signalOverlay.capture(
@@ -349,12 +394,9 @@ class Walk(private val activity: Activity, val notify: (Tracking) -> Unit) :
             postTracking(epoch, status)
         } catch (_: Exception) {
             floorOverlay.invalidate()
-            if (SystemClock.elapsedRealtime() - last > 500) {
-                last = SystemClock.elapsedRealtime()
-                postTracking(
-                    epoch,
-                    Tracking("Camera interrupted. Resume the app or switch to manual."),
-                )
+            val reason = stage
+            if (health.observe("INTERRUPTED", reason)) {
+                postTracking(epoch, unavailable(health.message("INTERRUPTED", reason)))
             }
         }
     }

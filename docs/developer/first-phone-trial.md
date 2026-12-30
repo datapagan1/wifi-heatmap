@@ -26,7 +26,7 @@ clear storage to resolve a signature mismatch: CI debug keys can differ. See
 | Step | Observe |
 | --- | --- |
 | Manual | Turn off **Ping while sampling** in Settings for a passive trial. New survey → Draw, name a synthetic floor, draw a rectangle in Edit → Room. Open Survey, tap a position and Measure. Check the reading and dot appear, then reopen the floor and check they remain. |
-| Short walk | New survey → Walk & Scan on a separate synthetic floor. Read the AR privacy notice; allow camera access if comfortable. Move slowly through one short route, checking tracking, Dots, Field and readings. Keep the same Wi-Fi name. Unsupported AR/Depth is a finding, not a pass. |
+| Short walk | New survey → Walk & Scan on a separate synthetic floor. Read the AR privacy notice; allow camera access if comfortable. Move slowly through one short route, checking tracking, Dots, Field and readings. Keep the same Wi-Fi name. Unsupported AR/Depth is a finding, not a pass. Note tracking messages, loss and reason counts, and whether the preview moves. If tracking fails, retry the same route with Dots and Field off, without recording. |
 | Record | While still in the walk, tap Record data. Review the disclosure; enable available sources for this test (precise location is optional but needed for identifiable Wi-Fi/scans). Tap **Start recording**, then record 20–30 seconds of the non-private route. Stop recording, note the result and missed counts; Finish the walk, reopen and inspect it. |
 | Export | In Settings → Recordings confirm the run is complete or explicitly incomplete and no longer recording. Export its ZIP locally. The research ZIP is **unencrypted** and may contain identifiable network and camera data. Do not upload it, or record people or private spaces. |
 

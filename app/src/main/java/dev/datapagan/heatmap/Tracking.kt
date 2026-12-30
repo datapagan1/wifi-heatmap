@@ -21,6 +21,7 @@ data class Tracking(
     val depth: Boolean = false,
     val observedAtMs: Long? = null,
     val signalPosition: SignalPosition? = null,
+    val health: TrackingEvidence = TrackingEvidence(),
 )
 
 /** Allow several 150 ms camera updates, but never sample an indefinitely frozen pose. */
@@ -57,4 +58,62 @@ internal data class LandmarkProgress(val first: Pt? = null, val needsRemark: Boo
     fun interrupted() = if (first == null) this else LandmarkProgress(needsRemark = true)
 
     fun markFirst(p: Pt) = LandmarkProgress(first = p)
+}
+
+/** Counts observed transitions, not frames. No pose, camera image or network identity is stored. */
+data class TrackingEvidence(val losses: Int = 0, val reasons: Map<String, Int> = emptyMap()) {
+    fun summary(): String =
+        "Tracking losses: $losses" +
+            if (reasons.isEmpty()) ""
+            else
+                reasons.entries.joinToString(", ", " · ") {
+                    "${it.key}: ${it.value}"
+                }
+}
+
+/** GL-thread observation of ARCore state. Intentional lifecycle pauses are not tracking losses. */
+internal class TrackingHealth {
+    private var previous: Pair<String, String>? = null
+    private var seenTracking = false
+    var evidence = TrackingEvidence()
+        private set
+
+    fun resume() {
+        previous = null
+        seenTracking = false
+    }
+
+    /** True when a state or reported reason changes; publish unavailable states immediately. */
+    fun observe(state: String, reason: String): Boolean {
+        val next = state to reason
+        if (next == previous) return false
+        if (state == "TRACKING") seenTracking = true
+        else {
+            val loss = if (previous?.first == "TRACKING") 1 else 0
+            val key = if (reason != "NONE") reason else if (seenTracking) "NO_REASON" else null
+            val reasons = evidence.reasons
+            evidence =
+                TrackingEvidence(
+                    evidence.losses + loss,
+                    if (key == null) reasons
+                    else reasons + (key to (reasons.getOrDefault(key, 0) + 1)),
+                )
+        }
+        previous = next
+        return true
+    }
+
+    fun message(state: String, reason: String): String =
+        when {
+            state == "STOPPED" -> "Tracking stopped · reopen Walk & Scan"
+            reason == "INSUFFICIENT_LIGHT" ->
+                "Too dark · move to a brighter area; check camera access"
+            reason == "INSUFFICIENT_FEATURES" -> "Too few visual features · face a textured area"
+            reason == "EXCESSIVE_MOTION" -> "Moving too fast · slow down and hold steady"
+            reason == "CAMERA_UNAVAILABLE" -> "Camera unavailable · close other camera apps"
+            reason == "BAD_STATE" -> "AR tracking error · reopen Walk & Scan if it persists"
+            state == "INTERRUPTED" -> "Camera interrupted · reopen Walk & Scan if it persists"
+            !seenTracking && reason == "NONE" -> "Initializing tracking · move slowly"
+            else -> "Reacquiring tracking · face a textured area and move slowly"
+        }
 }
