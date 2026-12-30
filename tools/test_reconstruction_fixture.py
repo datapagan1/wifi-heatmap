@@ -5,7 +5,7 @@ import statistics
 import tempfile
 import unittest
 
-from reconstruction_fixture import DOORS, WALLS, dot, pose, render, scene, trace, write_fixture
+from reconstruction_fixture import DOORS, WALLS, HELDOUT_DOORS, HELDOUT_WALLS, HELDOUT_PATH, dot, pose, render, scene, trace, write_fixture
 
 
 class FixtureTest(unittest.TestCase):
@@ -83,6 +83,41 @@ class FixtureTest(unittest.TestCase):
         self.assertEqual((door[0], door[-1].label), (6, 2))
         self.assertAlmostEqual(jamb[0], .5)
         self.assertEqual(jamb[-1].label, 6)
+
+    def test_heldout_perpendicular_openings_and_l_footprint(self):
+        surfaces = scene(False, layout="heldout")
+        # Plan path passes two openings without crossing a solid wall.
+        through_x = trace(surfaces, (2, 1.5, -.1), (-1, 0, 0))
+        through_z = trace(surfaces, (-2.7, 1.5, 0), (0, 0, 1))
+        solid_x = trace(surfaces, (2, 1.5, -1), (-1, 0, 0))
+        solid_z = trace(surfaces, (-1.6, 1.5, 0), (0, 0, 1))
+        self.assertAlmostEqual(through_x[0], 6)
+        self.assertAlmostEqual(through_z[0], 4)
+        self.assertAlmostEqual(solid_x[0], 2.925)
+        self.assertAlmostEqual(solid_z[0], .925)
+        # Missing northeast quadrant has no imaginary floor or ceiling.
+        self.assertIsNone(trace(surfaces, (2, 1.5, 2), (0, -1, 0)))
+        self.assertIsNone(trace(surfaces, (2, 1.5, 2), (0, 1, 0)))
+        self.assertAlmostEqual(trace(surfaces, (-2, 1.5, 2), (0, -1, 0))[0], 1.5)
+
+    def test_heldout_manifest_and_all_views_are_inside(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "heldout"
+            m = write_fixture(path, 16, 12, layout="heldout")
+            self.assertEqual(m["layout"], "heldout")
+            self.assertEqual(m["partition_thickness_m"], .15)
+            self.assertEqual(m["random_seed_base"], 9000)
+            self.assertEqual(m["walls_xz_m"], HELDOUT_WALLS)
+            self.assertEqual(m["doors_xz_m"], HELDOUT_DOORS)
+            self.assertEqual(m["route_xyz_m"], HELDOUT_PATH)
+            self.assertEqual(len(m["frames"]), 32)
+            for f in m["frames"]:
+                depths = struct.unpack("<192H", (path / f["files"]["depth"]).read_bytes())
+                self.assertTrue(all(d > 0 for d in depths), f["id"])
+                for got, want in zip(f["camera_to_anchor"][:3], f["position_xyz_m"]):
+                    self.assertAlmostEqual(got[3], want)
+            with self.assertRaisesRegex(ValueError, "Unknown"):
+                write_fixture(Path(temp)/"bad", layout="invalid")
 
     def test_texture_does_not_change_truth_geometry(self):
         blank = render((-2, 1.5, 0), 0, 32, 24, True, False, 42)

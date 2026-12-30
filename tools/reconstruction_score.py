@@ -6,7 +6,7 @@ import math
 from pathlib import Path
 import statistics
 
-from reconstruction_fixture import DOORS, DOOR_HEIGHT, HEIGHT, WALLS, scene
+from reconstruction_fixture import scene, validate_geometry
 from tsdf_reference import fixture_file, read_u16
 
 
@@ -119,15 +119,12 @@ def report(directory, points, thresholds, sample_voxel=.05):
             thresholds and all(t > 0 and math.isfinite(t) for t in thresholds)):
         raise ValueError("Positive finite distance thresholds required")
     manifest = json.loads((Path(directory) / "fixture.json").read_text())
-    if (not manifest.get("synthetic") or manifest.get("schema_version") != 1
-            or manifest["walls_xz_m"] != json.loads(json.dumps(WALLS))
-            or manifest["doors_xz_m"] != json.loads(json.dumps(DOORS))
-            or manifest["wall_height_m"] != HEIGHT or manifest["door_height_m"] != DOOR_HEIGHT):
-        raise ValueError("Fixture geometry does not match this scoring revision")
+    layout, thickness = validate_geometry(manifest)
     _, truth = visible_truth(directory, sample_voxel)
-    surfaces = scene(manifest["furnished"], manifest.get("partition_thickness_m", 0))
+    surfaces = scene(manifest["furnished"], thickness, layout)
     sampled = representatives(points, sample_voxel)
-    return dict(sample_voxel_m=sample_voxel, raw_vertices=len(points),
+    return dict(layout=layout, partition_thickness_m=thickness,
+                sample_voxel_m=sample_voxel, raw_vertices=len(points),
                 evaluated_vertices=len(sampled), thresholds=[
         dict(threshold_m=t, precision=precision(sampled, surfaces, t),
              visible_coverage=coverage(sampled, truth, t)) for t in thresholds])
