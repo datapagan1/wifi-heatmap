@@ -10,6 +10,46 @@ class TrackingFreshnessTest {
     private val pose = Point3(Pt(1f, 2f), 1.5f)
 
     @Test
+    fun trackingReasonsDistinguishStartupAndCountTransitions() {
+        val health = TrackingHealth()
+        assertTrue(health.observe("PAUSED", "NONE"))
+        assertTrue(health.message("PAUSED", "NONE").startsWith("Initializing"))
+        assertFalse(health.observe("PAUSED", "NONE"))
+        assertEquals(TrackingEvidence(), health.evidence)
+        assertTrue(health.observe("PAUSED", "INSUFFICIENT_LIGHT"))
+        assertTrue(health.message("PAUSED", "INSUFFICIENT_LIGHT").startsWith("Too dark"))
+        assertEquals(0, health.evidence.losses)
+        health.observe("TRACKING", "NONE")
+        health.observe("PAUSED", "EXCESSIVE_MOTION")
+        assertFalse(health.observe("PAUSED", "EXCESSIVE_MOTION"))
+        health.observe("PAUSED", "INSUFFICIENT_FEATURES")
+        assertEquals(1, health.evidence.losses)
+        health.observe("TRACKING", "NONE")
+        health.observe("PAUSED", "EXCESSIVE_MOTION")
+        assertEquals(2, health.evidence.losses)
+        assertEquals(2, health.evidence.reasons["EXCESSIVE_MOTION"])
+        health.resume()
+        health.observe("PAUSED", "NONE")
+        assertEquals(2, health.evidence.losses)
+    }
+
+    @Test
+    fun persistentProcessingFailureCountsOnceUntilFreshPoseSucceeds() {
+        val health = TrackingHealth()
+        health.observe("TRACKING", "NONE")
+        assertTrue(health.observe("INTERRUPTED", "POSE_OR_GEOMETRY"))
+        repeat(120) {
+            // No successful pose after the first error, even if ARCore reports TRACKING.
+            assertFalse(health.observe("INTERRUPTED", "POSE_OR_GEOMETRY"))
+        }
+        assertEquals(1, health.evidence.losses)
+        assertEquals(1, health.evidence.reasons["POSE_OR_GEOMETRY"])
+        health.observe("TRACKING", "NONE")
+        assertTrue(health.observe("INTERRUPTED", "POSE_OR_GEOMETRY"))
+        assertEquals(2, health.evidence.losses)
+    }
+
+    @Test
     fun lossAndFrozenPoseCannotSupplyMeasurementPosition() {
         val tracked = Tracking("Tracking", pose, observedAtMs = 1000L)
         assertEquals(pose, tracked.freshPosition(1000L))
