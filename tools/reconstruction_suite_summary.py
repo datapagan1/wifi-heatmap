@@ -22,7 +22,8 @@ def collect(records,split):
             raise ValueError("Unknown or duplicate home in selected split")
         current=dict(row["condition"])
         current.setdefault("sampling_profile","distributed")
-        if set(current)!={"width","height","furnished","textured","flat","generator_version","split","sampling_profile"}:
+        current.setdefault("illumination_profile","directional")
+        if set(current)!={"width","height","furnished","textured","flat","generator_version","split","sampling_profile","illumination_profile"}:
             raise ValueError("Invalid fixture condition")
         if re.fullmatch(r"[0-9a-f]{64}",row["fixture_sha256"]) is None:
             raise ValueError("Invalid fixture digest")

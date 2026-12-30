@@ -100,6 +100,21 @@ class RandomHomesTest(unittest.TestCase):
         samples,confidence=concentrated_samples(rgb,[1000]*64,8,8,10,7,"clustered")
         self.assertEqual(samples,[0]*64)
 
+    def test_gradient_varies_within_wall_without_changing_geometry(self):
+        layout="random-11000"
+        d=layout_definition(layout)
+        position=d["route_xyz_m"][0]
+        yaw,pitch=d["views"][0]
+        a=render(position,yaw,48,32,False,False,d["seed"],pitch=pitch,layout=layout)
+        b=render(position,yaw,48,32,False,False,d["seed"],pitch=pitch,layout=layout,illumination="gradient")
+        self.assertNotEqual(a["rgb"],b["rgb"])
+        for key in ("depth","normals","labels","sparse","confidence","camera_to_anchor"):
+            self.assertEqual(a[key],b[key])
+        self.assertTrue(any(len({b["rgb"][i*3:i*3+3] for i,v in enumerate(b["labels"]) if v==label})>1
+                            for label in range(1,len(d["walls_xz_m"])+1)))
+        with self.assertRaisesRegex(ValueError,"non-flat"):
+            render(position,yaw,8,8,False,False,d["seed"],layout=layout,flat=True,illumination="gradient")
+
     def test_bad_random_id(self):
         for name in ("random--1","random-001","random-2147483648","random-foo"):
             with self.subTest(name=name), self.assertRaises(ValueError):
