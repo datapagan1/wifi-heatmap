@@ -103,6 +103,17 @@ includes elapsed time so far. These are observed app states, not proof of unseen
   camera FPS range and CPU/texture dimensions are not measured frame rate. Android thermal state
   is sampled at walk start and report time, not continuously or in degrees. Intentional
   background/lifecycle gaps are not included in the interval measure.
+- Stand-alone depth walks report fresh raw depth images used, the fraction of sampled pixels
+  qualified after confidence/range filtering, the count integrated after floor filtering, the 5 cm
+  evidence cell count, old/reprojected and unavailable image attempts, and capture attempts skipped
+  while the bounded evidence worker was busy. The evidence floor is selected from plausible
+  camera heights; stable floor changes and restarts are counted. A large confirmed downward change
+  discards the earlier evidence and restarts, while other confirmed shifts keep previously
+  floor-relative bands. A final mismatch is reported, not used to erase the map. A full grid or
+  survey point-cloud budget is reported as partial. These are aggregate diagnostics, not raw images, locations or proof of wall
+  accuracy. For the new extractor, inspect the plan locally and report false/missing walls
+  qualitatively and tape-measured distances only; do not share private scans or recordings.
+  The independent research recording and survey Geometry PLY remain separate from this grid.
 - Report how many callbacks requested Depth, Dots, Field, recording and survey collection.
   Requested options are not evidence of actual rendering or output. Keep settings unchanged within
   each trial if comparing workloads.

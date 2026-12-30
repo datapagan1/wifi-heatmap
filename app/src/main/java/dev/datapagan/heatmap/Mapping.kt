@@ -220,15 +220,20 @@ private fun Wall.runsAlong(wall: Wall): Boolean {
         abs(u.cross(span)) < SAME_WALL_SINE * abs(to - from)
 }
 
+private const val SURVEY_DEPTH_BUDGET = 180_000
+
 /** Depth points thinned to the first one in each 1/16 m cube, at most 180,000. Not thread-safe. */
-class Voxels {
+class Voxels(private val limit: Int = SURVEY_DEPTH_BUDGET) {
     private val map = HashMap<Long, Point3>()
+    @Volatile
+    var saturated = false
+        private set
 
     fun add(p: Point3) {
-        if (map.size >= 180000) return
         fun cell(v: Float) = floor(v * 16).toLong() and 0x1fffff
         val key = (cell(p.p.x) shl 42) or (cell(p.p.y) shl 21) or cell(p.z)
-        map.putIfAbsent(key, p)
+        if (key in map) return
+        if (map.size >= limit) saturated = true else map[key] = p
     }
 
     val size

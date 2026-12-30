@@ -54,7 +54,7 @@ fun WalkScreen(
     var transform by remember {
         mutableStateOf(if (landmarks == null) Registration.identity else null)
     }
-    val walk = remember { Walk(context, prefs.lightWalk) { state = it } }
+    val walk = remember { Walk(context, prefs.lightWalk, landmarks == null) { state = it } }
     val samples = remember { mutableStateListOf<Sample>() }
     val path = remember { mutableStateListOf<Pt>() }
     val scope = rememberCoroutineScope()
@@ -94,7 +94,16 @@ fun WalkScreen(
                     geometry = false,
                 )
             vm.checkpoint(
-                f.copy(walkDraft = walkDraft(survey, latest.walls, path, landmarks != null))
+                f.copy(
+                    walkDraft =
+                        walkDraft(
+                            survey,
+                            if (walk.depth || walk.evidencePath.saturated) emptyList()
+                            else latest.walls.clearOfPath(walk.evidencePath.snapshot()),
+                            path,
+                            landmarks != null,
+                        )
+                )
             )
             lastCheckpoint = now
         }
@@ -216,26 +225,35 @@ fun WalkScreen(
         saving = true
         walk.stop()
         walk.keepScreenOn = false
-        val report = walk.trackingReport(context)
         scope.launch {
             try {
                 val mapped = samples.projectForWalk(alignment, ground)
                 val geometry = walk.cloud.size > 0 && ground != null
                 val walls =
-                    if (geometry)
-                        withContext(Dispatchers.IO) {
+                    withContext(Dispatchers.IO) {
+                        walk.rawDepthInput.awaitIdle()
+                        if (geometry && ground != null) {
                             val points = walk.cloud.project(alignment, ground)
                             writeCloud(vm.cloud(base), points)
-                            val fitted =
-                                if (landmarks == null) DepthWalls.extract(points) else emptyList()
-                            mergeScan(fitted, latest.walls)
                         }
-                    else latest.walls
+                        val route = walk.evidencePath.snapshot()
+                        val estimates =
+                            when {
+                                landmarks != null || walk.evidencePath.saturated -> emptyList()
+                                !walk.depth -> latest.walls
+                                walk.depthEvidence.usable ->
+                                    DepthWalls.extract(walk.rawDepthInput.snapshot(), route)
+                                else -> emptyList()
+                            }
+                        tidyWalls(estimates).clearOfPath(route).map {
+                            it.copy(a = alignment.map(it.a), b = alignment.map(it.b))
+                        }
+                    }
                 val survey = base.copy(samples = mapped, geometry = geometry)
-                val draft = walkDraft(survey, tidyWalls(walls), path, landmarks != null)
+                val draft = walkDraft(survey, walls, path, landmarks != null)
                 if (vm.saveWalk(draft.recover(f))) {
                     savedReadings = mapped.size
-                    trackingReport = report
+                    trackingReport = walk.trackingReport(context)
                 } else {
                     saving = false
                     if (active) {
