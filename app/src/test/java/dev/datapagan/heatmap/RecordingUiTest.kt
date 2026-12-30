@@ -59,15 +59,19 @@ class RecordingUiTest {
     }
 
     // The notice must not be on screen while the test clock idles.
-    private fun finished(): List<File> {
-        val runs = recordingsDirectory(ui.activity).listFiles()!!.toList()
+    private fun finished(count: Int): List<File> {
+        // A recording makes its folder on its own thread, maybe only after the walk has ended.
+        fun complete() =
+            recordingsDirectory(ui.activity).listFiles().orEmpty().filter {
+                File(it, "complete.json").exists()
+            }
         val end = System.currentTimeMillis() + 15_000
-        while (!runs.all { File(it, "complete.json").exists() }) {
+        while (complete().size < count) {
             assertTrue("Recording did not finish", System.currentTimeMillis() < end)
             ui.mainClock.advanceTimeByFrame()
             Thread.sleep(50)
         }
-        return runs
+        return complete()
     }
 
     @Test
@@ -84,7 +88,7 @@ class RecordingUiTest {
 
         startRecording()
         ui.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
-        finished()
+        finished(1)
         while (vm.recordingNotice.value == null) Thread.sleep(50)
         vm.recordingNotice.value = null
         ui.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
@@ -92,7 +96,7 @@ class RecordingUiTest {
         startRecording()
         ui.mainClock.autoAdvance = false
         ui.onNodeWithText("Manual").performScrollTo().performClick()
-        val runs = finished()
+        val runs = finished(2)
         assertTrue(runs.size == 2)
         // ARCore is disabled here, so nothing may claim to come from it.
         for (run in runs) {
