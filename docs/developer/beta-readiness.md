@@ -1,7 +1,8 @@
 # Beta readiness and device evidence
 
 This is the decision record for [#40](https://github.com/datapagan1/wifi-heatmap/issues/40),
-not an approval to distribute. A green build establishes automated behavior, not physical
+not an approval to distribute. Start with the [first physical phone trial](first-phone-trial.md) before the full matrix.
+A green build establishes automated behavior, not physical
 radio accuracy, AR tracking, or phone compatibility. Keep the stable decision separate
 ([#41](https://github.com/datapagan1/wifi-heatmap/issues/41)).
 

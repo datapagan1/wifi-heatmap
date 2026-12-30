@@ -22,6 +22,8 @@ Canonical documentation is plain Markdown reviewed in the repository. Links belo
 - [Architecture and data flow](https://raw.githubusercontent.com/datapagan1/wifi-heatmap/main/docs/developer/architecture.md)
 - [Data model, units and persistence](https://raw.githubusercontent.com/datapagan1/wifi-heatmap/main/docs/developer/data-model.md)
 - [Testing and release workflow](https://raw.githubusercontent.com/datapagan1/wifi-heatmap/main/docs/developer/testing-release.md)
+- [First physical phone trial](https://raw.githubusercontent.com/datapagan1/wifi-heatmap/main/docs/developer/first-phone-trial.md)
+- [Beta readiness and physical evidence](https://raw.githubusercontent.com/datapagan1/wifi-heatmap/main/docs/developer/beta-readiness.md)
 - [Synthetic heatmap validation](https://raw.githubusercontent.com/datapagan1/wifi-heatmap/main/docs/heatmap-validation.md)
 - [Physical walk accuracy protocol](https://raw.githubusercontent.com/datapagan1/wifi-heatmap/main/docs/walk-validation.md)
 
