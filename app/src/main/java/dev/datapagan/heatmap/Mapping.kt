@@ -249,19 +249,6 @@ object DepthWalls {
         System.loadLibrary("walls")
     }
 
-    private external fun fit(data: FloatArray): FloatArray
-
-    /** Fits estimated walls to [points], whose z is the height in metres above the floor. */
-    fun extract(points: List<Point3>): List<Wall> {
-        val xyz = FloatArray(points.size * 3)
-        points.forEachIndexed { i, point ->
-            xyz[i * 3] = point.p.x
-            xyz[i * 3 + 1] = point.p.y
-            xyz[i * 3 + 2] = point.z
-        }
-        return walls(fit(xyz))
-    }
-
     private external fun fitEvidence(cells: FloatArray, path: FloatArray): FloatArray
 
     /**
@@ -271,10 +258,8 @@ object DepthWalls {
      * band from 0 to 2 m above the floor, and the weight of the rays that passed through it. [path]
      * has 3 for each walked position: a number that changes after a tracking gap, x and z.
      */
-    fun extract(cells: FloatArray, path: FloatArray): List<Wall> = walls(fitEvidence(cells, path))
-
-    private fun walls(ends: FloatArray) =
-        ends.asList().chunked(4).map { (x, y, u, v) ->
+    fun extract(cells: FloatArray, path: FloatArray): List<Wall> =
+        fitEvidence(cells, path).asList().chunked(4).map { (x, y, u, v) ->
             Wall(Pt(x, y), Pt(u, v), estimated = true)
         }
 }
