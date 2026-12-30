@@ -384,6 +384,6 @@ private fun ModelOrbitButtons(surface: ModelSurface) {
         OutlinedButton({ surface.move { it.rotate(0f, -TILT_STEP) } }) { Text("Tilt down") }
         OutlinedButton({ surface.move { it.magnify(ZOOM_STEP) } }) { Text("Zoom in") }
         OutlinedButton({ surface.move { it.magnify(1f / ZOOM_STEP) } }) { Text("Zoom out") }
-        Button({ surface.move { ModelOrbit() } }) { Text("Fit") }
+        Button({ surface.move { ModelOrbit() } }) { Text("Fit model") }
     }
 }

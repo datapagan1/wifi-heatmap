@@ -47,7 +47,7 @@ class ModelViewerUiDeviceTest {
             .assertIsDisplayed()
         ui.onNodeWithText("Rotate right").performScrollTo().performClick()
         ui.onNodeWithText("Zoom in").performScrollTo().performClick()
-        ui.onNodeWithText("Fit").performScrollTo().performClick()
+        ui.onNodeWithText("Fit model").performScrollTo().performClick()
         ui.onNodeWithText("3D rendering unavailable on this device.").assertDoesNotExist()
         ui.onNodeWithText("Close 3D model").performClick()
         ui.onNodeWithText("View 3D model").performScrollTo().assertIsDisplayed()
