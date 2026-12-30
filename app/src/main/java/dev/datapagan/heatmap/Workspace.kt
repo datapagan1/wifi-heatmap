@@ -25,7 +25,7 @@ import kotlinx.coroutines.*
 
 private fun Sample.summary() = buildList {
     Layer.entries.forEach { layer ->
-        layer.read(this@summary)?.let { add("${layer.title} %.1f ${layer.unit}".format(it)) }
+        layer.read(this@summary)?.let { add("${layer.title} ${layer.text(it)}") }
     }
     if (rssiPossiblyStale) add("RSSI possibly stale")
     if (apIdentityAvailable == false) add("AP continuity unverified")
@@ -650,8 +650,7 @@ private fun Details(
     }
     Layer.entries.forEach { l ->
         val values = visible.samples.mapNotNull { l.read(it) }
-        if (values.isNotEmpty())
-            Text("${l.title} · %.1f ${l.unit} average".format(values.average()))
+        if (values.isNotEmpty()) Text("${l.title} · ${l.text(values.average())} average")
     }
     val possibleStale = visible.samples.count { it.rssiPossiblyStale }
     if (possibleStale > 0) Text("$possibleStale readings have possibly stale RSSI")
