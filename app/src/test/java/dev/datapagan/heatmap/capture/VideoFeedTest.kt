@@ -231,6 +231,33 @@ class VideoFeedTest {
     }
 
     @Test
+    fun framesAreCountedEvenIfTheEncoderCannotClose() {
+        val feed = feed()
+        repeat(3) { feed.next() }
+        encoder.output.config(CaptureVideoCodec.H264, CONFIG)
+        encoder.emit(0, key = true)
+        encoder.onClose = { error("Vendor code failed") }
+        feed.finish()
+        assertEquals(RecordingOutcome.SAVED, result!!.outcome)
+        assertEquals(mapOf(CaptureStream.VIDEO to 2L), result!!.drops)
+        assertEquals(1, feed.records("video.csv").size)
+        assertEquals(3, feed.records("poses.csv").size)
+    }
+
+    @Test
+    fun anEncoderThatFailsJustBeforeAFrameIsNotDrawnTo() {
+        val feed = feed()
+        feed.next()
+        encoder.output.config(CaptureVideoCodec.H264, CONFIG)
+        encoder.emit(0, key = true)
+        ar.onRotation = { encoder.output.failed() }
+        feed.next()
+        feed.finish()
+        assertEquals(1, encoder.drawn.size)
+        assertEquals(mapOf(CaptureStream.VIDEO to 1L), result!!.drops)
+    }
+
+    @Test
     fun stoppingDoesNotWaitForAStuckFrameOrTheEncoder() {
         val feed = feed()
         feed.next()

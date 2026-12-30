@@ -125,17 +125,21 @@ source opt-outs. It is not part of this format.
 
 The app encodes the camera texture with MediaCodec through its input surface: H.265 if there is
 a hardware encoder that opens, else H.264, at the texture size or the largest supported size of the same
-shape, without B-frames (`KEY_MAX_B_FRAMES` 0: decode order is presentation order, so
-`pts_us` never goes backwards within a clip), with a keyframe about every second and a target of 0.2 bits per pixel
+shape, with a keyframe about every second and a target of 0.2 bits per pixel
 at 30 frames per second (about 12 Mbit/s at 1920x1080), kept within the encoder's bitrate
 range. `CaptureVideoDeviceTest` checks that the top of the encoder surface is coded row 0, and the app draws
 texture `v = 0` there. That this is row 0 of the texture intrinsics, and the orientation of
 ARCore's own texture, still need a phone. Frames are left out,
 and counted, if 16 are already waiting in the encoder. After any loss, units are discarded and
-counted up to the next keyframe. A new segment or rotation starts a new clip. MediaCodec's Annex B output is
+counted up to the next keyframe. A new segment or rotation starts a new clip. The app asks for no B-frames (`KEY_MAX_B_FRAMES` 0). An encoder may ignore that: output that
+arrives out of order is left out and counted, so `pts_us` never goes backwards within a clip.
+MediaCodec's Annex B output is
 stored unchanged; a unit without a start code is counted as lost, not converted. After a stop,
-only frames that the encoder had already accepted are still written. Without a usable
-encoder `video` is `UNAVAILABLE`.
+only frames that the encoder had already accepted are still written. The state
+in the manifest is the one at the start: `UNAVAILABLE` only if no encoder reports support for
+surface input. If one reports support but cannot open or fails later, `video` stays `ENABLED` and
+every missing frame is in `dropped_video`. `ENABLED` with `video_count` 0 and drops therefore means
+that no video was saved.
 
 ## Storage and interruption
 

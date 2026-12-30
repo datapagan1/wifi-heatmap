@@ -208,7 +208,7 @@ internal class VideoFeed(
      */
     private fun submit(encoder: VideoEncoder, next: VideoFrame): Boolean =
         synchronized(recording) {
-            val fits = !recording.stopped && submitted.size < MAX_IN_FLIGHT
+            val fits = !recording.stopped && !broken && submitted.size < MAX_IN_FLIGHT
             if (!fits) recording.fail(CaptureStream.VIDEO)
             else {
                 // A new clip has to start with a keyframe.
@@ -249,9 +249,10 @@ internal class VideoFeed(
     /** Writer thread. No frame is accepted any more, but one may still be being drawn. */
     private fun close() {
         // If it is stuck waiting for the encoder, closing the encoder frees it.
-        if (drawing.tryLock(DRAW_MS, TimeUnit.MILLISECONDS)) drawing.unlock()
-        // Without the monitor: the last units arrive through it.
-        encoder?.close()
+        runCatching { if (drawing.tryLock(DRAW_MS, TimeUnit.MILLISECONDS)) drawing.unlock() }
+        // Without the monitor: the last units arrive through it. Whatever happens, the frames that
+        // did not come out are counted.
+        runCatching { encoder?.close() }
         synchronized(recording) {
             done = true
             repeat(submitted.size) { recording.videoLost() }
@@ -277,7 +278,8 @@ internal class VideoFeed(
     override fun unit(bytes: ByteArray, ptsUs: Long, keyFrame: Boolean) {
         synchronized(recording) {
             if (done || broken) return
-            // There are no B-frames, so output is in order: what was passed over never comes.
+            // Output in input order was asked for. What is passed over counts as missing, also if
+            // it comes later.
             val passed = submitted.headMap(ptsUs)
             if (passed.isNotEmpty()) {
                 repeat(passed.size) { recording.videoLost() }

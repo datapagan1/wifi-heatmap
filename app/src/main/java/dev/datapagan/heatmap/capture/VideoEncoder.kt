@@ -98,10 +98,13 @@ internal class CodecEncoder(
             )
         }
     }
+    // The monitor guards these three. No EGL or codec call is made with it held. [input] is null
+    // once closed.
     private var input: Surface? = null
     private var display: EGLDisplay? = null
     private var window: EGLSurface? = null
     private val ended = CountDownLatch(1)
+    private val accepting = Any()
     private var started = false
     @Volatile private var broken = false
 
@@ -126,7 +129,7 @@ internal class CodecEncoder(
                 )
                 setInteger(MediaFormat.KEY_FRAME_RATE, FRAME_RATE)
                 setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, KEY_FRAME_SECONDS)
-                setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0) // Output order is input order.
+                setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0) // Asks for output in input order.
             }
         media = MediaCodec.createByCodecName(choice.info.name)
         runCatching {
@@ -134,9 +137,9 @@ internal class CodecEncoder(
             media.setCallback(this, handler)
             media.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
             input = media.createInputSurface()
-            media.start()
-            // Until here a failure only means that the next encoder is tried.
-            synchronized(this) {
+            // Callbacks wait here to learn whether this encoder is used or the next one is tried.
+            synchronized(accepting) {
+                media.start()
                 check(!broken)
                 started = true
             }
@@ -153,7 +156,7 @@ internal class CodecEncoder(
         // The only context state changed here that the next draw does not set itself.
         val viewport = IntArray(VIEWPORT_VALUES)
         GLES20.glGetIntegerv(GLES20.GL_VIEWPORT, viewport, 0)
-        val target = window ?: surface(current, context)
+        val target = synchronized(this) { window } ?: surface(current, context)
         check(EGL14.eglMakeCurrent(current, target, target, context))
         try {
             GLES20.glViewport(0, 0, width, height)
@@ -184,17 +187,28 @@ internal class CodecEncoder(
         val configs = arrayOfNulls<EGLConfig>(1)
         val wanted = intArrayOf(EGL14.EGL_CONFIG_ID, id[0], EGL14.EGL_NONE)
         check(EGL14.eglChooseConfig(current, wanted, 0, configs, 0, 1, IntArray(1), 0))
+        val source = checkNotNull(synchronized(this) { input })
         val made =
             EGL14.eglCreateWindowSurface(
                 current,
                 configs[0],
-                input,
+                source,
                 intArrayOf(EGL14.EGL_NONE),
                 0,
             )
         check(made != null && made != EGL14.EGL_NO_SURFACE)
-        display = current
-        window = made
+        val open =
+            synchronized(this) {
+                (input != null).also {
+                    if (it) {
+                        display = current
+                        window = made
+                    }
+                }
+            }
+        // Closed in the meantime, so nothing else would free it.
+        if (!open) EGL14.eglDestroySurface(current, made)
+        check(open)
         return made
     }
 
@@ -214,17 +228,24 @@ internal class CodecEncoder(
 
     private fun release() {
         broken = true // A callback that is still queued now fails without counting.
-        window?.let { runCatching { EGL14.eglDestroySurface(display, it) } }
-        window = null
+        val (target, source) =
+            synchronized(this) {
+                (window to input).also {
+                    window = null
+                    input = null
+                }
+            }
+        // One that is still being drawn to is destroyed once it is no longer current.
+        target?.let { runCatching { EGL14.eglDestroySurface(display, it) } }
         runCatching { media.stop() }
         runCatching { media.release() }
-        input?.release()
+        runCatching { source?.release() }
         thread.quitSafely()
     }
 
     private fun fail() {
         val report =
-            synchronized(this) {
+            synchronized(accepting) {
                 if (broken) return
                 broken = true
                 started
@@ -233,6 +254,8 @@ internal class CodecEncoder(
         if (report) output.failed()
     }
 
+    private fun inUse() = synchronized(accepting) { started && !broken }
+
     override fun onInputBufferAvailable(codec: MediaCodec, index: Int) = Unit
 
     override fun onOutputBufferAvailable(
@@ -240,6 +263,7 @@ internal class CodecEncoder(
         index: Int,
         info: MediaCodec.BufferInfo,
     ) {
+        if (!inUse()) return
         runCatching {
             val bytes = ByteArray(info.size)
             try {
@@ -266,6 +290,7 @@ internal class CodecEncoder(
             )
 
     override fun onOutputFormatChanged(codec: MediaCodec, format: MediaFormat) {
+        if (!inUse()) return
         runCatching {
             val sets = ByteArrayOutputStream()
             // csd-0 and csd-1 hold the parameter sets.
