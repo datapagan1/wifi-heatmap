@@ -59,9 +59,10 @@ private class Encoded : VideoOutput {
 
 /**
  * The real MediaCodec and EGL path, with the walk's EGL config and plain colours instead of the
- * camera. No activity.
+ * camera. No activity, and named to run before the tests that open one: closing it can crash the
+ * whole Android 17 emulator a second later.
  */
-class VideoDeviceTest {
+class CaptureVideoDeviceTest {
     @Test
     fun encodesFramesDrawnOnItsSurface() {
         if (!videoAvailable()) {

@@ -302,6 +302,7 @@ class VideoFeedTest {
         assertEquals(2, encoder.keyRequests)
         encoder.emit(5)
         encoder.emit(6, key = true)
+        encoder.emit(2) // Late, and already counted.
         encoder.output.unit(nal(1), 1L, false) // No frame of ours.
         feed.finish()
         assertEquals(
@@ -309,8 +310,8 @@ class VideoFeedTest {
             feed.records("video.csv").map { it[6] },
         )
         assertEquals(1, feed.records("video_clips.csv").size)
-        // Frames 1, 2, 4, 5, the stranger and frame 7, which was still in the encoder.
-        assertEquals(6L, missed())
+        // Frames 1, 2, 4, 5 and frame 7, which was still in the encoder.
+        assertEquals(5L, missed())
     }
 
     @Test
@@ -362,6 +363,35 @@ class VideoFeedTest {
         recording.await()
         val rows = File(recording.directory, "video.csv").readLines().drop(1)
         assertEquals(listOf("", "1"), rows.filter { it.isNotEmpty() }.map { it.split(",")[5] })
+    }
+
+    @Test
+    fun nothingThatDependsOnARejectedUnitIsWritten() {
+        val recording = recording()
+        val clip = CaptureVideo.Clip(1, 0, CaptureVideoCodec.H264, 2, 2, 0, CONFIG)
+        // The writer refuses a unit or a clip from before the last clip.
+        fun unit(at: Long, key: Boolean = false, header: CaptureVideo.Clip? = null) =
+            recording.video(header, 8, at, 0) { id, pose ->
+                CaptureVideo.AccessUnit(at, 0, id, at, pose, at, key, null, nal(1))
+            }
+        unit(2, key = true, header = clip)
+        unit(0)
+        unit(3)
+        unit(4, key = true)
+        unit(5)
+        val early = CaptureVideo.Clip(0, 0, CaptureVideoCodec.H264, 2, 2, 0, CONFIG)
+        unit(6, key = true, header = early)
+        unit(7)
+        unit(
+            8,
+            key = true,
+            header = CaptureVideo.Clip(8, 0, CaptureVideoCodec.H264, 2, 2, 0, CONFIG),
+        )
+        recording.stop()
+        recording.await()
+        val rows = File(recording.directory, "video.csv").readLines().filter { it.isNotEmpty() }
+        assertEquals(listOf("2", "4", "5", "8"), rows.drop(1).map { it.split(",")[2] })
+        assertEquals(4L, missed())
     }
 
     @Test

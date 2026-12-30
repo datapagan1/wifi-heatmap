@@ -128,7 +128,7 @@ a hardware encoder that opens, else H.264, at the texture size or the largest su
 shape, without B-frames (`KEY_MAX_B_FRAMES` 0: decode order is presentation order, so
 `pts_us` never goes backwards within a clip), with a keyframe about every second and a target of 0.2 bits per pixel
 at 30 frames per second (about 12 Mbit/s at 1920x1080), kept within the encoder's bitrate
-range. `VideoDeviceTest` checks that the top of the encoder surface is coded row 0, and the app draws
+range. `CaptureVideoDeviceTest` checks that the top of the encoder surface is coded row 0, and the app draws
 texture `v = 0` there. That this is row 0 of the texture intrinsics, and the orientation of
 ARCore's own texture, still need a phone. Frames are left out,
 and counted, if 16 are already waiting in the encoder. After any loss, units are discarded and

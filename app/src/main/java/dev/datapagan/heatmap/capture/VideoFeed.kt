@@ -286,7 +286,8 @@ internal class VideoFeed(
             }
             val frame = submitted.remove(ptsUs)
             if (frame == null || !hasAnnexBStart(bytes)) {
-                recording.videoLost()
+                // One that matches no frame is late or repeated, and already counted.
+                if (frame != null) recording.videoLost()
                 gap()
             } else append(frame, bytes, ptsUs, keyFrame)
         }

@@ -61,6 +61,7 @@ internal class Recording(
     private val pending = mutableSetOf<PendingWifi>()
     private val poses = ArrayDeque<PoseRef>() // At most RECENT_POSE_LINKS, writer thread only.
     private var clipId = -1L // Writer thread only.
+    private var videoCut = false // Writer thread only. The next unit has to be a keyframe.
     private var drain: (() -> Unit)? = null // Not null until the encoder has been drained.
     private var ended = false // Whether the writer thread has taken [end].
 
@@ -141,11 +142,16 @@ internal class Recording(
         unit: (clipId: Long, poseId: Long?) -> CaptureVideo.AccessUnit,
     ) =
         offer(CaptureStream.VIDEO, bytes + RECORD_BYTES, !stopped || drain != null) {
+            val cut = videoCut
+            videoCut = true // Until this unit is written: the ones after it depend on it.
             if (clip != null) {
                 clipId = -1 // A clip that fails to write must not leave its units in the last one.
                 clipId = it.video(clip)
             }
-            it.video(unit(clipId, poseOf(frameNs, segment)))
+            val next = unit(clipId, poseOf(frameNs, segment))
+            require(next.keyFrame || !cut) { "The unit before it was not written" }
+            it.video(next)
+            videoCut = false
         }
 
     // Writer thread only: the recorded pose of this very frame, if there is one.
