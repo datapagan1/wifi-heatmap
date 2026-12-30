@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Separate, optional main-only internal test identity. Never use a production key.
+set -euo pipefail
+umask 077
+[[ ${GITHUB_EVENT_NAME:-} == push && ${GITHUB_REF:-} == refs/heads/main ]]
+: "${DEBUG_KEYSTORE_B64:?Missing internal test key}" "${DEBUG_CERT_SHA256:?Missing pinned test certificate fingerprint}"
+[[ $DEBUG_CERT_SHA256 =~ ^[0-9a-f]{64}$ ]] || { echo 'Expected 64 lowercase hex characters for DEBUG_CERT_SHA256' >&2; exit 1; }
+[[ ${GITHUB_SHA:-} =~ ^[0-9a-f]+$ ]] || exit 1
+# Do not leave the private key in the environment of unrelated subprocesses.
+encoded=$DEBUG_KEYSTORE_B64
+unset DEBUG_KEYSTORE_B64
+input=$1
+output=$2
+[[ ! -e $output ]]
+tools="$ANDROID_HOME/build-tools/36.0.0"
+version=$(sed -n 's/^appVersion=//p' gradle.properties)
+IFS=. read -r major minor patch <<<"$version"
+code=$((major * 10000 + minor * 100 + patch))
+check_apk() {
+    local apk=$1 badging entries
+    badging=$("$tools/aapt2" dump badging "$apk")
+    grep -F "package: name='dev.datapagan.heatmap' versionCode='$code' versionName='$version-debug'" <<<"$badging"
+    grep -Fx application-debuggable <<<"$badging"
+    grep -Eq "^(minSdkVersion|sdkVersion):'29'$" <<<"$badging"
+    grep -Fx "targetSdkVersion:'37'" <<<"$badging"
+    ci/permissions "$apk"
+    unzip -tq "$apk"
+    entries=$(unzip -Z -1 "$apk")
+    for abi in arm64-v8a armeabi-v7a x86 x86_64; do
+        grep -Fx "lib/$abi/libwalls.so" <<<"$entries"
+    done
+}
+check_apk "$input"
+"$tools/apksigner" verify "$input"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+printf '%s' "$encoded" | base64 --decode >"$work/key.p12"
+unset encoded
+# Check the public certificate before signing. Password/alias are the conventional debug ones.
+actual=$(keytool -exportcert -storetype PKCS12 -keystore "$work/key.p12" \
+    -alias androiddebugkey -storepass android | sha256sum | cut -d' ' -f1)
+[[ "$actual" == "$DEBUG_CERT_SHA256" ]] || { echo 'Unexpected internal test signing identity' >&2; exit 1; }
+# Align the verified input payload before re-signing. Never rebuild with the secret.
+"$tools/zipalign" -f -P 16 4 "$input" "$work/aligned.apk"
+"$tools/apksigner" sign --ks "$work/key.p12" --ks-type PKCS12 --ks-key-alias androiddebugkey \
+    --ks-pass pass:android --key-pass pass:android --v4-signing-enabled false \
+    --out "$work/app-debug.apk" "$work/aligned.apk"
+verification=$("$tools/apksigner" verify --verbose --print-certs "$work/app-debug.apk")
+printf '%s\n' "$verification"
+[[ $(grep -c '^Signer #[0-9][0-9]* certificate SHA-256 digest: ' <<<"$verification") == 1 ]]
+actual=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' <<<"$verification")
+[[ "$actual" == "$DEBUG_CERT_SHA256" ]] || { echo 'Unexpected internal test APK signer' >&2; exit 1; }
+check_apk "$work/app-debug.apk"
+"$tools/zipalign" -c -P 16 4 "$work/app-debug.apk"
+mkdir "$output"
+cp "$work/app-debug.apk" "$output/"
+printf '%s\n' "$actual" >"$output/CERT-SHA256"
+printf '%s\n' "$GITHUB_SHA" >"$output/BUILD-COMMIT"
+(cd "$output" && sha256sum app-debug.apk CERT-SHA256 BUILD-COMMIT >SHA256SUMS && sha256sum --check SHA256SUMS)
