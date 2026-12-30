@@ -1,5 +1,11 @@
 package dev.datapagan.heatmap
 
+import dev.datapagan.heatmap.tracking.TIMING_COLLECTING
+import dev.datapagan.heatmap.tracking.TIMING_DEPTH
+import dev.datapagan.heatmap.tracking.TIMING_DOTS
+import dev.datapagan.heatmap.tracking.TIMING_FIELD
+import dev.datapagan.heatmap.tracking.TIMING_RECORDING
+import dev.datapagan.heatmap.tracking.WalkTiming
 import org.junit.Assert.assertTrue
 import org.junit.Test
 

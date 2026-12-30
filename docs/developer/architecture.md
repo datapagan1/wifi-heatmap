@@ -13,7 +13,8 @@ In text: Compose screens collect state from Maps, the persistence-oriented ViewM
 | App navigation | MainActivity.kt, Workspace.kt | Create/open floor, settings, permission requests, editing, survey controls and lifecycle-sensitive UI. |
 | Model & interpolation | Model.kt, Field.kt, network/Connection.kt, network/RssiTracker.kt | Floor/survey/sample/wall data, SSID policy, freshness flags, metric layers and inverse-distance field. |
 | Measurement | `network/Diagnostics.kt`, `network/Connection.kt`, `network/RssiTracker.kt` | Connected Wi-Fi readings, SSID/AP identity, stale-RSSI warnings and network-bound ping/throughput; reject changed connections. |
-| Camera mapping | WalkSupport.kt, Walk.kt, Tracking.kt, WalkScreen.kt | Optional ARCore compatibility, lifecycle and frame tracking, plane/depth capture, fresh pose gating and alignment. |
+| Camera mapping | WalkSupport.kt, Walk.kt, WalkScreen.kt | Optional ARCore compatibility, lifecycle and frame tracking, plane/depth capture, fresh pose gating and alignment. |
+| Tracking & diagnostics | `tracking/` | Pose freshness, frame and tracking durations, local IMU listener delivery counts. |
 | Geometry | Mapping.kt, RawDepthInput.kt, DepthEvidence.kt, EvidenceWalls.kt, WalkGaps.kt, WalkDraft.kt, native evidence.cpp | Separate survey cloud and evidence grid, wall fitting, path vetoes, conservative preview gaps, plan transform and drafts. |
 | Rendering | plan/PlanCanvas.kt, Raster.kt | Compose plan canvas, accessibility controls and legend, off-main heat raster and export rendering. |
 | AR signal overlay | `overlay/` | Anchor-local measured signal marks, observed-floor field tiles, placement, background raster work and GL rendering. |

@@ -1,5 +1,6 @@
 package dev.datapagan.heatmap
 
+import dev.datapagan.heatmap.tracking.TrackingHealth
 import org.junit.Assert.assertTrue
 import org.junit.Test
 

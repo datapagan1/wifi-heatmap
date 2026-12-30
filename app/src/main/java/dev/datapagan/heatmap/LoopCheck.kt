@@ -1,5 +1,7 @@
 package dev.datapagan.heatmap
 
+import dev.datapagan.heatmap.tracking.Tracking
+import dev.datapagan.heatmap.tracking.freshPosition
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.hypot

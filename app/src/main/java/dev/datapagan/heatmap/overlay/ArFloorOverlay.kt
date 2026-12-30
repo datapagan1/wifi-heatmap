@@ -8,7 +8,7 @@ import com.google.ar.core.Plane
 import com.google.ar.core.Pose
 import com.google.ar.core.Session
 import com.google.ar.core.TrackingState
-import dev.datapagan.heatmap.MAX_TRACKING_AGE_MS
+import dev.datapagan.heatmap.tracking.MAX_TRACKING_AGE_MS
 
 private const val UPDATE_MS = 750L
 private const val DEFAULT_FIELD_RADIUS = 3f

@@ -1,5 +1,6 @@
 package dev.datapagan.heatmap
 
+import dev.datapagan.heatmap.tracking.CameraStates
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

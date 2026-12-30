@@ -1,5 +1,8 @@
-package dev.datapagan.heatmap
+package dev.datapagan.heatmap.tracking
 
+import dev.datapagan.heatmap.Point3
+import dev.datapagan.heatmap.Pt
+import dev.datapagan.heatmap.Wall
 import dev.datapagan.heatmap.overlay.SignalPosition
 
 /**
