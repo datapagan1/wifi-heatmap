@@ -33,8 +33,10 @@ int deriveKey(const uint8_t* passphrase, uint32_t length, const uint8_t* salt, u
 
 #ifdef __ANDROID__
 #include <jni.h>
-extern "C" JNIEXPORT jint JNICALL Java_dev_datapagan_heatmap_Argon2_derive(
-    JNIEnv* env, jobject, jbyteArray passphrase, jbyteArray salt, jbyteArray out) {
+extern "C" JNIEXPORT jint JNICALL Java_dev_datapagan_heatmap_Argon2_derive(JNIEnv* env, jobject,
+                                                                           jbyteArray passphrase,
+                                                                           jbyteArray salt,
+                                                                           jbyteArray out) {
     // On the stack, so that there is no allocation to fail. The limit is MAX_PHRASE_BYTES.
     uint8_t phrase[1024], seed[kSaltBytes], key[kKeyBytes];
     const jsize length = env->GetArrayLength(passphrase);
