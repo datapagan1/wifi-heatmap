@@ -145,10 +145,10 @@ private suspend fun loadModel(
     height: Float,
     showPoints: Boolean,
     background: Int,
+    texture: ModelTexture,
 ): ModelFrame =
     withContext(Dispatchers.Default) {
         val geometry = planModel(input.floor, input.survey, height)
-        val texture = modelTexture(input.floor, input.survey, input.plan, input.style)
         val points =
             input.cloud
                 ?.takeIf { showPoints }
@@ -160,6 +160,53 @@ private suspend fun loadModel(
                 }
         ModelFrame(geometry, texture, points?.getOrNull(), background, points?.isFailure == true)
     }
+
+private data class ModelLoadState(
+    val frame: ModelFrame? = null,
+    val loading: Boolean = true,
+    val failed: Boolean = false,
+)
+
+@Composable
+private fun rememberModelFrame(
+    input: ModelViewerInput,
+    height: Float,
+    showPoints: Boolean,
+    background: Int,
+): ModelLoadState {
+    // The texture depends on the selected plan, survey, metric and style, not on model height.
+    val texture =
+        remember(input.floor, input.survey, input.plan, input.style) {
+            mutableStateOf<Result<ModelTexture>?>(null)
+        }
+    LaunchedEffect(texture) {
+        texture.value =
+            runCatching { modelTexture(input.floor, input.survey, input.plan, input.style) }
+                .onFailure { if (it is CancellationException) throw it }
+    }
+    // A changed capture/metric starts a new display. Height/point controls keep the last good
+    // frame.
+    val state = remember(input) { mutableStateOf(ModelLoadState()) }
+    LaunchedEffect(state, texture.value, height, showPoints, background) {
+        val result = texture.value ?: return@LaunchedEffect
+        val image = result.getOrNull()
+        if (image == null) {
+            state.value = state.value.copy(loading = false, failed = true)
+            return@LaunchedEffect
+        }
+        state.value = state.value.copy(loading = true, failed = false)
+        val next = runCatching {
+            loadModel(input, height, showPoints, background, image)
+        }
+            .onFailure { if (it is CancellationException) throw it }
+        state.value =
+            next.fold(
+                onSuccess = { ModelLoadState(it, loading = false) },
+                onFailure = { state.value.copy(loading = false, failed = true) },
+            )
+    }
+    return state.value
+}
 
 @Composable
 private fun rememberModelSurface(failed: () -> Unit): ModelSurface {
@@ -191,16 +238,8 @@ internal fun ModelViewer(input: ModelViewerInput, prefs: Prefs, close: () -> Uni
     var showPoints by rememberSaveable { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     val background = MaterialTheme.colorScheme.surface.toArgb()
-    val result =
-        remember(input, height, showPoints, background) {
-            mutableStateOf<Result<ModelFrame>?>(null)
-        }
-    LaunchedEffect(result) {
-        result.value =
-            runCatching { loadModel(input, height, showPoints, background) }
-                .onFailure { if (it is CancellationException) throw it }
-    }
-    val frame = result.value?.getOrNull()
+    val state = rememberModelFrame(input, height, showPoints, background)
+    val frame = state.frame
     val surface = rememberModelSurface { failed = true }
     SideEffect { surface.publish(frame) }
     Dialog(
@@ -224,8 +263,7 @@ internal fun ModelViewer(input: ModelViewerInput, prefs: Prefs, close: () -> Uni
                 ModelPreview(
                     surface,
                     failed,
-                    result.value?.isFailure == true,
-                    frame == null,
+                    state,
                     Modifier.weight(1f).fillMaxWidth(),
                 )
                 ModelControls(
@@ -251,8 +289,7 @@ internal fun ModelViewer(input: ModelViewerInput, prefs: Prefs, close: () -> Uni
 private fun ModelPreview(
     surface: ModelSurface,
     failed: Boolean,
-    loadFailed: Boolean,
-    loading: Boolean,
+    state: ModelLoadState,
     modifier: Modifier,
 ) {
     Box(modifier) {
@@ -264,16 +301,23 @@ private fun ModelPreview(
                         "Interactive three-dimensional plan. Use the controls to rotate, tilt, zoom or fit."
                 },
         )
-        if (failed || loadFailed) {
+        if (failed || state.failed) {
             Surface(Modifier.align(Alignment.Center)) {
                 Text(
-                    if (failed) "3D rendering unavailable on this device."
-                    else "Could not display this model. Your plan and data are unchanged.",
+                    when {
+                        failed -> "3D rendering unavailable on this device."
+                        state.frame != null -> "Could not update the model. Last model retained."
+                        else -> "Could not display this model. Your plan and data are unchanged."
+                    },
                     modifier = Modifier.padding(12.dp),
                 )
             }
-        } else if (loading) {
-            CircularProgressIndicator(Modifier.align(Alignment.Center))
+        } else if (state.loading) {
+            if (state.frame != null) {
+                Surface(Modifier.align(Alignment.TopEnd)) {
+                    Text("Updating model…", Modifier.padding(8.dp))
+                }
+            } else CircularProgressIndicator(Modifier.align(Alignment.Center))
         }
     }
 }
@@ -302,7 +346,6 @@ private fun ModelControls(
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Legend(input.style.layer, input.survey.samples)
-        ModelSummary(frame)
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.Center,
@@ -339,6 +382,7 @@ private fun ModelControls(
                 )
         }
         ModelOrbitButtons(surface)
+        ModelSummary(frame)
         Text(
             "Drag to orbit · two fingers to pan or zoom",
             style = MaterialTheme.typography.bodySmall,

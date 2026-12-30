@@ -42,6 +42,7 @@ class ModelViewerUiDeviceTest {
         }
         ui.onNodeWithText("Openings: 1", substring = true).performScrollTo().assertIsDisplayed()
         ui.onNodeWithText("Raise").performScrollTo().performClick()
+        ui.onNodeWithText("Openings: 1", substring = true).assertExists()
         ui.onNodeWithText("Assumed height: 2.75", substring = true)
             .performScrollTo()
             .assertIsDisplayed()

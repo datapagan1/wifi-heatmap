@@ -274,19 +274,21 @@ internal class ModelRenderer(private val failed: () -> Unit) : GLSurfaceView.Ren
     private fun upload(frame: ModelFrame): ModelBuffers {
         val current = buffers
         if (current?.frame === frame) return current
-        glBindTexture(GL_TEXTURE_2D, textureId)
         val texture = frame.texture
-        glTexImage2D(
-            GL_TEXTURE_2D,
-            0,
-            GL_RGBA,
-            texture.width,
-            texture.height,
-            0,
-            GL_RGBA,
-            GL_UNSIGNED_BYTE,
-            texture.bytes(),
-        )
+        if (current?.frame?.texture !== texture) {
+            glBindTexture(GL_TEXTURE_2D, textureId)
+            glTexImage2D(
+                GL_TEXTURE_2D,
+                0,
+                GL_RGBA,
+                texture.width,
+                texture.height,
+                0,
+                GL_RGBA,
+                GL_UNSIGNED_BYTE,
+                texture.bytes(),
+            )
+        }
         return ModelBuffers(frame).also { buffers = it }
     }
 
