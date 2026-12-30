@@ -54,7 +54,7 @@ fun WalkScreen(
     var transform by remember {
         mutableStateOf(if (landmarks == null) Registration.identity else null)
     }
-    val walk = remember { Walk(context, prefs.lightWalk) { state = it } }
+    val walk = remember { Walk(context, prefs.lightWalk, prefs.imuExperiment) { state = it } }
     val samples = remember { mutableStateListOf<Sample>() }
     val path = remember { mutableStateListOf<Pt>() }
     val scope = rememberCoroutineScope()
