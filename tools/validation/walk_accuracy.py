@@ -27,9 +27,7 @@ def load_samples(path):
     with path.open(newline="", encoding="utf-8-sig") as file:
         rows = csv.DictReader(file)
         return [
-            (int(row["time_ms"]), point(row))
-            for row in rows
-            if row["automatic"].lower() == "true"
+            (int(row["time_ms"]), point(row)) for row in rows if row["automatic"].lower() == "true"
         ]
 
 
@@ -51,15 +49,12 @@ def evaluate(samples, stops, imported=False):
         a.end_ms >= b.start_ms for a, b in zip(stops, stops[1:])
     ):
         raise ValueError("Stop windows must be ordered and non-overlapping")
-    groups = [
-        [p for time, p in samples if stop.start_ms <= time <= stop.end_ms]
-        for stop in stops
-    ]
+    groups = [[p for time, p in samples if stop.start_ms <= time <= stop.end_ms] for stop in stops]
     # Use coordinate-wise medians while the phone is held still. Three samples minimum.
     observed = [
-        complex(statistics.median(p.real for p in group),
-                statistics.median(p.imag for p in group))
-        if len(group) >= 3 else None
+        complex(statistics.median(p.real for p in group), statistics.median(p.imag for p in group))
+        if len(group) >= 3
+        else None
         for group in groups
     ]
     missing = [i + 1 for i, p in enumerate(observed) if p is None]
@@ -87,7 +82,7 @@ def evaluate(samples, stops, imported=False):
             return report
         measured = observed[1] - observed[0]
         reference = stops[1].reference - stops[0].reference
-        if abs(measured) < .75 or abs(reference) < .75:
+        if abs(measured) < 0.75 or abs(reference) < 0.75:
             raise ValueError("Standalone anchor separation must be at least 0.75 m")
         report["anchor_distance_error_m"] = abs(abs(measured) - abs(reference))
         # Unit rotation and translation only. Never fit scale or use held-out samples.
@@ -110,7 +105,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("export", type=Path, help="Walk & Scan CSV export")
     parser.add_argument("waypoints", type=Path, help="Measured reference and capture windows CSV")
-    parser.add_argument("--imported", action="store_true", help="Already aligned to calibrated plan")
+    parser.add_argument(
+        "--imported", action="store_true", help="Already aligned to calibrated plan"
+    )
     args = parser.parse_args()
     try:
         report = evaluate(load_samples(args.export), load_stops(args.waypoints), args.imported)

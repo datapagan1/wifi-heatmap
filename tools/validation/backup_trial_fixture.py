@@ -1,4 +1,5 @@
 """Generate a deterministic, entirely synthetic legacy floor ZIP for backup trials."""
+
 import argparse
 import hashlib
 import json
@@ -17,19 +18,27 @@ BATCH = 4096
 
 
 def manifest(surveys):
-    return json.dumps({
-        "version": 1,
-        "floor": {
-            "property": "Synthetic backup trial",
-            "name": f"{surveys} synthetic scans",
-            "width": 10.0, "height": 8.0,
-            "surveys": [
-                {"id": f"synthetic-survey-{i:03d}", "started": 1000 + i, "geometry": True,
-                 "samples": [{"p": {"x": 1.0, "y": 2.0}, "time": 1000 + i, "rssi": -60}]}
-                for i in range(surveys)
-            ],
+    return json.dumps(
+        {
+            "version": 1,
+            "floor": {
+                "property": "Synthetic backup trial",
+                "name": f"{surveys} synthetic scans",
+                "width": 10.0,
+                "height": 8.0,
+                "surveys": [
+                    {
+                        "id": f"synthetic-survey-{i:03d}",
+                        "started": 1000 + i,
+                        "geometry": True,
+                        "samples": [{"p": {"x": 1.0, "y": 2.0}, "time": 1000 + i, "rssi": -60}],
+                    }
+                    for i in range(surveys)
+                ],
+            },
         },
-    }, separators=(",", ":")).encode("utf-8")
+        separators=(",", ":"),
+    ).encode("utf-8")
 
 
 def entry(name):
@@ -44,7 +53,9 @@ def point_chunks(points, rng):
         n = min(points - start, BATCH)
         raw = bytearray(n * POINT.size)
         for i in range(n):
-            POINT.pack_into(raw, i * POINT.size, rng.random() * 10, rng.random() * 8, rng.random() * 3)
+            POINT.pack_into(
+                raw, i * POINT.size, rng.random() * 10, rng.random() * 8, rng.random() * 3
+            )
         yield raw
 
 

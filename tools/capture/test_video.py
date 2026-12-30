@@ -29,16 +29,35 @@ class CaptureVideoTest(unittest.TestCase):
         payload = self.recording / "video.bin"
         with (self.recording / "video_clips.csv").open("a", newline="") as out:
             csv.DictWriter(out, VIDEO_CLIP_FIELDS, lineterminator="\n").writerow(
-                dict(id=1, elapsed_ns=145, segment=1, codec="H265", width=1280, height=720,
-                     rotation_degrees=270, offset=configs.stat().st_size, bytes=len(config)))
+                dict(
+                    id=1,
+                    elapsed_ns=145,
+                    segment=1,
+                    codec="H265",
+                    width=1280,
+                    height=720,
+                    rotation_degrees=270,
+                    offset=configs.stat().st_size,
+                    bytes=len(config),
+                )
+            )
         with configs.open("ab") as out:
             out.write(config)
         for i, unit in enumerate(units):
             with (self.recording / "video.csv").open("a", newline="") as out:
                 csv.DictWriter(out, VIDEO_FIELDS, lineterminator="\n").writerow(
-                    dict(id=i + 1, clip_id=1, elapsed_ns=145 + i, frame_ns=60 + i, segment=1,
-                         pts_us=60 - 10 * i, key_frame="true" if not i else "false",
-                         offset=payload.stat().st_size, bytes=len(unit)))
+                    dict(
+                        id=i + 1,
+                        clip_id=1,
+                        elapsed_ns=145 + i,
+                        frame_ns=60 + i,
+                        segment=1,
+                        pts_us=60 - 10 * i,
+                        key_frame="true" if not i else "false",
+                        offset=payload.stat().st_size,
+                        bytes=len(unit),
+                    )
+                )
             with payload.open("ab") as out:
                 out.write(unit)
         marker = self.recording / "complete.json"
@@ -58,7 +77,10 @@ class CaptureVideoTest(unittest.TestCase):
         with (destination / "access_units.csv").open() as stream:
             sidecar = list(csv.DictReader(stream))
         self.assertEqual([int(row["pts_us"]) for row in sidecar], [60, 50])
-        self.assertEqual([int(row["output_offset"]) for row in sidecar], [len(config), len(config) + len(units[0])])
+        self.assertEqual(
+            [int(row["output_offset"]) for row in sidecar],
+            [len(config), len(config) + len(units[0])],
+        )
         self.assertEqual({row["pose_link_state"] for row in sidecar}, {"ABSENT"})
         meta = json.loads((destination / "clip.json").read_text())
         self.assertEqual(meta["original_clip_fields"]["rotation_degrees"], "270")
@@ -121,18 +143,23 @@ class CaptureVideoTest(unittest.TestCase):
         info = extract_clip(self.recording, 0, dest)
         before = {p.name: p.read_bytes() for p in dest.iterdir()}
         with patch("tools.capture.video.shutil.which", return_value=None):
-            self.assertEqual(decode_check(dest, info),
-                             {"status": "UNAVAILABLE", "expected_access_units": 1,
-                              "decoded_frames": None})
-        with patch("tools.capture.video.shutil.which", return_value="/usr/bin/ffmpeg"), \
-                patch("tools.capture.video.subprocess.Popen") as popen:
+            self.assertEqual(
+                decode_check(dest, info),
+                {"status": "UNAVAILABLE", "expected_access_units": 1, "decoded_frames": None},
+            )
+        with (
+            patch("tools.capture.video.shutil.which", return_value="/usr/bin/ffmpeg"),
+            patch("tools.capture.video.subprocess.Popen") as popen,
+        ):
             process = popen.return_value.__enter__.return_value
-            process.stdout = iter(["frame=0\n", "progress=continue\n",
-                                   "frame=1\n", "progress=end\n"])
+            process.stdout = iter(
+                ["frame=0\n", "progress=continue\n", "frame=1\n", "progress=end\n"]
+            )
             process.wait.return_value = 0
-            self.assertEqual(decode_check(dest, info),
-                             {"status": "PASSED", "expected_access_units": 1,
-                              "decoded_frames": 1})
+            self.assertEqual(
+                decode_check(dest, info),
+                {"status": "PASSED", "expected_access_units": 1, "decoded_frames": 1},
+            )
             command = popen.call_args.args[0]
             self.assertIn("-xerror", command)
             self.assertEqual(command[command.index("-f") + 1], "h264")
@@ -151,16 +178,22 @@ class CaptureVideoTest(unittest.TestCase):
     def test_cli_optional_check_retains_extracted_data_on_failure(self):
         dest = self.root / "without"
         args = ["capture_video.py", str(self.recording), str(dest), "--clip", "0"]
-        with patch("sys.argv", args), patch("tools.capture.video.decode_check") as check, \
-                redirect_stdout(io.StringIO()) as output:
+        with (
+            patch("sys.argv", args),
+            patch("tools.capture.video.decode_check") as check,
+            redirect_stdout(io.StringIO()) as output,
+        ):
             self.assertEqual(main(), 0)
             self.assertNotIn("decode_check", json.loads(output.getvalue()))
             check.assert_not_called()
         failed = self.root / "failed"
         args[2] = str(failed)
         args.append("--decode-check")
-        with patch("sys.argv", args), patch("tools.capture.video.shutil.which", return_value=None), \
-                redirect_stdout(io.StringIO()) as output:
+        with (
+            patch("sys.argv", args),
+            patch("tools.capture.video.shutil.which", return_value=None),
+            redirect_stdout(io.StringIO()) as output,
+        ):
             self.assertEqual(main(), 1)
             self.assertEqual(json.loads(output.getvalue())["decode_check"]["status"], "UNAVAILABLE")
         self.assertTrue((failed / "clip.h264").is_file())

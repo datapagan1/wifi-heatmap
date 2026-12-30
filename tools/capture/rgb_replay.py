@@ -1,4 +1,5 @@
 """Decode one recorded camera clip using original access-unit PTS and tracked poses."""
+
 import argparse
 from fractions import Fraction
 import hashlib
@@ -20,8 +21,10 @@ def file_digests(directory):
         path = directory / name
         if path.exists():
             with path.open("rb") as stream:
-                result[name] = dict(bytes=path.stat().st_size,
-                                    sha256=hashlib.file_digest(stream, "sha256").hexdigest())
+                result[name] = dict(
+                    bytes=path.stat().st_size,
+                    sha256=hashlib.file_digest(stream, "sha256").hexdigest(),
+                )
     return result
 
 
@@ -72,12 +75,21 @@ def descriptor(row, clip, lookup):
     if any(v is None for v in k.values()):
         return None, "excluded_no_intrinsics"
     c2a, a2c = pinhole_transforms(*transforms)
-    return dict(id=integer(row, "id"), clip_id=integer(row, "clip_id"),
-                segment=integer(row, "segment"), pose_id=integer(row, "pose_id"),
-                pts_us=integer(row, "pts_us"), elapsed_ns=integer(row, "elapsed_ns"),
-                frame_ns=integer(row, "frame_ns"), width=integer(clip, "width"),
-                height=integer(clip, "height"), rotation_degrees=integer(clip, "rotation_degrees"),
-                intrinsics=k, camera_to_anchor=c2a, anchor_to_camera=a2c), None
+    return dict(
+        id=integer(row, "id"),
+        clip_id=integer(row, "clip_id"),
+        segment=integer(row, "segment"),
+        pose_id=integer(row, "pose_id"),
+        pts_us=integer(row, "pts_us"),
+        elapsed_ns=integer(row, "elapsed_ns"),
+        frame_ns=integer(row, "frame_ns"),
+        width=integer(clip, "width"),
+        height=integer(clip, "height"),
+        rotation_degrees=integer(clip, "rotation_degrees"),
+        intrinsics=k,
+        camera_to_anchor=c2a,
+        anchor_to_camera=a2c,
+    ), None
 
 
 def write_ppm(frame, path):
@@ -91,7 +103,7 @@ def write_ppm(frame, path):
         out.write(f"P6\n{frame.width} {frame.height}\n255\n".encode("ascii"))
         for y in range(frame.height):
             start = y * plane.line_size
-            out.write(data[start:start+row_bytes])
+            out.write(data[start : start + row_bytes])
 
 
 def decode_rgb(recording, clip_id, destination):
@@ -101,15 +113,17 @@ def decode_rgb(recording, clip_id, destination):
         raise RuntimeError("Optional PyAV is required for RGB replay") from error
     require(type(clip_id) is int and clip_id >= 0, "Invalid clip ID")
     recording, destination = Path(recording), Path(destination)
-    require(not destination.resolve().is_relative_to(recording.resolve()),
-            "Output must be outside recording directory")
+    require(
+        not destination.resolve().is_relative_to(recording.resolve()),
+        "Output must be outside recording directory",
+    )
     if destination.exists():
         raise FileExistsError(destination)
     signature = source_signature(recording)
     summary = read_capture(recording)
     require(clip_id < summary.get("video_clip_count", 0), "Video clip not present")
     clips = rows(recording / "video_clips.csv", VIDEO_CLIP_FIELDS, summary["complete"])
-    clip = next(itertools.islice(clips, clip_id, clip_id+1), None)
+    clip = next(itertools.islice(clips, clip_id, clip_id + 1), None)
     require(clip is not None and integer(clip, "id") == clip_id, "Video clip changed")
     hashes = file_digests(recording)
     require(source_signature(recording) == signature, "Recording changed during hashing")
@@ -118,32 +132,55 @@ def decode_rgb(recording, clip_id, destination):
     decoder.thread_count = 1
     decoder.options = {"err_detect": "explode"}
     links = PTSLinks()
-    report = dict(clip_id=clip_id, segment=integer(clip, "segment"),
-                  available=0, decoded=0, selected=0, excluded_no_pose=0,
-                  excluded_missing_pose=0, excluded_no_anchor=0, excluded_no_intrinsics=0,
-                  capture_complete=summary["complete"])
+    report = dict(
+        clip_id=clip_id,
+        segment=integer(clip, "segment"),
+        available=0,
+        decoded=0,
+        selected=0,
+        excluded_no_pose=0,
+        excluded_missing_pose=0,
+        excluded_no_anchor=0,
+        excluded_no_intrinsics=0,
+        capture_complete=summary["complete"],
+    )
     width, height = integer(clip, "width"), integer(clip, "height")
     destination.mkdir(mode=0o700)
     try:
         index = destination / "images.jsonl"
-        with index.open("x", encoding="utf-8") as out, \
-                (recording / "video_config.bin").open("rb") as config, \
-                (recording / "video.bin").open("rb") as payload, \
-                pose_lookup(recording, summary["pose_count"]) as lookup:
+        with (
+            index.open("x", encoding="utf-8") as out,
+            (recording / "video_config.bin").open("rb") as config,
+            (recording / "video.bin").open("rb") as payload,
+            pose_lookup(recording, summary["pose_count"]) as lookup,
+        ):
 
             def emit(entry):
                 out.write(json.dumps(entry, allow_nan=False, separators=(",", ":")) + "\n")
 
-            emit(dict(type="header", schema_version=1, codec=clip["codec"],
-                      clip_id=clip_id, segment=report["segment"], source_files=hashes,
-                      camera_axes="opencv_right_down_forward", world_axes="observed_anchor_relative_metres",
-                      matrix_layout="row_major_4x4", pixel_layout="coded RGB, not display-rotated",
-                      decoder=f"PyAV {av.__version__}", capture_complete=summary["complete"]))
+            emit(
+                dict(
+                    type="header",
+                    schema_version=1,
+                    codec=clip["codec"],
+                    clip_id=clip_id,
+                    segment=report["segment"],
+                    source_files=hashes,
+                    camera_axes="opencv_right_down_forward",
+                    world_axes="observed_anchor_relative_metres",
+                    matrix_layout="row_major_4x4",
+                    pixel_layout="coded RGB, not display-rotated",
+                    decoder=f"PyAV {av.__version__}",
+                    capture_complete=summary["complete"],
+                )
+            )
 
             def accept(frames):
                 for frame in frames:
-                    require(not frame.is_corrupt and (frame.width, frame.height) == (width, height),
-                            "Corrupt or dimension-changing decoded image")
+                    require(
+                        not frame.is_corrupt and (frame.width, frame.height) == (width, height),
+                        "Corrupt or dimension-changing decoded image",
+                    )
                     row = links.resolve(frame.pts, frame.time_base)
                     report["decoded"] += 1
                     entry, excluded = descriptor(row, clip, lookup)
@@ -173,7 +210,9 @@ def decode_rgb(recording, clip_id, destination):
     except BaseException:
         # Only remove files our fresh private directory can have created.
         for path in destination.iterdir():
-            if path.name == "images.jsonl" or (path.name.startswith("image-") and path.suffix == ".ppm"):
+            if path.name == "images.jsonl" or (
+                path.name.startswith("image-") and path.suffix == ".ppm"
+            ):
                 path.unlink(missing_ok=True)
         try:
             destination.rmdir()

@@ -1,4 +1,5 @@
 """Reject empty runs and missing suites, then summarize counts and JaCoCo lines."""
+
 import json
 import os
 import xml.etree.ElementTree as ET
@@ -32,7 +33,7 @@ if not images or images != verified:
 coverage = ET.parse(build / "reports/coverage/test/debug/report.xml")
 line = coverage.find('./counter[@type="LINE"]')
 covered, missed = int(line.attrib["covered"]), int(line.attrib["missed"])
-summary = f"{total} tests passed, including {len(images)} visual checks. JaCoCo line coverage {covered/(covered+missed):.1%}."
+summary = f"{total} tests passed, including {len(images)} visual checks. JaCoCo line coverage {covered / (covered + missed):.1%}."
 print(summary)
 if "GITHUB_STEP_SUMMARY" in os.environ:
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:

@@ -1,4 +1,5 @@
 """Regression cases for link validation across a nested deployment."""
+
 import subprocess
 import sys
 import tempfile
