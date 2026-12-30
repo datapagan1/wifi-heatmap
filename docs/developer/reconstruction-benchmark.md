@@ -35,3 +35,86 @@ capture file; don't report this as physical-device validation.
 Next: shared surface/wall/door/path scoring, trajectory drift variants, CPU TSDF and
 real public RGB-D evaluation. Do not select or exclude algorithms on this fixture
 alone. No private home data or large external datasets belong in the repository.
+
+## CPU TSDF reference and surface scores
+
+This is a baseline research tool, not an Android engine. Explicit bounds and
+voxel/truncation widths define a dense CPU grid. It integrates axial depth with
+the supplied calibrated pose and source confidence, skips invalid pixels and
+cells beyond the truncation band behind measured surfaces, and interpolates
+zero crossings only between observed cells. It does not repair poses, estimate
+walls or close doors. The two float arrays use eight bytes per voxel; the
+reference is intentionally small rather than optimized for a whole building.
+The output is a derived XYZ point PLY; no changes to input data.
+
+```sh
+python3 tools/reconstruction_fixture.py /tmp/room-small --width 64 --height 48
+python3 tools/tsdf_reference.py /tmp/room-small /tmp/sparse.ply \
+  --bounds -3.4 -.4 -3.4 4.4 3 3.4 --voxel .15 --truncation .3 --min-weight .7
+python3 tools/tsdf_reference.py /tmp/room-small /tmp/oracle.ply \
+  --bounds -3.4 -.4 -3.4 4.4 3 3.4 --voxel .15 --truncation .3 --min-weight .7 --dense-oracle
+python3 tools/reconstruction_score.py /tmp/room-small /tmp/sparse.ply
+python3 tools/reconstruction_score.py /tmp/room-small /tmp/oracle.ply
+```
+
+The explicit dense oracle is a diagnostic upper-input-quality reference, **not**
+a competitor using measured input. For an actual capture, select one
+`--segment` and `--kind RAW` or `SMOOTHED` instead; it streams calibrated
+native frames via the replay adapter. Choose bounds using observed geometry,
+not a ground-truth plan. Outputs must be outside the source directory.
+
+Scoring uses an exact finite rectangle distance to true surfaces (including
+furniture faces), visible ground-truth points deduplicated by surface label
+and 5 cm voxel, and prediction representatives at the same 5 cm spacing
+(nearest supplied point to each voxel centre). No alignment is applied. Report
+precision (fraction of sampled predicted points within tolerance) and visible
+coverage (fraction of visible truth samples near a reconstructed point),
+including per-label coverage. Empty output receives undefined precision and
+zero coverage—not a perfect score. This is not wall/door topology scoring.
+Do not score an incompatible fixture revision; regenerate it.
+
+One early controlled blank furnished fixture, 64 × 48 / 24 views, 15 cm voxel,
+30 cm truncation, minimum weight .7:
+
+| Input | Precision ≤10 cm | Visible coverage ≤10 cm | Precision ≤20 cm | Visible coverage ≤20 cm |
+|---|---:|---:|---:|---:|
+| Sparse simulated measurements | 89.5% | 21.8% | 97.0% | 60.5% |
+| Dense oracle | 94.4% | 88.2% | 97.3% | 94.3% |
+
+1,830 vs 7,408 raw zero crossings; 1,740 vs 7,066 evaluated points. A small host
+run used 448,592 bytes in grid arrays, around 0.3–0.4 s for integration and
+extraction alone (not an Android benchmark). The thin partition is notably
+incomplete even with ideal depth; an infinitesimally thin surface viewed from
+both sides can cancel under signed fusion. A real thickness variant, additional
+viewpoints, trajectory drift, plane fitting and wall/door/path scoring are
+future independent tests. Don't rank engines based on one home or one tolerance.
+
+Sensitivity check (same inputs, 10 cm voxels / 25 cm truncation, minimum weight
+.7): sparse 92.2% precision / 40.2% coverage at 10 cm; dense 95.7% / 92.4%.
+At 20 cm: sparse 97.9% / 82.3%, dense 98.1% / 94.7%. Grid arrays grew to
+1,442,688 bytes; host integration/extraction about 1.0–1.3 s. Both voxel and
+truncation settings changed, so this is not an isolated voxel-size ablation.
+
+## Metric floor-plan topology scores
+
+For an engine that actually emits a floor plan (not raw points or a visual
+splat), export a JSON document with `walls_xz_m` and `doors_xz_m`, each a list
+of pairs of endpoints in the same anchor metres as the fixture. The solid
+walls must already be split at openings; reported doors are a separate list.
+
+```sh
+python3 tools/reconstruction_plan_score.py /tmp/room-small /tmp/plan.json
+```
+
+The scorer reports length-weighted wall precision and recall using midpoint
+sampling at 2.5 cm, distance to a finite segment (default 15 cm tolerance), and
+orientation (default 15° tolerance). Exact duplicates, including reversed
+endpoints, are deduplicated; partially overlapping candidate segments still
+count separately, so do not feed a duplicated wall representation. Door
+precision/recall uses one-to-one matching of both endpoints in either order.
+Declared doors do not excuse solid walls through them: separately report
+interior opening coverage by parallel walls, any solid intersection of the
+opening interior, and the number of solid wall segments crossing or touching
+the known walked path (including collinear overlap). Endpoint margin excludes
+correct jambs from the opening interior test. Empty plans have zero recall
+rather than a perfect score. No alignment, scale fit or inferred topology.

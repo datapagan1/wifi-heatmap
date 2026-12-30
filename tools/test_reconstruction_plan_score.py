@@ -1,0 +1,63 @@
+import unittest
+
+from reconstruction_fixture import DOORS, PATH, WALLS
+from reconstruction_plan_score import crosses, door_matches, plan_report, segment
+
+
+ROUTE = [(x, z) for x, _, z in PATH]
+
+
+class PlanScoreTest(unittest.TestCase):
+    def test_exact_plan_and_reverse_endpoints(self):
+        r = plan_report(WALLS, DOORS, ROUTE, [tuple(reversed(w)) for w in WALLS], DOORS)
+        self.assertAlmostEqual(r["wall_precision"]["fraction"], 1)
+        self.assertAlmostEqual(r["wall_recall"]["fraction"], 1)
+        self.assertEqual(r["doors"]["recall"], 1)
+        self.assertEqual(r["opening_obstruction"][0]["interior_covered_fraction"], 0)
+        self.assertFalse(r["opening_obstruction"][0]["any_crossing"])
+        self.assertEqual(r["path_crossing_walls"], 0)
+
+    def test_mirror_not_perfect(self):
+        mirrored = lambda lines: [tuple((1-x, z) for x, z in w) for w in lines]
+        r = plan_report(WALLS, DOORS, ROUTE, mirrored(WALLS), mirrored(DOORS))
+        self.assertLess(r["wall_precision"]["fraction"], 1)
+        self.assertLess(r["wall_recall"]["fraction"], 1)
+        self.assertEqual(r["doors"]["recall"], 0)
+
+    def test_a_declared_door_can_still_be_sealed(self):
+        r = plan_report(WALLS, DOORS, ROUTE, WALLS + DOORS, DOORS)
+        self.assertEqual(r["doors"]["recall"], 1)
+        self.assertAlmostEqual(r["opening_obstruction"][0]["interior_covered_fraction"], 1)
+        self.assertTrue(r["opening_obstruction"][0]["any_crossing"])
+        self.assertEqual(r["path_crossing_walls"], 1)
+        self.assertLess(r["wall_precision"]["fraction"], 1)
+
+    def test_crossing_counts_even_perpendicular_to_opening(self):
+        r = plan_report(WALLS, DOORS, ROUTE, WALLS + [((-1, .9), (1, .9))], DOORS)
+        self.assertTrue(r["opening_obstruction"][0]["any_crossing"])
+        self.assertEqual(r["opening_obstruction"][0]["interior_covered_fraction"], 0)
+        self.assertEqual(r["path_crossing_walls"], 1)
+
+    def test_empty_unknown_and_finite_lines(self):
+        r = plan_report(WALLS, DOORS, ROUTE, [], [])
+        self.assertIsNone(r["wall_precision"]["fraction"])
+        self.assertEqual(r["wall_recall"]["fraction"], 0)
+        self.assertIsNone(r["doors"]["precision"])
+        self.assertEqual(r["doors"]["recall"], 0)
+        self.assertFalse(crosses(((0, 0), (1, 0)), ((2, 0), (3, 0))))
+        self.assertTrue(crosses(((0, 0), (2, 0)), ((1, 0), (3, 0))))
+        with self.assertRaises(ValueError):
+            segment(((0, 0), (0, 0)))
+
+    def test_door_matching_is_one_to_one(self):
+        truth = [((0, 0), (1, 0)), ((.2, 0), (1.2, 0))]
+        predicted = [((.1, 0), (1.1, 0)), ((0, 0), (1, 0))]
+        r = door_matches(predicted, truth, .15)
+        self.assertEqual(r["matched"], 2)
+        r = door_matches(predicted, truth[:1], .15)
+        self.assertEqual(r["matched"], 1)
+        self.assertEqual(r["precision"], .5)
+
+
+if __name__ == "__main__":
+    unittest.main()
