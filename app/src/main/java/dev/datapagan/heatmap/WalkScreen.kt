@@ -101,11 +101,13 @@ fun WalkScreen(
             when (event) {
                 Lifecycle.Event.ON_RESUME -> {
                     active = true
+                    walk.keepScreenOn = true
                     walk.start()
                 }
                 Lifecycle.Event.ON_PAUSE -> {
                     checkpoint(force = true)
                     active = false
+                    walk.keepScreenOn = false
                     walk.stop()
                     if (transform == null) resetAlignment()
                     state = Tracking("Paused")
@@ -116,6 +118,7 @@ fun WalkScreen(
         owner.lifecycle.addObserver(observer)
         onDispose {
             owner.lifecycle.removeObserver(observer)
+            walk.keepScreenOn = false
             walk.release()
         }
     }

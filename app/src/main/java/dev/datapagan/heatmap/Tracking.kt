@@ -67,7 +67,11 @@ data class TrackingEvidence(val losses: Int = 0, val reasons: Map<String, Int> =
             if (reasons.isEmpty()) ""
             else
                 reasons.entries.joinToString(", ", " · ") {
-                    "${it.key}: ${it.value}"
+                    val label =
+                        it.key.lowercase().replace('_', ' ').replaceFirstChar { c ->
+                            c.uppercase()
+                        }
+                    "$label: ${it.value}"
                 }
 }
 
@@ -83,7 +87,10 @@ internal class TrackingHealth {
         seenTracking = false
     }
 
-    /** True when a state or reported reason changes; publish unavailable states immediately. */
+    /**
+     * True when a state or reason changes. Publish unavailable states immediately, but only observe
+     * TRACKING after successful fresh pose processing, not on camera state alone.
+     */
     fun observe(state: String, reason: String): Boolean {
         val next = state to reason
         if (next == previous) return false

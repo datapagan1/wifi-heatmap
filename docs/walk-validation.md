@@ -63,6 +63,9 @@ Include the standalone anchor-distance error, whether Depth was available, the a
 
 ### Investigating repeated tracking loss
 
+The screen stays on throughout the foreground walk, even when not recording. Leaving the walk or
+pausing the app releases this setting.
+
 Normal surveying uses the camera's ARCore session default focus mode, rather than forcing
 autofocus. See [ARCore focus guidance](https://developers.google.com/ar/reference/java/com/google/ar/core/Config.FocusMode).
 If tracking repeatedly pauses, compare the same well-lit, textured route with and without

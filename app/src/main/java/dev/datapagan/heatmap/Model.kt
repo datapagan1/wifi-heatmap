@@ -301,6 +301,9 @@ enum class Layer(
             Upload -> s.up
         }
 
+    /** [v] with its unit. The unit can be a percent sign, so it never goes in a format string. */
+    fun text(v: Number) = "%.1f".format(v.toDouble()) + " $unit"
+
     /**
      * Colour of [v] as 0xRRGGBB, clamped to the scale. Perceptually ordered blue to yellow,
      * independent of UI theme.

@@ -296,6 +296,7 @@ class Walk(private val activity: Activity, val notify: (Tracking) -> Unit) :
         val ar = session ?: return
         if (!running) return
         var stage = "SESSION_UPDATE"
+        var cameraPaused = false
         try {
             ar.setDisplayGeometry(display?.rotation ?: 0, width, height)
             ar.setCameraTextureName(preview.texture)
@@ -325,8 +326,8 @@ class Walk(private val activity: Activity, val notify: (Tracking) -> Unit) :
                 floorOverlay.invalidate()
                 return
             }
-            val changed = health.observe(tracking.name, reason)
-            if (tracking != TrackingState.TRACKING && changed) {
+            cameraPaused = tracking != TrackingState.TRACKING
+            if (cameraPaused && health.observe(tracking.name, reason)) {
                 postTracking(epoch, unavailable(health.message(tracking.name, reason)))
             }
             stage = "PREVIEW_OR_OVERLAY"
@@ -339,7 +340,6 @@ class Walk(private val activity: Activity, val notify: (Tracking) -> Unit) :
             last = now
             if (tracking != TrackingState.TRACKING) return
             if (!isNewPoseFrame(frame.timestamp, lastFrameTimestamp)) return
-            lastFrameTimestamp = frame.timestamp
             stage = "POSE_OR_GEOMETRY"
             val pose = camera.pose
             if (collecting) {
@@ -372,6 +372,14 @@ class Walk(private val activity: Activity, val notify: (Tracking) -> Unit) :
                     capture(frame, camera, pose)
                 }
             }
+            val signalPosition =
+                if (collecting)
+                    signalOverlay.capture(ar, pose, floorOverlay.enabled && floorOverlay.available)
+                else null
+            // A successful, fresh pose is the recovery boundary, not a camera state observed
+            // before a possibly failing frame. Throttled frames cannot fake recovery either.
+            health.observe("TRACKING", "NONE")
+            lastFrameTimestamp = frame.timestamp
             val status =
                 Tracking(
                     if (floor == null) "Sweep the floor slowly" else "Tracking",
@@ -382,20 +390,13 @@ class Walk(private val activity: Activity, val notify: (Tracking) -> Unit) :
                     depth,
                     observedAtMs = now,
                     health = health.evidence,
-                    signalPosition =
-                        if (collecting)
-                            signalOverlay.capture(
-                                ar,
-                                pose,
-                                floorOverlay.enabled && floorOverlay.available,
-                            )
-                        else null,
+                    signalPosition = signalPosition,
                 )
             postTracking(epoch, status)
         } catch (_: Exception) {
             floorOverlay.invalidate()
             val reason = stage
-            if (health.observe("INTERRUPTED", reason)) {
+            if (!cameraPaused && health.observe("INTERRUPTED", reason)) {
                 postTracking(epoch, unavailable(health.message("INTERRUPTED", reason)))
             }
         }

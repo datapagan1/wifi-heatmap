@@ -34,6 +34,22 @@ class TrackingFreshnessTest {
     }
 
     @Test
+    fun persistentProcessingFailureCountsOnceUntilFreshPoseSucceeds() {
+        val health = TrackingHealth()
+        health.observe("TRACKING", "NONE")
+        assertTrue(health.observe("INTERRUPTED", "POSE_OR_GEOMETRY"))
+        repeat(120) {
+            // No successful pose after the first error, even if ARCore reports TRACKING.
+            assertFalse(health.observe("INTERRUPTED", "POSE_OR_GEOMETRY"))
+        }
+        assertEquals(1, health.evidence.losses)
+        assertEquals(1, health.evidence.reasons["POSE_OR_GEOMETRY"])
+        health.observe("TRACKING", "NONE")
+        assertTrue(health.observe("INTERRUPTED", "POSE_OR_GEOMETRY"))
+        assertEquals(2, health.evidence.losses)
+    }
+
+    @Test
     fun lossAndFrozenPoseCannotSupplyMeasurementPosition() {
         val tracked = Tracking("Tracking", pose, observedAtMs = 1000L)
         assertEquals(pose, tracked.freshPosition(1000L))
