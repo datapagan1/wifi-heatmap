@@ -47,7 +47,7 @@ class DepthEvidenceTest {
     }
 
     @Test
-    fun lowConfidenceMissingFloorAndFloorConflictDoNotBecomeEvidence() {
+    fun lowConfidenceAndMissingFloorDoNotBecomeEvidence() {
         val grid = DepthEvidence()
         val o = EvidencePoint(0f, 1f, 0f)
         val h = EvidencePoint(1f, 1f, 0f)
@@ -62,22 +62,63 @@ class DepthEvidenceTest {
         grid.add(o, h, 128)
         grid.finishFrame()
         assertTrue(grid.usable)
-        grid.updateFloor(-.20f)
-        assertTrue(grid.usable)
-        repeat(2) { grid.updateFloor(-.20f) }
-        assertFalse(grid.usable)
-        assertTrue(grid.report.contains("floor reference changed"))
+        assertTrue(grid.report.contains("0 floor changes"))
     }
 
     @Test
-    fun finalFloorMismatchInvalidatesEvidenceEvenWithoutAnotherDepthImage() {
+    fun finalFloorMismatchIsReportedWithoutLosingEvidence() {
         val grid = DepthEvidence()
         repeat(3) { grid.updateFloor(0f) }
         grid.add(EvidencePoint(0f, 1f, 0f), EvidencePoint(1f, 1f, 0f), 255)
         grid.finishFrame()
         assertTrue(grid.usable)
-        assertTrue(grid.snapshot(-.2f).isEmpty())
-        assertFalse(grid.usable)
+        val before = grid.snapshot()
+        assertArrayEquals(before, grid.snapshot(-.2f), 0f)
+        assertTrue(grid.usable)
+        assertTrue(grid.report.contains("final floor reference differs"))
+    }
+
+    @Test
+    fun tableReferenceIsRejectedOrRecoverableWhenTrueFloorAppears() {
+        assertFalse(plausibleEvidenceFloor(0f, -.7f))
+        assertTrue(plausibleEvidenceFloor(0f, -1.4f))
+        assertFalse(plausibleEvidenceFloor(0f, -2.2f))
+        val grid = DepthEvidence()
+        // Even a mistaken accepted floor cannot permanently prevent the whole walk.
+        repeat(3) { grid.updateFloor(-.7f) }
+        grid.add(EvidencePoint(0f, 0f, 0f), EvidencePoint(1f, 0f, 0f), 255)
+        grid.finishFrame()
+        assertTrue(grid.usable)
+        repeat(500) {
+            grid.updateFloor(-1.4f)
+            grid.add(EvidencePoint(3f, 0f, 0f), EvidencePoint(4f, 0f, 0f), 255)
+            grid.finishFrame()
+        }
+        assertTrue(grid.usable)
+        assertTrue(grid.report.contains("1 floor changes · 1 floor restarts"))
+        assertTrue(grid.report.contains("earlier evidence discarded"))
+        assertTrue(rows(grid).keys.all { it.first >= 59 })
+        assertTrue(rows(grid).getValue(80 to 0)[7] > 300f)
+    }
+
+    @Test
+    fun smallSustainedChangesKeepOldCellsAndIsolatedOutliersDoNotRebase() {
+        val grid = DepthEvidence()
+        repeat(3) { grid.updateFloor(0f) }
+        grid.add(EvidencePoint(0f, 1f, 0f), EvidencePoint(1f, 1f, 0f), 255)
+        grid.finishFrame()
+        val before = rows(grid)
+        grid.updateFloor(-.7f)
+        grid.updateFloor(-.2f)
+        grid.updateFloor(0f)
+        assertEquals(before, rows(grid))
+        assertTrue(grid.report.contains("0 floor changes"))
+        repeat(3) { grid.updateFloor(-.2f) }
+        grid.add(EvidencePoint(3f, 1f, 0f), EvidencePoint(4f, 1f, 0f), 255)
+        grid.finishFrame()
+        assertTrue(grid.usable)
+        assertTrue(rows(grid).keys.containsAll(before.keys))
+        assertTrue(grid.report.contains("1 floor changes · 0 floor restarts"))
     }
 
     @Test

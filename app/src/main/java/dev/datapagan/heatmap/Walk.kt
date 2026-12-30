@@ -401,7 +401,8 @@ class Walk(
             val camera = frame.camera
             val tracking = camera.trackingState
             val reason = camera.trackingFailureReason.name
-            if (isNewPoseFrame(frame.timestamp, lastCameraTimestamp)) {
+            val newCameraFrame = isNewPoseFrame(frame.timestamp, lastCameraTimestamp)
+            if (newCameraFrame) {
                 lastCameraTimestamp = frame.timestamp
                 lastCameraArrival = now
                 cameraStates.add(tracking == TrackingState.TRACKING)
@@ -427,6 +428,9 @@ class Walk(
             signalOverlay.draw(frame.camera)
             stage = "RECORDING_FRAME"
             feed?.frame(ar, frame, floor, alignment, preview::drawCoded)
+            val evidenceEnabled = collecting && depth && estimateWalls
+            if (newCameraFrame && !cameraPaused && evidenceEnabled)
+                rawDepthInput.capture(frame, camera, camera.pose, now)
             if (now - last < 150) return
             last = now
             if (tracking != TrackingState.TRACKING) return
@@ -446,7 +450,12 @@ class Walk(
                                 it.extentX * it.extentZ > .35f
                         }
                         .minOfOrNull { it.centerPose.ty() }
-                floor = updatedFloor(floor, ground, rawDepthInput.takeIf { estimateWalls })
+                if (ground != null) floor = min(floor ?: ground, ground)
+                updateEvidenceFloor(
+                    planes,
+                    pose.ty(),
+                    rawDepthInput.takeIf { estimateWalls && depth },
+                )
                 val lines =
                     planes
                         .filter { it.type == Plane.Type.VERTICAL && it.extentZ >= .5f }
@@ -458,7 +467,6 @@ class Walk(
                             Wall(p - offset, p + offset, estimated = true)
                         }
                 if (lines.isNotEmpty()) walls = mergeWalls(lines)
-                if (depth && estimateWalls) rawDepthInput.capture(frame, camera, pose, now)
                 if (depth && now - lastDepth > 350) {
                     lastDepth = now
                     capture(frame, camera, pose)
@@ -539,11 +547,19 @@ class Walk(
     }
 }
 
-private fun updatedFloor(old: Float?, ground: Float?, input: RawDepthInput?): Float? {
-    if (ground == null) return old
-    val next = min(old ?: ground, ground)
-    input?.observeFloor(ground)
-    return next
+private const val MIN_EVIDENCE_FLOOR_AREA = .35f
+
+private fun updateEvidenceFloor(planes: List<Plane>, cameraY: Float, input: RawDepthInput?) {
+    if (input == null) return
+    planes
+        .filter {
+            it.type == Plane.Type.HORIZONTAL_UPWARD_FACING &&
+                it.extentX * it.extentZ > MIN_EVIDENCE_FLOOR_AREA
+        }
+        .map { it.centerPose.ty() }
+        .filter { plausibleEvidenceFloor(cameraY, it) }
+        .minOrNull()
+        ?.let(input::observeFloor)
 }
 
 // The same camera and image size at 30 frames a second, if the phone would use more.
@@ -589,7 +605,8 @@ internal fun Walk.trackingReport(context: Context): String =
         cameraStates.summary() +
         "\n$imuSummary" +
         (if (depth && estimateWalls)
-            "\n${depthEvidence.report} · ${rawDepthInput.busySkips} busy skips"
+            "\n${depthEvidence.report} · ${rawDepthInput.busySkips} busy skips · " +
+                "${rawDepthInput.oldImages} old/reprojected images · ${rawDepthInput.unavailableImages} unavailable"
         else "") +
         (if (cloud.saturated) "\nSurvey depth cloud partial (point budget reached)" else "") +
         (if (evidencePath.saturated) "\nWalk path budget reached; evidence walls disabled"

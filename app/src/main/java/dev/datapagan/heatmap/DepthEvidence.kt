@@ -20,6 +20,9 @@ private const val MAX_CELLS = 200_000
 private const val MAX_COORDINATE = 999f
 private const val MAX_PATH = 100_000
 private const val FLOOR_TOLERANCE = BAND / 2
+private const val FLOOR_RESTART_DROP = .3f
+private const val MIN_CAMERA_HEIGHT = 1f
+private const val MAX_CAMERA_HEIGHT = 2f
 private const val FLOOR_OBSERVATIONS = 3
 private const val END_MARGIN = .15f
 private const val RANGE_MARGIN = .05f
@@ -44,6 +47,12 @@ internal data class EvidencePoint(val x: Float, val y: Float, val z: Float) {
     }
 }
 
+/** Camera-height prior for evidence bands, independent of the survey's export floor estimate. */
+internal fun plausibleEvidenceFloor(cameraY: Float, floorY: Float) =
+    cameraY.isFinite() &&
+        floorY.isFinite() &&
+        cameraY - floorY in MIN_CAMERA_HEIGHT..MAX_CAMERA_HEIGHT
+
 private fun cell(v: Float) = floor(v / CELL).toInt()
 
 private fun key(x: Int, z: Int) = (x.toLong() shl Int.SIZE_BITS) or (z.toLong() and CELL_MASK)
@@ -54,8 +63,9 @@ private fun weight(confidence: Float, range: Float) =
 /**
  * Fresh-frame maxima, summed across frames. No image, identity, pose or point list is retained. The
  * JNI input is stride 11 (signed X/Z cell indices, eight hit bands and free-space evidence). A
- * fixed floor origin prevents silently combining observations in different height bands.
- * Integration runs on one worker; snapshot only after the walk stops and that worker drains.
+ * locally stable floor reference keeps height bands relative to the observed floor. Confirmed large
+ * downward changes restart evidence; other changes and final mismatches are reported. Integration
+ * runs on one worker; snapshot only after the walk stops and that worker drains.
  */
 internal class DepthEvidence(private val limit: Int = MAX_CELLS) {
     private val cells = HashMap<Long, FloatArray>()
@@ -63,8 +73,9 @@ internal class DepthEvidence(private val limit: Int = MAX_CELLS) {
     private var ground: Float? = null
     private var candidate: Float? = null
     private var floorObservations = 0
-    private var floorDisagreements = 0
-    private var conflicted = false
+    private var floorChanges = 0
+    private var floorRestarts = 0
+    private var finalFloorMismatch = false
     private var saturated = false
     private var frames = 0L
     private var sampled = 0L
@@ -79,23 +90,35 @@ internal class DepthEvidence(private val limit: Int = MAX_CELLS) {
         private set
 
     val usable
-        get() = !conflicted && cells.isNotEmpty()
+        get() = cells.isNotEmpty()
 
     fun updateFloor(y: Float?) {
         if (y == null || !y.isFinite()) return
         val old = ground
-        if (old == null) {
-            val previous = candidate
-            if (previous == null || abs(y - previous) >= FLOOR_TOLERANCE) {
-                candidate = y
-                floorObservations = 1
-            } else if (++floorObservations >= FLOOR_OBSERVATIONS) ground = y
-        } else if (abs(y - old) >= FLOOR_TOLERANCE) {
-            if (++floorDisagreements >= FLOOR_OBSERVATIONS) {
-                conflicted = true
-                updateReport()
+        if (old != null && abs(y - old) < FLOOR_TOLERANCE) {
+            candidate = null
+            floorObservations = 0
+            return
+        }
+        val previous = candidate
+        if (previous == null || abs(y - previous) >= FLOOR_TOLERANCE) {
+            candidate = y
+            floorObservations = 1
+        } else if (++floorObservations >= FLOOR_OBSERVATIONS) {
+            if (old != null) floorChanges++
+            if (old != null && old - y >= FLOOR_RESTART_DROP) {
+                // A much lower sustained plane may be the true floor under a mistaken table.
+                cells.clear()
+                frame.clear()
+                saturated = false
+                floorRestarts++
             }
-        } else floorDisagreements = 0
+            ground = y
+            candidate = null
+            floorObservations = 0
+            finalFloorMismatch = false
+            updateReport()
+        }
     }
 
     /** A matching genuinely new image is required at the caller; never integrate reprojections. */
@@ -106,7 +129,7 @@ internal class DepthEvidence(private val limit: Int = MAX_CELLS) {
         if (!validRay || confidence !in EVIDENCE_MIN_CONFIDENCE..MAX_CONFIDENCE.toInt()) return
         frameQualified++
         val floor = ground
-        if (floor == null || conflicted) return
+        if (floor == null) return
         frameAccepted++
         val c = confidence / MAX_CONFIDENCE
         val height = surface.y - floor
@@ -189,20 +212,19 @@ internal class DepthEvidence(private val limit: Int = MAX_CELLS) {
                 "$accepted integrated · " +
                 "${cells.size} cells · $errors invalid images" +
                 (if (ground == null) " · no floor reference" else "") +
-                (if (conflicted) " · floor reference changed; evidence not used" else "") +
+                " · $floorChanges floor changes · $floorRestarts floor restarts" +
+                (if (floorRestarts > 0) " (earlier evidence discarded)" else "") +
+                (if (finalFloorMismatch) " · final floor reference differs" else "") +
                 (if (saturated) " · memory budget reached; evidence partial" else "")
     }
 
     fun snapshot(finalFloor: Float? = null): FloatArray {
         val reference = ground
-        if (
+        finalFloorMismatch =
             reference != null &&
                 finalFloor != null &&
                 abs(finalFloor - reference) >= FLOOR_TOLERANCE
-        ) {
-            conflicted = true
-            updateReport()
-        }
+        updateReport()
         if (!usable) return FloatArray(0)
         val out = FloatArray(cells.size * (WEIGHTS + 2))
         var at = 0

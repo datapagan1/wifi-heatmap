@@ -53,6 +53,14 @@ internal class RawDepthInput(private val evidence: DepthEvidence) {
     var busySkips = 0L
         private set
 
+    @Volatile
+    var oldImages = 0L
+        private set
+
+    @Volatile
+    var unavailableImages = 0L
+        private set
+
     fun resume() {
         lastTimestamp = 0
         lastCapture = 0
@@ -67,7 +75,10 @@ internal class RawDepthInput(private val evidence: DepthEvidence) {
         try {
             val input =
                 frame.acquireRawDepthImage16Bits().use { raw ->
-                    if (!freshRawDepth(frame.timestamp, raw.timestamp, lastTimestamp)) return
+                    if (!freshRawDepth(frame.timestamp, raw.timestamp, lastTimestamp)) {
+                        oldImages++
+                        return
+                    }
                     lastTimestamp = raw.timestamp
                     frame.acquireRawDepthConfidenceImage().use { confidence ->
                         require(raw.width == confidence.width && raw.height == confidence.height)
@@ -88,6 +99,7 @@ internal class RawDepthInput(private val evidence: DepthEvidence) {
             lastCapture = now
         } catch (_: NotYetAvailableException) {
             // Normal while initializing; no partial frame was integrated.
+            unavailableImages++
         } catch (_: Exception) {
             evidence.discardFrame()
         }
