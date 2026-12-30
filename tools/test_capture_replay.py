@@ -96,6 +96,21 @@ class ReplayTest(unittest.TestCase):
         with depth_replay(self.run, 1, ("RAW",)) as (frames, _):
             self.assertEqual([f["id"] for f in frames], [4])
 
+    def test_first_seen_without_pose_cannot_be_repaired_by_repeated_image(self):
+        self.append_frame(linked=False, stamp=60)
+        self.append_frame(stamp=60, camera=(9, 2, 3, 0, 0, 0, 1))
+        self.append_frame(anchor=False, stamp=62)
+        self.append_frame(stamp=62)
+        self.append_frame(stamp=64)
+        self.append_frame(kind="SMOOTHED", stamp=60)
+        with depth_replay(self.run, 0) as (frames, report):
+            selected = list(frames)
+        self.assertEqual([frame["id"] for frame in selected], [0, 5, 6])
+        self.assertEqual(report["by_kind"]["RAW"], dict(
+            available=6, selected=2, excluded_no_pose=1, excluded_missing_pose=0,
+            excluded_no_anchor=1, excluded_nonfresh=2))
+        self.assertEqual(report["by_kind"]["SMOOTHED"]["selected"], 1)
+
     def test_payload_and_pinhole_coordinates_reproduce_calibrated_point(self):
         with depth_replay(self.run, 0, ("RAW",)) as (frames, _):
             frame = next(frames)
