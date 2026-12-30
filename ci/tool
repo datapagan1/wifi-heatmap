@@ -3,6 +3,7 @@
 set -euo pipefail
 cache="${XDG_CACHE_HOME:-$HOME/.cache}/heatmap-tools"
 mkdir -p "$cache"
+export PATH="$cache:$PATH"  # actionlint finds the pinned shellcheck here
 tool=$1
 shift
 case "$tool" in
@@ -18,6 +19,15 @@ case "$tool" in
   ruff)
     url=https://github.com/astral-sh/ruff/releases/download/0.17.8/ruff-x86_64-unknown-linux-gnu.tar.gz
     hash=eb8f0373b712c82e328f85665d1db98ca3442c7e3a7bf6ba64bc9cbaaf94d5d5 ;;
+  shellcheck)
+    url=https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.xz
+    hash=8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198 ;;
+  biome)
+    url=https://registry.npmjs.org/@biomejs/cli-linux-x64/-/cli-linux-x64-2.6.12.tgz
+    hash=d47b4ed592bfe7d95fb3d45c92d22b773f44bddc6ff842ec7eefeb086cd10818 ;;
+  clang-format)
+    url=https://files.pythonhosted.org/packages/1f/59/7b2f54f5ea4a46f6b89d9d514070202b5b75a7f7ca4c3da29376c1545bc3/clang_format-23.1.8-py2.py3-none-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
+    hash=c19d177badee30701cdfc7d943102a806bf8455bd5061efda2082f68752ef843 ;;
   gitleaks)
     url=https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
     hash=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb ;;
@@ -34,9 +44,8 @@ fi
 echo "$hash  $file" | sha256sum --check --status
 case "$url" in
   *.jar) exec java -jar "$file" "$@" ;;
-  */ruff-x86_64-unknown-linux-gnu.tar.gz)
-    tar xzf "$file" -C "$cache" --strip-components=1 ruff-x86_64-unknown-linux-gnu/ruff
-    exec "$cache/ruff" "$@" ;;
-  *.tar.gz) tar xzf "$file" -C "$cache" "$tool"; exec "$cache/$tool" "$@" ;;
+  *.tar.gz | *.tar.xz | *.tgz)
+    tar xf "$file" -C "$cache" --transform='s|.*/||' --no-anchored "$tool"; exec "$cache/$tool" "$@" ;;
+  *.whl) unzip -oqj "$file" "*/bin/$tool" -d "$cache"; chmod +x "$cache/$tool"; exec "$cache/$tool" "$@" ;;
   *) chmod +x "$file"; exec "$file" "$@" ;;
 esac
