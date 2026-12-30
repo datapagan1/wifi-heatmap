@@ -30,6 +30,7 @@ import dev.datapagan.heatmap.network.bindSsid
 import dev.datapagan.heatmap.network.networkLabel
 import dev.datapagan.heatmap.network.walkPing
 import dev.datapagan.heatmap.network.withIdentifiers
+import dev.datapagan.heatmap.overlay.FloorVisibility
 import kotlin.math.*
 import kotlinx.coroutines.*
 

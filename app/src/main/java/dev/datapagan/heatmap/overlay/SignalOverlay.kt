@@ -1,4 +1,4 @@
-package dev.datapagan.heatmap
+package dev.datapagan.heatmap.overlay
 
 import android.opengl.GLES20.GL_ALIASED_POINT_SIZE_RANGE
 import android.opengl.GLES20.GL_COMPILE_STATUS
@@ -39,6 +39,7 @@ import com.google.ar.core.Camera
 import com.google.ar.core.Pose
 import com.google.ar.core.Session
 import com.google.ar.core.TrackingState
+import dev.datapagan.heatmap.Layer
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer

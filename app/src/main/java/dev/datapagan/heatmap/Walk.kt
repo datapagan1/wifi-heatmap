@@ -16,6 +16,8 @@ import com.google.ar.core.exceptions.NotYetAvailableException
 import dev.datapagan.heatmap.capture.ArFeed
 import dev.datapagan.heatmap.capture.CODED_UV
 import dev.datapagan.heatmap.capture.depthIntrinsics
+import dev.datapagan.heatmap.overlay.ArFloorOverlay
+import dev.datapagan.heatmap.overlay.SignalOverlay
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer

@@ -1,5 +1,7 @@
 package dev.datapagan.heatmap
 
+import dev.datapagan.heatmap.overlay.SignalPosition
+
 /**
  * A camera tracking update, in ARCore world coordinates and metres.
  *

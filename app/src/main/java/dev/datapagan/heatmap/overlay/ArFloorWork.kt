@@ -1,5 +1,7 @@
-package dev.datapagan.heatmap
+package dev.datapagan.heatmap.overlay
 
+import dev.datapagan.heatmap.Pt
+import dev.datapagan.heatmap.Wall
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope

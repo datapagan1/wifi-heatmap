@@ -1,5 +1,11 @@
 package dev.datapagan.heatmap
 
+import dev.datapagan.heatmap.overlay.AR_TILE_EDGE
+import dev.datapagan.heatmap.overlay.AR_TILE_HALF_METRES
+import dev.datapagan.heatmap.overlay.FloorSignalReading
+import dev.datapagan.heatmap.overlay.FloorSignalTile
+import dev.datapagan.heatmap.overlay.floorSignalTile
+import dev.datapagan.heatmap.overlay.floorTileCenter
 import kotlin.math.floor
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
