@@ -1,13 +1,16 @@
 import csv
+from contextlib import redirect_stdout
+import io
 import json
 from pathlib import Path
 import shutil
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
 
 from capture_reader import VIDEO_CLIP_FIELDS, VIDEO_FIELDS
-from capture_video import COPY_CHUNK, extract_clip, source_signature
+from capture_video import COPY_CHUNK, decode_check, extract_clip, main, source_signature
 
 
 class CaptureVideoTest(unittest.TestCase):
@@ -112,6 +115,56 @@ class CaptureVideoTest(unittest.TestCase):
             extract_clip(self.recording, 0, destination)
         self.assertEqual((destination / "clip.h264").read_bytes(), original)
         self.assertEqual(source_signature(self.recording), source)
+
+    def test_optional_decode_check_has_no_default_dependency_or_raw_logs(self):
+        dest = self.root / "video"
+        info = extract_clip(self.recording, 0, dest)
+        before = {p.name: p.read_bytes() for p in dest.iterdir()}
+        with patch("capture_video.shutil.which", return_value=None):
+            self.assertEqual(decode_check(dest, info),
+                             {"status": "UNAVAILABLE", "expected_access_units": 1,
+                              "decoded_frames": None})
+        with patch("capture_video.shutil.which", return_value="/usr/bin/ffmpeg"), \
+                patch("capture_video.subprocess.Popen") as popen:
+            process = popen.return_value.__enter__.return_value
+            process.stdout = iter(["frame=0\n", "progress=continue\n",
+                                   "frame=1\n", "progress=end\n"])
+            process.wait.return_value = 0
+            self.assertEqual(decode_check(dest, info),
+                             {"status": "PASSED", "expected_access_units": 1,
+                              "decoded_frames": 1})
+            command = popen.call_args.args[0]
+            self.assertIn("-xerror", command)
+            self.assertEqual(command[command.index("-f") + 1], "h264")
+            self.assertEqual(command[command.index("-fps_mode") + 1], "passthrough")
+            self.assertEqual(command[-3:], ["-f", "null", "-"])
+            self.assertEqual(popen.call_args.kwargs["stderr"], subprocess.DEVNULL)
+            process.stdout = iter(["frame=0\n", "progress=end\n"])
+            self.assertEqual(decode_check(dest, info)["status"], "COUNT_MISMATCH")
+            process.stdout = iter(["frame=1\n", "progress=continue\n"])
+            self.assertEqual(decode_check(dest, info)["status"], "FAILED")
+            process.stdout = iter(["frame=1\n", "progress=end\n"])
+            process.wait.return_value = 1
+            self.assertEqual(decode_check(dest, info)["status"], "FAILED")
+        self.assertEqual({p.name: p.read_bytes() for p in dest.iterdir()}, before)
+
+    def test_cli_optional_check_retains_extracted_data_on_failure(self):
+        dest = self.root / "without"
+        args = ["capture_video.py", str(self.recording), str(dest), "--clip", "0"]
+        with patch("sys.argv", args), patch("capture_video.decode_check") as check, \
+                redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(main(), 0)
+            self.assertNotIn("decode_check", json.loads(output.getvalue()))
+            check.assert_not_called()
+        failed = self.root / "failed"
+        args[2] = str(failed)
+        args.append("--decode-check")
+        with patch("sys.argv", args), patch("capture_video.shutil.which", return_value=None), \
+                redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(main(), 1)
+            self.assertEqual(json.loads(output.getvalue())["decode_check"]["status"], "UNAVAILABLE")
+        self.assertTrue((failed / "clip.h264").is_file())
+        self.assertTrue((failed / "access_units.csv").is_file())
 
     def test_cleanup_if_source_changes_or_clip_has_no_frames(self):
         destination = self.root / "export"
