@@ -6,6 +6,7 @@ import itertools
 import json
 from pathlib import Path
 import shutil
+import subprocess
 
 from capture_reader import VIDEO_CLIP_FIELDS, VIDEO_FIELDS, integer, read_capture, require, rows
 
@@ -150,14 +151,62 @@ def extract_clip(recording, clip_id, destination):
     return report
 
 
+def decode_check(destination, report):
+    """Optional real decoder check after extraction, never modifying the clip or sidecar."""
+    expected = report["access_units"]
+    result = {"status": "UNAVAILABLE", "expected_access_units": expected, "decoded_frames": None}
+    ffmpeg = shutil.which("ffmpeg")
+    if ffmpeg is None:
+        return result
+    codec = "h264" if report["codec"] == "H264" else "hevc"
+    filename = "clip.h264" if codec == "h264" else "clip.h265"
+    path = (Path(destination) / filename).resolve()
+    # Do not let the raw demuxer invent a comparison with recorded PTS: just decode all
+    # selected frames in a local elementary stream, with no rate conversion or media output.
+    command = [
+        ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-xerror",
+        "-err_detect", "explode", "-protocol_whitelist", "file,pipe",
+        "-f", codec, "-i", str(path), "-map", "0:v:0", "-an", "-sn", "-dn",
+        "-fps_mode", "passthrough", "-progress", "pipe:1", "-nostats", "-f", "null", "-",
+    ]
+    try:
+        # Consume progress a line at a time even for a long recording. No raw decoder
+        # logs (which can include file names/codec metadata) are retained or printed.
+        with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                              text=True, encoding="utf-8", errors="replace") as process:
+            finished = False
+            for line in process.stdout:
+                key, _, value = line.strip().partition("=")
+                if key == "frame" and value.strip().isascii() and value.strip().isdecimal():
+                    result["decoded_frames"] = int(value)
+                if key == "progress":
+                    finished = value == "end"
+            succeeded = process.wait() == 0
+    except OSError:
+        return result
+    if not succeeded or not finished or result["decoded_frames"] is None:
+        result["status"] = "FAILED"
+    elif result["decoded_frames"] != expected:
+        result["status"] = "COUNT_MISMATCH"
+    else:
+        result["status"] = "PASSED"
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("recording", type=Path)
     parser.add_argument("destination", type=Path)
     parser.add_argument("--clip", type=int, required=True)
+    parser.add_argument("--decode-check", action="store_true",
+                        help="After extraction, check the decoded frame count with local FFmpeg")
     args = parser.parse_args()
-    print(json.dumps(extract_clip(args.recording, args.clip, args.destination), indent=2))
+    report = extract_clip(args.recording, args.clip, args.destination)
+    if args.decode_check:
+        report["decode_check"] = decode_check(args.destination, report)
+    print(json.dumps(report, indent=2))
+    return int(args.decode_check and report["decode_check"]["status"] != "PASSED")
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

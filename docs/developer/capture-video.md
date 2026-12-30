@@ -37,6 +37,28 @@ or Wi-Fi observations, use the recorded frame/segment links and timestamps. Do n
 with elapsed monotonic time. The recorded rotation is presentation metadata; intrinsics are
 in coded pixel coordinates, not screen coordinates.
 
+## Optional real decoder check
+
+The structural reader does not decode video. On a host with compatible FFmpeg installed
+(tested with 7.1.6), ask the extractor to additionally decode all complete units locally:
+
+```sh
+python3 tools/capture_video.py ./recording ./checked-clip-0 --clip 0 --decode-check
+```
+
+This uses strict decoder-error handling, passes through frame count without frame-rate
+conversion and sends decoded frames to a null output. It does not create another video
+or infer timing. Only the expected number of complete indexed access units, actual
+decoded frame count and status appear in the report. `PASSED` means the decoder completed
+without a reported error and the counts match; `COUNT_MISMATCH`, `FAILED` and `UNAVAILABLE`
+return nonzero. A missing FFmpeg executable does not stop successful structural extraction.
+On any failed decoder check the already-extracted clip and its timestamp sidecar are
+preserved for local diagnosis. Raw decoder logs are not retained or printed.
+
+This does not prove decoded pixels are correct, camera orientation, original presentation
+timing, calibration, or sensor synchronization. Keep a decoder failure as a trial result
+rather than inventing missing frames. The ordinary extraction command needs only Python.
+
 Phone recording throughput, simultaneous depth/video capture, and actual interrupted playback
 still require physical-device checks. Extracted video and timestamps are sensitive; share
 them deliberately.
