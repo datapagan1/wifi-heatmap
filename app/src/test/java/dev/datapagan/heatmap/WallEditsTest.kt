@@ -1,0 +1,177 @@
+package dev.datapagan.heatmap
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class WallEditsTest {
+    private val square = room(Pt(0f, 0f), Pt(4f, 4f))
+
+    private fun List<Wall>.ends() = flatMap { listOf(it.a, it.b) }.toSet()
+
+    private fun near(expected: Pt, actual: Pt) =
+        assertEquals(0f, (expected - actual).length(), .02f)
+
+    private var tool = "Select"
+
+    private fun editor(walls: List<Wall>) =
+        PlanEditor({ "%.2f m".format(it) }, { tool }).also { e ->
+            e.walls = walls
+            e.commit = { e.walls = it }
+        }
+
+    @Test
+    fun joinedWallsFollowASharedCorner() {
+        val moved = square.moved(mapOf(Pt(4f, 4f) to Pt(5f, 4.5f)))!!
+        assertEquals(setOf(Pt(0f, 0f), Pt(0f, 4f), Pt(4f, 0f), Pt(5f, 4.5f)), moved.ends())
+        assertNull(square.moved(mapOf(Pt(4f, 4f) to Pt(4f, 0f))))
+    }
+
+    @Test
+    fun doorKeepsItsWidthAndPlaceOrRefuses() {
+        val walls = listOf(Wall(Pt(0f, 0f), Pt(4f, 0f))).insertDoor(Pt(1f, 0f))
+        val longer = walls.moved(mapOf(Pt(4f, 0f) to Pt(6f, 0f)))!!.single { it.door }
+        near(Pt(.55f, 0f), longer.a)
+        near(Pt(1.45f, 0f), longer.b)
+        val other = walls.moved(mapOf(Pt(0f, 0f) to Pt(-1f, 0f)))!!.single { it.door }
+        near(Pt(.55f, 0f), other.a)
+        assertNull(walls.moved(mapOf(Pt(4f, 0f) to Pt(1f, 0f))))
+        val turned = walls.moved(mapOf(Pt(4f, 0f) to Pt(0f, 4f)))!!.single { it.door }
+        near(Pt(0f, .55f), turned.a)
+        near(Pt(0f, 1.45f), turned.b)
+    }
+
+    @Test
+    fun wallEndingAlongAMovedWallStaysOnIt() {
+        val inner = Wall(Pt(0f, 2f), Pt(4f, 2f))
+        val stub = Wall(Pt(1f, 2f), Pt(1f, 3f))
+        val walls = square + inner + stub
+        val right = mapOf(Pt(4f, 0f) to Pt(6f, 0f), Pt(4f, 4f) to Pt(6f, 4f))
+        assertTrue(Wall(Pt(0f, 2f), Pt(6f, 2f)) in walls.moved(right)!!)
+        val by = Pt(1f, 1f)
+        val all = square.ends().associateWith { it + by }
+        assertTrue(Wall(stub.a + by, stub.b) in walls.moved(all)!!)
+    }
+
+    @Test
+    fun joinedWallsNeverCross() {
+        assertNull(square.moved(mapOf(Pt(4f, 4f) to Pt(-2f, 1f))))
+    }
+
+    @Test
+    fun roomIsTheSmallestClearLoop() {
+        val rooms = square + room(Pt(4f, 0f), Pt(8f, 4f))
+        val both = rooms.resolveOpenings()
+        assertEquals(room(Pt(4f, 0f), Pt(8f, 4f)).ends(), both.roomAt(Pt(6f, 2f))!!.toSet())
+        assertEquals(square.ends(), both.roomAt(Pt(2f, 2f))!!.toSet())
+        assertNull(both.roomAt(Pt(9f, 2f)))
+        assertNull(square.drop(1).roomAt(Pt(2f, 2f)))
+        // Another wall inside makes it unclear which room is meant.
+        assertNull((square + Wall(Pt(2f, 0f), Pt(2f, 4f))).roomAt(Pt(1f, 2f)))
+        // Doors belong to the wall.
+        assertEquals(4, square.insertDoor(Pt(2f, 0f)).roomAt(Pt(2f, 2f))!!.size)
+        // A smaller room against the same wall, from the same corner.
+        val small = square + room(Pt(0f, 0f), Pt(2f, -2f))
+        assertEquals(4, small.roomAt(Pt(1f, -1f))!!.size)
+        assertEquals(square.ends(), small.roomAt(Pt(1f, 1f))!!.toSet())
+    }
+
+    @Test
+    fun snapsToCornerThenWallThenStraightThenGrid() {
+        val from = Pt(6f, 4.1f)
+        assertEquals(Snap(Pt(4f, 4f), SnapTo.Corner), square.snap(Pt(4.2f, 4.1f), .4f, from, true))
+        val side = square.snap(Pt(4.2f, 2.9f), .4f)
+        assertEquals(SnapTo.Side, side.to)
+        near(Pt(4f, 3f), side.p)
+        assertEquals(
+            Snap(Pt(6f, 7.1f), SnapTo.Straight),
+            square.snap(Pt(6.1f, 7f), .4f, from, true),
+        )
+        assertEquals(Snap(Pt(9f, 9f), SnapTo.Grid), square.snap(Pt(9.1f, 8.9f), .4f))
+        near(Pt(9.1f, 8.9f), square.snap(Pt(9.11f, 8.89f), .1f).p)
+        val held = Snap(Pt(4f, 4f), SnapTo.Corner)
+        assertEquals(held, square.snap(Pt(4.5f, 4f), .4f, held = held))
+        assertEquals(SnapTo.Corner, square.snap(Pt(4.3f, 4f), .4f).to)
+        assertTrue(square.snap(Pt(4.5f, 4f), .4f).to != SnapTo.Corner)
+    }
+
+    @Test
+    fun straightLineMeetsAWallWhereItCrosses() {
+        val snap = square.snap(Pt(4.1f, 2.6f), .4f, Pt(7f, 2.4f), true)
+        assertEquals(SnapTo.Side, snap.to)
+        near(Pt(4f, 2.4f), snap.p)
+    }
+
+    @Test
+    fun editorDrawsMovesAndSizesInOneStepEach() {
+        tool = "Wall"
+        val e = editor(square)
+        e.reach = .4f
+        assertTrue(e.begin(Pt(4.1f, .1f)))
+        e.dragTo(Pt(7.1f, .1f))
+        assertEquals("3.00 m · 0° · Straight", e.draft!!.note)
+        assertEquals(square, e.walls)
+        e.end(true)
+        assertEquals(Wall(Pt(4f, 0f), Pt(7f, 0f)), e.walls.last())
+        assertTrue(e.resize(2f, 90f))
+        near(Pt(4f, -2f), e.walls.last().b)
+
+        tool = "Select"
+        e.pick(Pt(2f, 2f))
+        assertTrue(e.isRoom)
+        assertTrue(e.resize(5f, 3f))
+        assertEquals("5.00 m × 3.00 m", e.describe())
+        assertFalse(e.begin(Pt(9f, 9f)))
+        assertTrue(e.begin(Pt(2f, 1f)))
+        e.dragTo(Pt(8f, 8f))
+        e.end(false)
+        assertNull(e.draft)
+        assertEquals("5.00 m × 3.00 m", e.describe())
+    }
+
+    @Test
+    fun joinedWallMovesSidewaysAndRoomCornerStaysSquare() {
+        val e = editor(square)
+        e.reach = .4f
+        e.pick(Pt(4f, 2f))
+        e.begin(Pt(4f, 2f))
+        e.dragTo(Pt(5f, 3f))
+        e.end(true)
+        assertEquals(room(Pt(0f, 0f), Pt(5f, 4f)).ends(), e.walls.ends())
+        e.pick(Pt(2f, 2f))
+        e.begin(Pt(5f, 4f))
+        e.dragTo(Pt(6f, 6f))
+        e.end(true)
+        assertEquals(room(Pt(0f, 0f), Pt(6f, 6f)).ends(), e.walls.ends())
+        assertTrue(e.picked.isRectangle())
+        e.pick(Pt(0f, 3f))
+        assertFalse(e.nudge(Pt(0f, .05f)))
+        assertTrue(e.nudge(Pt(.05f, 0f)))
+        assertTrue(e.walls.roomAt(Pt(2f, 2f))!!.isRectangle())
+    }
+
+    @Test
+    fun deletingARoomKeepsTheWallOfItsNeighbour() {
+        val e = editor((square + room(Pt(4f, 0f), Pt(8f, 4f))).resolveOpenings())
+        e.pick(Pt(2f, 2f))
+        e.remove()
+        assertEquals(4, e.walls.size)
+        assertNotNull(e.walls.roomAt(Pt(6f, 2f)))
+        e.pick(Pt(6f, 0f))
+        e.remove()
+        assertEquals(3, e.walls.size)
+    }
+
+    @Test
+    fun erasedDoorClosesTheWall() {
+        val wall = Wall(Pt(0f, 0f), Pt(4f, 0f))
+        val erased = listOf(wall).insertDoor(Pt(2f, 0f)).erased(Pt(2f, .1f)).single()
+        assertEquals(setOf(wall.a, wall.b), setOf(erased.a, erased.b))
+        assertFalse(erased.door)
+        assertEquals(3, square.erased(Pt(2f, 0f)).size)
+        assertEquals(square, square.erased(Pt(2f, 2f)))
+    }
+}
