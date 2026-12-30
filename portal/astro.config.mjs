@@ -20,7 +20,7 @@ export default defineConfig({
         {label: 'Contributor setup', slug: 'developer'}, {label: 'Architecture', slug: 'developer/architecture'},
         {label: 'Data contracts', slug: 'developer/data-model'}, {label: 'Capture format (experimental)', slug: 'developer/capture-format'}, {label: 'Depth cloud export', slug: 'developer/capture-cloud'}, {label: 'Camera video extraction', slug: 'developer/capture-video'}, {label: 'Tests & release', slug: 'developer/testing-release'}
       ]},
-      {label: 'Validation', items: [{label: 'Synthetic testing', slug: 'heatmap-validation'}, {label: 'Physical protocol', slug: 'walk-validation'}]}
+      {label: 'Validation', items: [{label: 'Synthetic testing', slug: 'heatmap-validation'}, {label: 'Physical protocol', slug: 'walk-validation'}, {label: 'Performance & memory trials', slug: 'performance-validation'}]}
     ],
   })],
 });
