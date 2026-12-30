@@ -312,3 +312,27 @@ six cases, and none declared doors. This is a pipeline sanity check, not a
 full floor plan, real-device measurement, or candidate ranking. Report
 actual runtime/memory for each engine separately (the scorer cannot infer
 them from geometry).
+
+### Controlled spatial sampling profiles
+
+Use the default `--sampling distributed` for the established sparse input,
+`--sampling edges` for only RGB-contrast neighborhoods, and
+`--sampling clustered` for up to four clusters near visible edges.
+The latter two use image luma differences between adjacent pixels (threshold
+8 of 255), a square neighborhood radius 1.5% of the shorter image dimension,
+and for clustered an additional 8% radius around seeded visible edge centers.
+No truth surface labels or depth discontinuities choose edge pixels. They
+try to retain the default distributed sample count but **never fill missing
+samples from outside the eligible regions**. A featureless view can have zero
+measurements. The same per-pixel generated depth noise is used if a pixel is
+selected in two profiles; the region-selection RNG is separate from sensor
+noise. RGB, dense depth/normals, original poses, noise settings and geometry
+are identical across sampling profiles. Each frame reports target and actual
+retained counts; compare those as well as geometry.
+
+These are transparent synthetic stress conditions, not measured ARCore
+point-distribution models. Keep all other settings frozen and run each
+profile as a separate condition across the complete split. The suite
+aggregator rejects mixing profiles. A flat picture may have edge signal at
+the floor/ceiling or furniture boundaries; it does not imply actual phone
+depth is available there. No raw owner recordings are needed for this test.

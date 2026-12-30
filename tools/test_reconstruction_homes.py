@@ -3,7 +3,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from reconstruction_fixture import layout_definition, render, write_fixture, validate_geometry
+from reconstruction_fixture import concentrated_samples, rgb_edge_mask, layout_definition, render, write_fixture, validate_geometry
 from reconstruction_homes import DEVELOPMENT_SEEDS, HELDOUT_SEEDS, TOPOLOGIES, random_definition, split_manifest, pt_distance
 from reconstruction_plan_score import plan_report
 from reconstruction_score import report
@@ -69,6 +69,36 @@ class RandomHomesTest(unittest.TestCase):
             (path/"fixture.json").write_text(json.dumps(actual))
             with self.assertRaisesRegex(ValueError,"geometry"):
                 report(path,[],[.1])
+
+    def test_sampling_profiles_preserve_truth_and_only_measure_edges(self):
+        d=layout_definition("random-11000")
+        position=d["route_xyz_m"][0]
+        yaw,pitch=d["views"][0]
+        args=(position,yaw,48,32,True,False,d["seed"])
+        distributed=render(*args,pitch=pitch,layout="random-11000")
+        edge=render(*args,pitch=pitch,layout="random-11000",sampling="edges")
+        clustered=render(*args,pitch=pitch,layout="random-11000",sampling="clustered")
+        _,near=rgb_edge_mask(distributed["rgb"],48,32)
+        for variant in (edge,clustered):
+            for key in ("rgb","depth","normals","labels","camera_to_anchor","anchor_to_camera"):
+                self.assertEqual(variant[key],distributed[key])
+            self.assertEqual(variant["measurement_target"],distributed["measurement_target"])
+            self.assertLessEqual(variant["measurement_retained"],variant["measurement_target"])
+            self.assertTrue(all(near[i] for i,v in enumerate(variant["sparse"]) if v))
+            self.assertEqual(sum(bool(x) for x in variant["confidence"]),variant["measurement_retained"])
+            for i,v in enumerate(variant["sparse"]):
+                if v and distributed["sparse"][i]:
+                    self.assertEqual(v,distributed["sparse"][i])
+        self.assertGreater(edge["measurement_retained"],0)
+        self.assertLessEqual(clustered["measurement_retained"],edge["measurement_retained"])
+
+    def test_featureless_image_keeps_unknown_rather_than_fill_quota(self):
+        rgb=bytes([128]*8*8*3)
+        samples,confidence=concentrated_samples(rgb,[1000]*64,8,8,10,7,"edges")
+        self.assertEqual(samples,[0]*64)
+        self.assertEqual(confidence,bytes(64))
+        samples,confidence=concentrated_samples(rgb,[1000]*64,8,8,10,7,"clustered")
+        self.assertEqual(samples,[0]*64)
 
     def test_bad_random_id(self):
         for name in ("random--1","random-001","random-2147483648","random-foo"):

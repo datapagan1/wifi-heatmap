@@ -20,8 +20,9 @@ def collect(records,split):
         layout=row["layout"]
         if layout not in expected or layout in result:
             raise ValueError("Unknown or duplicate home in selected split")
-        current=row["condition"]
-        if set(current)!={"width","height","furnished","textured","flat","generator_version","split"}:
+        current=dict(row["condition"])
+        current.setdefault("sampling_profile","distributed")
+        if set(current)!={"width","height","furnished","textured","flat","generator_version","split","sampling_profile"}:
             raise ValueError("Invalid fixture condition")
         if re.fullmatch(r"[0-9a-f]{64}",row["fixture_sha256"]) is None:
             raise ValueError("Invalid fixture digest")

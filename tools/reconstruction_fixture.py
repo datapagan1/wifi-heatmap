@@ -112,7 +112,7 @@ def fixture_condition(manifest):
     """Fixed render/input condition for comparing a split, excluding layout seeds."""
     return {key:manifest[key] for key in ("width","height","furnished","textured","flat")} | {
         "generator_version":manifest.get("generator_version"),
-        "split":manifest.get("split")}
+        "split":manifest.get("split"),"sampling_profile":manifest.get("sampling_profile","distributed")}
 
 
 def wall_face(line, low, high, label, offset=0):
@@ -302,14 +302,68 @@ def intrinsics(width, height):
     return dict(fx=width / 2, fy=width / 2, cx=(width - 1) / 2, cy=(height - 1) / 2)
 
 
-def render(position, yaw, width, height, furnished, textured, seed, *, pitch=0, flat=False, partition_thickness=None, layout="development"):
+def dilate_edges(mask,width,height,radius):
+    """Square local dilation in two linear passes, independent of geometry labels."""
+    horizontal=bytearray(width*height)
+    for y in range(height):
+        offset=y*width
+        running=sum(mask[offset:offset+radius+1])
+        for x in range(width):
+            horizontal[offset+x]=running>0
+            if x+radius+1<width:
+                running+=mask[offset+x+radius+1]
+            if x-radius>=0:
+                running-=mask[offset+x-radius]
+    result=bytearray(width*height)
+    for x in range(width):
+        running=sum(horizontal[y*width+x] for y in range(min(height,radius+1)))
+        for y in range(height):
+            result[y*width+x]=running>0
+            if y+radius+1<height:
+                running+=horizontal[(y+radius+1)*width+x]
+            if y-radius>=0:
+                running-=horizontal[(y-radius)*width+x]
+    return result
+
+
+def rgb_edge_mask(rgb,width,height):
+    luma=[(77*r+150*g+29*b)//256 for r,g,b in zip(rgb[::3],rgb[1::3],rgb[2::3])]
+    mask=bytearray(width*height)
+    for y in range(height):
+        for x in range(width):
+            i=y*width+x
+            if x+1<width and abs(luma[i]-luma[i+1])>=8:
+                mask[i]=mask[i+1]=1
+            if y+1<height and abs(luma[i]-luma[i+width])>=8:
+                mask[i]=mask[i+width]=1
+    return mask,dilate_edges(mask,width,height,max(1,round(min(width,height)*.015)))
+
+
+def concentrated_samples(rgb,noisy,width,height,target,seed,profile):
+    edges,near=rgb_edge_mask(rgb,width,height)
+    rng=random.Random(seed ^ 0x73A5B91D)
+    eligible=[i for i,v in enumerate(near) if v and noisy[i]]
+    if profile=="clustered":
+        centers=[i for i,v in enumerate(edges) if v and noisy[i]]
+        centers=rng.sample(centers,min(4,len(centers)))
+        radius=max(1,round(min(width,height)*.08))
+        eligible=[i for i in eligible if any((i%width-c%width)**2+(i//width-c//width)**2<=radius**2
+                                             for c in centers)]
+    elif profile!="edges":
+        raise ValueError("Unknown sampling profile")
+    selected=set(rng.sample(eligible,min(target,len(eligible))))
+    return [v if i in selected else 0 for i,v in enumerate(noisy)],bytes(
+        192 if i in selected else 0 for i in range(len(noisy)))
+
+
+def render(position, yaw, width, height, furnished, textured, seed, *, pitch=0, flat=False, partition_thickness=None, layout="development", sampling="distributed"):
     calibration = intrinsics(width, height)
     columns, c2w, w2c = pose(position, yaw, pitch)
     surfaces = scene(furnished, partition_thickness, layout)
     lighting = layout_definition(layout).get("lighting") if layout.startswith("random-") else None
     rng = random.Random(seed)
     frame_bias = rng.gauss(0, .035)
-    rgb, depth, normals, labels, sparse, confidence = [], [], [], [], [], []
+    rgb, depth, normals, labels, sparse, confidence, noisy = [], [], [], [], [], [], []
     for y in range(height):
         for x in range(width):
             camera_ray = ((x - calibration["cx"]) / calibration["fx"],
@@ -323,6 +377,7 @@ def render(position, yaw, width, height, furnished, textured, seed, *, pitch=0, 
                 labels.append(0)
                 sparse.append(0)
                 confidence.append(0)
+                noisy.append(0)
                 continue
             z, point, normal, s = hit
             depth.append(round(z * 1000))
@@ -343,15 +398,23 @@ def render(position, yaw, width, height, furnished, textured, seed, *, pitch=0, 
             probability = .22 if textured or s.role != "wall" else .06
             valid = rng.random() < probability
             noise = rng.gauss(0, .02)
-            sparse.append(max(1, round(1000 * (z + frame_bias + noise))) if valid else 0)
+            observed=max(1, round(1000 * (z + frame_bias + noise)))
+            noisy.append(observed)
+            sparse.append(observed if valid else 0)
             confidence.append(192 if valid else 0)
+    target=sum(bool(v) for v in confidence)
+    if sampling!="distributed":
+        sparse,confidence=concentrated_samples(rgb,noisy,width,height,target,seed,sampling)
     return dict(calibration=calibration, camera_to_anchor=c2w, anchor_to_camera=w2c,
                 rgb=bytes(rgb), depth=depth, normals=normals, labels=labels,
-                sparse=sparse, confidence=bytes(confidence), frame_bias_m=frame_bias)
+                sparse=sparse, confidence=bytes(confidence), frame_bias_m=frame_bias,
+                measurement_target=target, measurement_retained=sum(bool(v) for v in confidence))
 
 
 def write_fixture(output, width=128, height=96, furnished=True, textured=False, flat=False,
-                  partition_thickness=None, layout="development"):
+                  partition_thickness=None, layout="development", sampling="distributed"):
+    if sampling not in ("distributed","edges","clustered"):
+        raise ValueError("Unknown sampling profile")
     if not (8 <= width <= 1024 and 8 <= height <= 1024):
         raise ValueError("fixture dimensions must be in [8, 1024]")
     definition = layout_definition(layout)
@@ -359,7 +422,7 @@ def write_fixture(output, width=128, height=96, furnished=True, textured=False, 
     scene(furnished, partition_thickness, layout)  # Validate before creating output.
     output = Path(output)
     output.mkdir()
-    manifest = dict(schema_version=1, synthetic=True, layout=layout, furnished=furnished,
+    manifest = dict(schema_version=1, synthetic=True, layout=layout, sampling_profile=sampling, furnished=furnished,
                     textured=textured, flat=flat, width=width, height=height, wall_height_m=definition["wall_height_m"],
                     door_height_m=definition["door_height_m"], partition_thickness_m=partition_thickness,
                     walls_xz_m=definition["walls_xz_m"], doors_xz_m=definition["doors_xz_m"],
@@ -381,7 +444,7 @@ def write_fixture(output, width=128, height=96, furnished=True, textured=False, 
         for yaw, pitch in definition["views"]:
             frame_id = len(manifest["frames"])
             f = render(position, yaw, width, height, furnished, textured, definition["seed"] + frame_id,
-                       pitch=pitch, flat=flat, partition_thickness=partition_thickness, layout=layout)
+                       pitch=pitch, flat=flat, partition_thickness=partition_thickness, layout=layout, sampling=sampling)
             base = f"frame-{frame_id:03d}"
             files = {k: base + suffix for k, suffix in
                      [("rgb", ".ppm"), ("depth", ".depth"), ("normals", ".normal"),
@@ -396,6 +459,8 @@ def write_fixture(output, width=128, height=96, furnished=True, textured=False, 
                                            elapsed_ns=frame_id * 1_000_000_000,
                                            position_xyz_m=position, yaw_deg=yaw, pitch_deg=pitch, files=files,
                                            synthetic_frame_bias_m=f["frame_bias_m"],
+                                           measurement_target=f["measurement_target"],
+                                           measurement_retained=f["measurement_retained"],
                                            intrinsics=f["calibration"],
                                            camera_to_anchor=f["camera_to_anchor"],
                                            anchor_to_camera=f["anchor_to_camera"]))
@@ -416,6 +481,7 @@ def main():
     parser.add_argument("--layout", default="development",
                         help="development, heldout or random-SEED (see --split-manifest)")
     parser.add_argument("--split-manifest", action="store_true")
+    parser.add_argument("--sampling",choices=("distributed","edges","clustered"),default="distributed")
     args = parser.parse_args()
     if args.split_manifest:
         if args.output is not None:
@@ -424,7 +490,7 @@ def main():
         return
     if args.output is None:
         parser.error("output required")
-    info = write_fixture(args.output, args.width, args.height, not args.empty, args.textured, args.flat, args.partition_thickness, args.layout)
+    info = write_fixture(args.output, args.width, args.height, not args.empty, args.textured, args.flat, args.partition_thickness, args.layout, args.sampling)
     print(f"Generated {len(info['frames'])} synthetic calibrated views.")
 
 

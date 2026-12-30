@@ -12,7 +12,7 @@ def synthetic_scores():
         provenance=dict(layout=layout,fixture_sha256=f"{i:064x}",
                         partition_thickness_m=random_definition(seed)["default_thickness_m"],
                         condition=dict(width=64,height=48,furnished=False,textured=False,flat=False,
-                                       split="development",generator_version=1))
+                                       split="development",generator_version=1,sampling_profile="distributed"))
         surfaces.append(dict(**provenance,sample_voxel_m=.05,thresholds=[
             dict(threshold_m=.1,precision=dict(fraction=None if i==0 else .7+i*.01),
                  visible_coverage=dict(fraction=i*.1))]))
@@ -53,6 +53,10 @@ class SuiteSummaryTest(unittest.TestCase):
         s,p=synthetic_scores()
         a=copy.deepcopy(s)
         a[0]["condition"]["flat"]=True
+        with self.assertRaisesRegex(ValueError,"Mixed render"):
+            summarize("development",a)
+        a=copy.deepcopy(s)
+        a[0]["condition"]["sampling_profile"]="edges"
         with self.assertRaisesRegex(ValueError,"Mixed render"):
             summarize("development",a)
         a=copy.deepcopy(s)
