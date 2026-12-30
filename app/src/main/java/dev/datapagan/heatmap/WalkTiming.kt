@@ -104,7 +104,6 @@ internal class WalkTiming {
         appendLine("Session.update: ${update.summary()}")
         appendLine("App after update: ${app.summary()}")
         appendLine("New camera frame interval: ${cadence.summary()}")
-        appendLine("Planes: horizontal + vertical when active")
         append(
             MODE_NAMES.mapIndexed { i, name -> "$name: ${modeCounts[i]}/$callbacks" }
                 .joinToString(" · ")

@@ -15,6 +15,7 @@ Stand-alone Walk & Scan estimates wall lines in the AR frame and samples the con
 - Move slowly, look toward textured surfaces, and revisit areas that appear incomplete. The live preview shows detected planes; rings flag unmatched wall ends on standalone walks only. These may be doorways, not missing walls that must be closed.
 - The final fitted and tidied wall estimates can differ from the live planes. Depth capture is optional and hardware-dependent; depth can yield more wall evidence, and furniture (especially tall obstacles) may be mistaken for walls.
 - Readings pause when tracking is lost or stale. Reacquire tracking by facing a textured area and moving slowly. If tracking was interrupted before alignment is complete, mark A again, then B, with a fresh pose.
+- If tracking is lost often, open **Tracking report** to see how often, for how long and why. To check whether the app's own work is the cause, turn on **Light camera walk** in Settings and repeat the same route. A light walk measures signal only: it maps no walls or depth, draws no dots or field, does not ping and cannot record. It is a test, so turn it off again to map a floor.
 - If the connection changes to another known SSID, sampling pauses. Roaming between APs on the same SSID is supported, though AP identity may be unavailable.
 - Use Pause/Resume as needed. Check live status and reading count. To keep existing readings before switching to manual, finish the walk instead of discarding it.
 

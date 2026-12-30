@@ -1,5 +1,6 @@
 package dev.datapagan.heatmap
 
+import androidx.activity.compose.setContent
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -42,6 +43,23 @@ class WalkLayoutTest {
     @Test
     @Config(qualifiers = "w360dp-h640dp-mdpi", fontScale = 2f)
     fun panelsStayApartOnSmallPhoneWithLargeType() = panelsStayApart()
+
+    @Test
+    fun lightWalkOffersNothingThatAddsLoad() {
+        ui.runOnUiThread {
+            val vm = ViewModelProvider(ui.activity)[Maps::class.java]
+            val diag = Diagnostics(ui.activity.application)
+            ui.activity.setContent {
+                WalkScreen(vm, Floor("Home", "Attic"), Prefs(lightWalk = true), diag, null, {}, {})
+            }
+        }
+        await("Light walk · signal only")
+        for (heavy in listOf("Record data", "Dots on", "Dots off", "Field on", "Field off")) {
+            ui.onNodeWithText(heavy).assertDoesNotExist()
+        }
+        ui.onNodeWithText("Tracking report").performScrollTo().performClick()
+        ui.onNodeWithText("Light camera walk", substring = true).assertIsDisplayed()
+    }
 
     private fun await(text: String) =
         ui.waitUntil(15000) { ui.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }

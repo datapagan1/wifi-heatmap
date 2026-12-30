@@ -54,7 +54,7 @@ fun WalkScreen(
     var transform by remember {
         mutableStateOf(if (landmarks == null) Registration.identity else null)
     }
-    val walk = remember { Walk(context) { state = it } }
+    val walk = remember { Walk(context, prefs.lightWalk) { state = it } }
     val samples = remember { mutableStateListOf<Sample>() }
     val path = remember { mutableStateListOf<Pt>() }
     val scope = rememberCoroutineScope()
@@ -67,8 +67,8 @@ fun WalkScreen(
     var lastCheckpoint by remember { mutableStateOf(0L) }
     var lastGood by remember { mutableStateOf(state) }
     var signal by remember { mutableStateOf("Waiting for Wi-Fi") }
-    var showSignal by remember { mutableStateOf(true) }
-    var showField by remember { mutableStateOf(true) }
+    var showSignal by remember { mutableStateOf(!walk.light) }
+    var showField by remember { mutableStateOf(!walk.light) }
     val ready = active && !paused && !saving && transform != null
     SideEffect {
         walk.collecting = !paused && !saving
@@ -177,7 +177,8 @@ fun WalkScreen(
                         "${raw.rssi} dBm" + if (raw.rssiPossiblyStale) " · possibly stale" else ""
                     val probe = launch {
                         val start = SystemClock.elapsedRealtimeNanos()
-                        val result = raw.walkPing(prefs.probe) { diag.ping(reading, prefs) }
+                        val result =
+                            raw.walkPing(prefs.probe && !walk.light) { diag.ping(reading, prefs) }
                         val end = SystemClock.elapsedRealtimeNanos()
                         row?.let { recording.complete(it, it.event.probed(result, start, end)) }
                         if (isActive) samples[i] = result.withIdentifiers(prefs.identifiers)
@@ -277,7 +278,9 @@ fun WalkScreen(
                 Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                RecordBar(walk, active && !saving) { choosing = true }
+                if (walk.light)
+                    Text("Light walk · signal only", style = MaterialTheme.typography.bodySmall)
+                else RecordBar(walk, active && !saving) { choosing = true }
                 Text(
                     if (paused) "Paused" else state.message,
                     style = MaterialTheme.typography.titleLarge,
@@ -414,7 +417,7 @@ fun WalkScreen(
                             drawCircle(ink, 8f, center)
                         }
                     }
-                    if (landmarks == null)
+                    if (landmarks == null && !walk.light)
                         Text(
                             if (ends.isNotEmpty())
                                 "Open wall ends (rings): ${ends.size}. May be doorways."
@@ -431,14 +434,14 @@ fun WalkScreen(
                 ) {
                     TextButton({ leave() }, enabled = !saving) { Text("Manual") }
                     if (transform != null) {
-                        if (walk.signalOverlay.renderAvailable)
+                        if (walk.signalOverlay.renderAvailable && !walk.light)
                             FilterChip(
                                 selected = showSignal,
                                 onClick = { showSignal = !showSignal },
                                 label = { Text(if (showSignal) "Dots on" else "Dots off") },
                                 enabled = !saving,
                             )
-                        if (walk.floorOverlay.available)
+                        if (walk.floorOverlay.available && !walk.light)
                             FilterChip(
                                 selected = showField,
                                 onClick = { showField = !showField },
@@ -467,7 +470,10 @@ fun WalkScreen(
             trackingReport = null
             savedReadings?.let {
                 exit()
-                message("Saved $it readings. Check orange wall estimates in Edit.")
+                message(
+                    "Saved $it readings." +
+                        if (walk.light) "" else " Check orange wall estimates in Edit."
+                )
             }
         }
         AlertDialog(

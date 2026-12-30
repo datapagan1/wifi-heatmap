@@ -105,6 +105,11 @@ includes elapsed time so far. These are observed app states, not proof of unseen
   Requested options are not evidence of actual rendering or output. Keep settings unchanged within
   each trial if comparing workloads.
 
+**Light camera walk** in Settings removes most of our own work at once: depth, vertical planes,
+dots, field, signal anchors, ping and recording. It also picks 30 fps with the same camera and image sizes
+if the phone would use more. The report says when a walk was light. If losses drop clearly over
+several matched walks, add the parts back one at a time to find the cause.
+
 Repeat the same short well-lit route with recording off, then Dots/Field off, and record the
 reason counts and timing for each. Compare multiple runs rather than claiming causation from one.
 A recording-and-playback test may be helpful later, but [ARCore playback](https://developers.google.com/ar/develop/java/recording-and-playback/developer-guide)

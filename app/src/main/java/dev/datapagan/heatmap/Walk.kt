@@ -19,6 +19,7 @@ import dev.datapagan.heatmap.capture.depthIntrinsics
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
+import java.util.EnumSet
 import javax.microedition.khronos.egl.EGL10
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.egl.EGLDisplay
@@ -110,6 +111,7 @@ private class Preview {
 private const val EGL_RECORDABLE_ANDROID = 0x3142
 private const val COLOR_BITS = 8
 private const val DEPTH_BITS = 16
+private const val LIGHT_FPS = 30
 
 /**
  * GLSurfaceView's default config (RGB 8/8/8, depth 16, ES2, window), preferably one that a video
@@ -156,8 +158,11 @@ internal object WalkConfig : GLSurfaceView.EGLConfigChooser {
     }
 }
 
-class Walk(private val activity: Activity, val notify: (Tracking) -> Unit) :
-    GLSurfaceView(activity), GLSurfaceView.Renderer {
+class Walk(
+    private val activity: Activity,
+    val light: Boolean = false,
+    val notify: (Tracking) -> Unit,
+) : GLSurfaceView(activity), GLSurfaceView.Renderer {
     private val preview = Preview()
     internal val signalOverlay = SignalOverlay(activity.resources.displayMetrics.density)
     internal val floorOverlay = ArFloorOverlay(signalOverlay)
@@ -231,11 +236,15 @@ class Walk(private val activity: Activity, val notify: (Tracking) -> Unit) :
                 }
                 val ar = Session(activity)
                 session = ar
-                depth = ar.isDepthModeSupported(Config.DepthMode.AUTOMATIC)
-                knownDepthSupport = depth
+                val depthSupport = ar.isDepthModeSupported(Config.DepthMode.AUTOMATIC)
+                knownDepthSupport = depthSupport
+                depth = depthSupport && !light
+                if (light) ar.limitFrameRate()
                 ar.configure(
                     ar.config.apply {
-                        planeFindingMode = Config.PlaneFindingMode.HORIZONTAL_AND_VERTICAL
+                        planeFindingMode =
+                            if (light) Config.PlaneFindingMode.HORIZONTAL
+                            else Config.PlaneFindingMode.HORIZONTAL_AND_VERTICAL
                         if (depth) depthMode = Config.DepthMode.AUTOMATIC
                     }
                 )
@@ -415,7 +424,7 @@ class Walk(private val activity: Activity, val notify: (Tracking) -> Unit) :
                 }
             }
             val signalPosition =
-                if (collecting)
+                if (collecting && !light)
                     signalOverlay.capture(ar, pose, floorOverlay.enabled && floorOverlay.available)
                 else null
             // A successful, fresh pose is the recovery boundary, not a camera state observed
@@ -487,6 +496,21 @@ class Walk(private val activity: Activity, val notify: (Tracking) -> Unit) :
     }
 }
 
+// The same camera and image size at 30 frames a second, if the phone would use more.
+private fun Session.limitFrameRate() {
+    val current = cameraConfig
+    if (current.fpsRange.upper <= LIGHT_FPS) return
+    val filter =
+        CameraConfigFilter(this).setTargetFps(EnumSet.of(CameraConfig.TargetFps.TARGET_FPS_30))
+    getSupportedCameraConfigs(filter)
+        .firstOrNull {
+            it.cameraId == current.cameraId &&
+                it.textureSize == current.textureSize &&
+                it.imageSize == current.imageSize
+        }
+        ?.let { cameraConfig = it }
+}
+
 private fun thermalStatus(context: Context): String =
     when (
         runCatching { context.getSystemService(PowerManager::class.java)?.currentThermalStatus }
@@ -503,11 +527,13 @@ private fun thermalStatus(context: Context): String =
     }
 
 internal fun Walk.trackingReport(context: Context): String =
-    latestTracking.health.summary() +
+    (if (light) "Light camera walk\n" else "") +
+        latestTracking.health.summary() +
         "\n" +
         trackingDurations +
         "\n" +
         cameraTimingInfo +
+        (if (light) "\nPlanes: horizontal" else "\nPlanes: horizontal + vertical") +
         "\n" +
         "Thermal status: ${thermalAtStart ?: "Unavailable"} at start · ${thermalStatus(context)} now\n" +
         timing.summary()
