@@ -134,6 +134,39 @@ class HeatmapPresentationTest {
     }
 
     @Test
+    fun fadedCoverageMatchesFieldAndComparisonUsesWeakerSupport() = runBlocking {
+        val base = Floor("Fixture", "Grid", width = 4f, height = 1f)
+        val before = Survey(samples = listOf(Sample(Pt(.5f, .5f), rssi = -60)))
+        val after = Survey(samples = listOf(Sample(Pt(1.5f, .5f), rssi = -50)))
+        val radius = .94f
+        val p = Pt(1.5f, .5f)
+        val field = Field(Layer.Signal, before.samples, emptyList(), radius)
+        val estimate = field.estimate(p)!!
+        val expectedAlpha = (estimate.support * 255).roundToInt()
+        assertTrue(expectedAlpha in 1..254)
+        val raster = heat(base, before, Layer.Signal, radius, 4)
+        val change = base.compare(after, before, Layer.Signal, radius, 4)
+        assertEquals(expectedAlpha, Color.alpha(raster.image.getPixel(1, 0)))
+        assertEquals(expectedAlpha, Color.alpha(change.image.getPixel(1, 0)))
+        assertEquals(Color.TRANSPARENT, raster.image.getPixel(2, 0))
+        assertEquals(Color.TRANSPARENT, change.image.getPixel(2, 0))
+        val out = ByteArrayOutputStream()
+        png(base, before, null, Layer.Signal, radius, 1f, out)
+        val bytes = out.toByteArray()
+        val exported = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        val color = exported.getPixel(830, 430)
+        val rgb = Layer.Signal.rgb(estimate.value)
+        for (shift in listOf(0, 8, 16)) {
+            val channel = (rgb shr shift) and 255
+            val blended = (255 + (channel - 255) * estimate.support).roundToInt()
+            assertEquals(blended.toDouble(), ((color shr shift) and 255).toDouble(), 5.0)
+        }
+        exported.recycle()
+        raster.image.recycle()
+        change.image.recycle()
+    }
+
+    @Test
     fun filteredPngLimitsHeatAndMarkersAndKeepsFilterOnEmptyLayer() = runBlocking {
         for (layer in listOf(Layer.Signal, Layer.Upload)) {
             val out = ByteArrayOutputStream()

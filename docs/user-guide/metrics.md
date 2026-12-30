@@ -13,7 +13,7 @@ The app reports the Wi-Fi connection the phone actually uses, not every network 
 | Loss | % | Packet loss from the ping probe. |
 | Download, upload | Mbps | Active throughput test over Wi-Fi and the wider network path. |
 
-A low throughput value is not proof of weak radio coverage. A router may ignore ping even when Wi-Fi works. A missing measurement is not a zero result. The estimate uses nearby readings within the configured radius and walls to block interpolation across solid boundaries. It is not a full radio propagation model; wall mistakes, interference and sparse samples can make it inaccurate.
+A low throughput value is not proof of weak radio coverage. A router may ignore ping even when Wi-Fi works. A missing measurement is not a zero result. The estimate blends nearby readings with full influence inside the configured radius and a short fade up to 15% farther away. Confirmed walls block interpolation, while estimated walls reduce influence rather than erase nearby readings. Doors leave an opening. Faded color indicates weaker visual support, not a measured confidence or a weaker signal; markers remain actual readings. It is not a full radio propagation model; wall mistakes, interference and sparse samples can make it inaccurate.
 
 ## Compare two surveys
 

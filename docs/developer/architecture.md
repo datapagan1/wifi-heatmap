@@ -11,7 +11,7 @@ In text: Compose screens collect state from Maps, the persistence-oriented ViewM
 | Area | Source | Responsibility |
 | --- | --- | --- |
 | App navigation | MainActivity.kt, Workspace.kt | Create/open floor, settings, permission requests, editing, survey controls and lifecycle-sensitive UI. |
-| Model & interpolation | Model.kt, Connection.kt, RssiTracker.kt | Floor/survey/sample/wall data, SSID policy, freshness flags, metric layers and inverse-distance field. |
+| Model & interpolation | Model.kt, Field.kt, Connection.kt, RssiTracker.kt | Floor/survey/sample/wall data, SSID policy, freshness flags, metric layers and inverse-distance field. |
 | Measurement | Diagnostics.kt | Android Wi-Fi connection readings and network-bound ping/active throughput; reject changed connection results. |
 | Camera mapping | WalkSupport.kt, Walk.kt, Tracking.kt, WalkScreen.kt | Optional ARCore compatibility, lifecycle and frame tracking, plane/depth capture, fresh pose gating and alignment. |
 | Geometry | Mapping.kt, RawDepthInput.kt, DepthEvidence.kt, EvidenceWalls.kt, WalkGaps.kt, WalkDraft.kt, native evidence.cpp | Separate survey cloud and evidence grid, wall fitting, path vetoes, conservative preview gaps, plan transform and drafts. |
@@ -40,7 +40,7 @@ In text: Compose screens collect state from Maps, the persistence-oriented ViewM
 
 The [full recording format](capture-format.md) is a separate, manually started source stream; ordinary wall estimation does not save raw frames.
 
-**Heatmap:** Field groups valid values spatially by radius. At measured positions use the mean of coincident readings; elsewhere use inverse-distance-squared weights within radius, excluding readings blocked by a solid wall. No candidates yields null, not zero. Raster generation uses a cancellable background coroutine; the display and PNG share metric scale/color and band-label logic. This is a local interpolation heuristic, not a physical propagation simulation.
+**Heatmap:** Field groups valid values spatially by bounded reach. At measured positions use the mean of coincident readings; elsewhere use inverse-distance-squared weights at the configured radius and a smooth 15% shoulder to zero. Confirmed solid walls block; an estimated wall reduces influence to one quarter (even if duplicated), and doors do not block. The strongest contributing sample sets visual opacity, and comparisons use the weaker of both supports. No candidates yields null, not zero. Raster generation uses a cancellable background coroutine; the display and PNG share metric scale/color and band-label logic. This is a local interpolation heuristic, not a physical propagation simulation.
 
 **Threading and persistence:** UI must remain responsive. IO/probes/native processing and raster computation run off the main thread as appropriate. Do not treat optimistic UI state as durable. An ordered full-floor write supersedes older snapshots; per-attempt tokens prevent stale completion from clearing a newer pending write. Keep file cleanup conservative when storage or references are uncertain.
 
