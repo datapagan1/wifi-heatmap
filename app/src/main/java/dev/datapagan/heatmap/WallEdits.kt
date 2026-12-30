@@ -1,16 +1,22 @@
 package dev.datapagan.heatmap
 
 import kotlin.math.abs
+import kotlin.math.max
 
 internal const val JOIN = .01f // metres; wall ends this close are one corner
+private const val ROUNDING = 1e-4f // metres
+private const val MAX_LENGTH = 1000f // metres
 private const val MIN_PIECE = .05f // metres; shorter is not a wall
 private const val HALF = .5f
 private const val ERASE_REACH = .4f // metres
-private const val STRAIGHT_COSINE = .9999f
+internal const val STRAIGHT_COSINE = .9999f
 
 internal infix fun Pt.meets(p: Pt) = (this - p).length() <= JOIN
 
 internal fun Wall.length() = (b - a).length()
+
+internal fun Wall.isSameLine(other: Wall) =
+    (a meets other.a && b meets other.b) || (a meets other.b && b meets other.a)
 
 internal fun Wall.middle() = (a + b) * HALF
 
@@ -43,14 +49,16 @@ internal class Run private constructor(private val pieces: List<Piece>) {
      * keep their width and their distance from the end that stays.
      */
     fun movedTo(to: Pt, end: Pt): Map<Int, Wall>? {
+        val length = (end - to).length()
         val lengths = pieces.map { it.wall.length() }.toMutableList()
-        val change = (end - to).length() - lengths.sum()
+        val change = length - lengths.sum()
         val solid = pieces.filterNot { it.wall.door }
         val stretched = pieces.indexOf(if (end == b) solid.firstOrNull() else solid.lastOrNull())
-        if (abs(change) > JOIN) {
-            if (stretched < 0 || lengths[stretched] + change < MIN_PIECE) return null
-            lengths[stretched] += change
-        }
+        val left = lengths.getOrElse(stretched) { 0f } + change
+        // Not a range check alone: an infinite or undefined length is in no range.
+        val fits = length in 0f..MAX_LENGTH && (abs(change) <= ROUNDING || left >= MIN_PIECE)
+        if (!fits) return null
+        if (stretched >= 0) lengths[stretched] = max(0f, left)
         val total = lengths.sum()
         val stops = lengths.runningFold(0f, Float::plus).map { to + (end - to) * (it / total) }
         val exact = listOf(to) + stops.subList(1, stops.lastIndex) + end
@@ -90,8 +98,8 @@ internal class Run private constructor(private val pieces: List<Piece>) {
 
 /**
  * Moves corners from the keys to the values of [to], with every wall joined there. Walls that end
- * along a moved wall stay on it. Null if a wall would vanish, a door would not fit, or joined walls
- * would newly cross another wall.
+ * along a moved wall stay on it. Null if a wall would vanish, a door would not fit, or a wall would
+ * newly cross another.
  */
 internal fun List<Wall>.moved(to: Map<Pt, Pt>): List<Wall>? {
     val runs = Run.of(this)
@@ -116,38 +124,35 @@ internal fun List<Wall>.moved(to: Map<Pt, Pt>): List<Wall>? {
         moves = changed()
     }
     val new = moves.values.flatMap { it.orEmpty().entries }.associate { it.key to it.value }
-    val fits =
-        null !in moves.values &&
-            (moves.size < 2 || runs.none { it.newlyCrosses(runs, moves.keys, ::place) })
+    val fits = null !in moves.values && moves.keys.none { it.newlyCrosses(runs, ::place) }
     return if (fits) mapIndexed { i, wall -> new[i] ?: wall } else null
 }
 
-private fun Run.newlyCrosses(runs: List<Run>, moving: Set<Run>, place: (Pt) -> Pt) =
-    this in moving &&
-        runs.any {
-            it !== this &&
-                !line.crosses(it.line) &&
-                Wall(place(a), place(b)).crosses(Wall(place(it.a), place(it.b)))
-        }
+private fun Run.newlyCrosses(runs: List<Run>, place: (Pt) -> Pt) = runs.any {
+    it !== this &&
+        !line.crosses(it.line) &&
+        Wall(place(a), place(b)).crosses(Wall(place(it.a), place(it.b)))
+}
 
 // Ends that only touch the other wall, give or take rounding, do not cross it.
-private fun Wall.crosses(other: Wall): Boolean {
+internal fun Wall.crosses(other: Wall): Boolean {
     fun Wall.inner() = direction().let { Wall(a + it * (2 * JOIN), b - it * (2 * JOIN)) }
     val mine = inner()
     return mine.blocks(other.inner().a, other.inner().b)
 }
 
-/** Without the wall or door nearest to [p]. A door cut into a wall leaves the wall closed. */
+/** Without the wall nearest to [p]. A door there becomes wall again, joined to its sides. */
 internal fun List<Wall>.erased(p: Pt): List<Wall> {
     val hit =
         indices.minByOrNull { this[it].distance(p) }?.takeIf { this[it].distance(p) < ERASE_REACH }
             ?: return this
-    val line = if (this[hit].door) Run.of(this).first { hit in it.indices }.indices else emptyList()
+    val isDoor = this[hit].door
+    val line = if (isDoor) Run.of(this).first { hit in it.indices }.indices else emptyList()
     val at = line.indexOf(hit)
-    val beside =
-        listOf(at - 1, at + 1).mapNotNull(line::getOrNull).filter { at >= 0 && !this[it].door }
-    val ends = (beside + hit).flatMap { listOf(this[it].a, this[it].b) }
+    val joined =
+        listOf(at - 1, at + 1).mapNotNull(line::getOrNull).filterNot { this[it].door } + hit
+    val ends = joined.flatMap { listOf(this[it].a, this[it].b) }
     val whole = ends.flatMap { a -> ends.map { Wall(a, it) } }.maxBy { it.length() }
-    return filterIndexed { i, _ -> i != hit && i !in beside } +
-        beside.take(1).map { this[it].copy(a = whole.a, b = whole.b) }
+    val closed = this[joined.first()].copy(a = whole.a, b = whole.b, door = false)
+    return filterIndexed { i, _ -> i !in joined } + listOf(closed).filter { isDoor }
 }

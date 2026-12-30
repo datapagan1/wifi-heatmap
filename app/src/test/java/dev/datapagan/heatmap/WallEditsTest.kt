@@ -70,7 +70,11 @@ class WallEditsTest {
         assertNull(both.roomAt(Pt(9f, 2f)))
         assertNull(square.drop(1).roomAt(Pt(2f, 2f)))
         // Another wall inside makes it unclear which room is meant.
-        assertNull((square + Wall(Pt(2f, 0f), Pt(2f, 4f))).roomAt(Pt(1f, 2f)))
+        assertNull((square + Wall(Pt(2f, 0f), Pt(2f, 3f))).roomAt(Pt(1f, 2f)))
+        assertNull((square + Wall(Pt(1f, -1f), Pt(1f, 9f))).roomAt(Pt(3f, 2f)))
+        // A wall from side to side makes two rooms.
+        val halves = square + Wall(Pt(2f, 0f), Pt(2f, 4f))
+        assertEquals(room(Pt(0f, 0f), Pt(2f, 4f)).ends(), halves.roomAt(Pt(1f, 2f))!!.toSet())
         // Doors belong to the wall.
         assertEquals(4, square.insertDoor(Pt(2f, 0f)).roomAt(Pt(2f, 2f))!!.size)
         // A smaller room against the same wall, from the same corner.
@@ -173,5 +177,84 @@ class WallEditsTest {
         assertFalse(erased.door)
         assertEquals(3, square.erased(Pt(2f, 0f)).size)
         assertEquals(square, square.erased(Pt(2f, 2f)))
+    }
+
+    // One long wall, with a room against its middle.
+    private val long = Wall(Pt(0f, 0f), Pt(4f, 0f))
+    private val against =
+        listOf(Pt(1f, 0f), Pt(1f, 2f), Pt(3f, 2f), Pt(3f, 0f)).zipWithNext { a, b -> Wall(a, b) }
+
+    @Test
+    fun roomAgainstALongerWallIsEditedWithoutLeavingIt() {
+        val e = editor(against + long)
+        e.pick(Pt(2f, 1f))
+        assertEquals(4, e.picked.size)
+        assertTrue(e.nudge(Pt(-.5f, 0f)))
+        assertTrue(Wall(Pt(.5f, 0f), Pt(.5f, 2f)) in e.walls)
+        assertFalse(e.nudge(Pt(0f, .5f)))
+        assertTrue(e.resize(3f, 3f) && e.picked.isRectangle())
+        assertEquals("3.00 m × 3.00 m", e.describe())
+        assertTrue(long in e.walls && e.picked.count { it.y == 0f } == 2)
+        e.pick(Pt(2f, 1f))
+        e.remove()
+        assertEquals(listOf(long), e.walls)
+    }
+
+    @Test
+    fun deletingALargeRoomKeepsTheWallAPartOfWhichIsShared() {
+        val large = room(Pt(0f, 0f), Pt(4f, -4f))
+        val e =
+            editor(large + room(Pt(0f, 0f), Pt(1f, 1f)).filterNot { it.a.y == 0f && it.b.y == 0f })
+        assertEquals(4, e.walls.roomAt(Pt(2f, -2f))!!.size)
+        e.pick(Pt(2f, -2f))
+        e.remove()
+        assertEquals(4, e.walls.size)
+        assertNotNull(e.walls.roomAt(Pt(.5f, .5f)))
+        assertNotNull((large + against).insertDoor(Pt(2f, 0f)).roomAt(Pt(2f, 1f)))
+    }
+
+    @Test
+    fun looseWallNeverNewlyCrossesButMayTouch() {
+        val post = Wall(Pt(1f, 1f), Pt(1f, 3f))
+        val walls = listOf(Wall(Pt(0f, 0f), Pt(2f, 0f)), post)
+        fun at(y: Float) = walls.moved(mapOf(Pt(0f, 0f) to Pt(0f, y), Pt(2f, 0f) to Pt(2f, y)))
+        assertNull(at(2f))
+        assertNull(walls.moved(mapOf(Pt(2f, 0f) to Pt(2f, 4f))))
+        assertNotNull(at(1f))
+        assertNotNull(at(4f))
+    }
+
+    @Test
+    fun hugeSizesAreRefusedAndDoorsNeverStretch() {
+        val big = Float.MAX_VALUE
+        assertNull(listOf(long).moved(mapOf(long.a to Pt(big, big), long.b to Pt(-big, -big))))
+        val e = editor(listOf(long))
+        e.pick(Pt(2f, 0f))
+        for (size in listOf(big, Float.POSITIVE_INFINITY, Float.NaN, 1e6f)) {
+            assertFalse(e.resize(size, 0f))
+        }
+        assertEquals(listOf(long), e.walls)
+        val walls = listOf(long).insertDoor(Pt(2f, 0f), 1f)
+        val door = walls.moved(mapOf(long.b to Pt(4.005f, 0f)))!!.single { it.door }
+        assertEquals(1f, door.length(), 1e-5f)
+        val only = listOf(long.copy(door = true))
+        assertNull(only.moved(mapOf(long.b to Pt(4.005f, 0f))))
+        assertNotNull(only.moved(mapOf(long.a to Pt(0f, 1f), long.b to Pt(4f, 1f))))
+        assertFalse(only.erased(Pt(2f, 0f)).single().door)
+    }
+
+    @Test
+    fun releasingWhereItDoesNotFitChangesNothing() {
+        val e = editor(square)
+        e.reach = .1f
+        e.pick(Pt(4f, 2f))
+        e.begin(Pt(4f, 4f))
+        e.dragTo(Pt(5f, 5f))
+        assertTrue(e.draft!!.walls != square)
+        e.dragTo(Pt(-2f, 1f))
+        assertEquals("Does not fit here", e.draft!!.note)
+        e.end(true)
+        assertEquals(square, e.walls)
+        assertNull(e.draft)
     }
 }

@@ -3,7 +3,6 @@ package dev.datapagan.heatmap
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
-import kotlin.math.roundToInt
 
 private const val RECTANGLE = 4 // corners
 private const val SQUARE_COSINE = .01f
@@ -43,7 +42,28 @@ internal fun List<Pt>.surrounds(p: Pt) =
         (a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x
     } % 2 != 0
 
-private fun List<Pt>.area() = abs(sides().sumOf { it.a.cross(it.b).toDouble() }) / 2
+/**
+ * The wall lines cut where another wall ends on them, each stretch once. A room can then be
+ * followed along part of a longer wall.
+ */
+internal fun List<Wall>.stretches(): List<Wall> {
+    val lines = Run.of(this).map { it.line }
+    val ends = lines.flatMap { listOf(it.a, it.b) }
+    return lines
+        .flatMap { line ->
+            val way = line.direction()
+            (listOf(line.a, line.b) + ends.filter { line.passes(it) })
+                .sortedBy { way.dot(it - line.a) }
+                .zipWithNext(::Wall)
+        }
+        .filter { it.length() > JOIN }
+        .fold(emptyList()) { found, wall ->
+            if (found.any { it.isSameLine(wall) }) found else found + wall
+        }
+}
+
+// Whether [p] is on this wall, but not at one of its ends.
+private fun Wall.passes(p: Pt) = distance(p) <= JOIN && !(a meets p) && !(b meets p)
 
 /**
  * The corners of the room around [p]: the smallest closed loop of joined walls. Null if there is
@@ -51,40 +71,63 @@ private fun List<Pt>.area() = abs(sides().sumOf { it.a.cross(it.b).toDouble() })
  */
 internal fun List<Wall>.roomAt(p: Pt): List<Pt>? {
     val lines = Run.of(this).map { it.line }
-    val ways = lines + lines.map { Wall(it.b, it.a) }
+    val stretches = stretches()
+    val ways = stretches + stretches.map { Wall(it.b, it.a) }
     return ways
-        // Where walls overlap from the same corner, either may belong to the room.
-        .flatMap { listOfNotNull(ways.trace(it, 1), ways.trace(it, -1)) }
+        .mapNotNull { ways.trace(it) }
         .filter { it.surrounds(p) }
-        .minByOrNull { it.area() }
+        .minByOrNull { corners -> // The smallest area, doubled.
+            abs(corners.sides().sumOf { it.a.cross(it.b).toDouble() })
+        }
+        ?.withoutStopsOn(lines)
         ?.takeIf { room ->
             val sides = room.sides()
-            lines.none { wall ->
-                listOf(wall.a, wall.middle(), wall.b).any { q ->
-                    room.surrounds(q) && sides.none { it.distance(q) <= JOIN }
-                }
+            stretches.none { wall ->
+                sides.any { it.crosses(wall) } ||
+                    listOf(wall.a, wall.middle(), wall.b).any { q ->
+                        room.surrounds(q) && sides.none { it.distance(q) <= JOIN }
+                    }
             }
         }
 }
 
+// A point where only the next room's wall ends is not a corner of this one.
+private fun List<Pt>.withoutStopsOn(lines: List<Wall>) = filterIndexed { i, c ->
+    val before = Wall(this[(i + size - 1) % size], c).direction()
+    val after = Wall(c, this[(i + 1) % size]).direction()
+    val straight = before.dot(after) > STRAIGHT_COSINE
+    !straight || lines.none { it.passes(c) && abs(it.direction().dot(before)) > STRAIGHT_COSINE }
+}
+
+/** Whether walls or doors run along every side of the outline through [corners]. */
+internal fun List<Wall>.enclose(corners: List<Pt>): Boolean {
+    val stretches = stretches()
+    return corners.sides().all { side ->
+        // Between two walls that end on this side there is one stretch, or a hole.
+        val stops =
+            (listOf(side.a, side.b) +
+                    stretches.flatMap { listOf(it.a, it.b) }.filter { side.passes(it) })
+                .sortedBy { side.direction().dot(it - side.a) }
+        stops.zipWithNext(::Wall).all { part ->
+            part.length() <= JOIN || stretches.any { it.distance(part.middle()) <= JOIN }
+        }
+    }
+}
+
 // Follows the walls from a corner, always taking the nearest turn, until back at the start.
-private fun List<Wall>.trace(start: Wall, tie: Int): List<Pt>? {
+private fun List<Wall>.trace(start: Wall): List<Pt>? {
     val corners = mutableListOf(start.a)
     var side: Wall? = start
     while (side != null && !(side.b meets start.a) && corners.size < MAX_CORNERS) {
         val from = side
         corners += from.b
         val back = from.direction() * -1f
-        fun turn(next: Wall): Float {
-            val d = next.direction()
-            val angle = atan2(back.cross(d), back.dot(d))
-            return if (angle <= JOIN) angle + FULL_TURN else angle
-        }
         side =
             filter { it.a meets from.b && !(it.b meets from.a) }
-                .minWithOrNull(
-                    compareBy<Wall> { (turn(it) / JOIN).roundToInt() }.thenBy { it.length() * tie }
-                )
+                .minByOrNull {
+                    val angle = atan2(back.cross(it.direction()), back.dot(it.direction()))
+                    if (angle <= 0) angle + FULL_TURN else angle
+                }
     }
     return corners.takeIf { side != null && side.b meets start.a && it.size > 2 }
 }

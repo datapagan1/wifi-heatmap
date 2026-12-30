@@ -69,7 +69,7 @@ class PlanEditor(
     /** Ends the drag. The draft stays on screen until the saved walls arrive in [settle]. */
     fun end(keep: Boolean) {
         drag = null
-        val done = draft?.takeIf { keep }
+        val done = draft?.takeIf { keep && it.walls != walls }
         val new = done?.walls?.resolveOpenings()
         if (new == null || new == walls) draft = null
         else {
@@ -190,9 +190,17 @@ class PlanEditor(
     /** Sets length and angle in degrees of a wall, or width and depth of a rectangular room. */
     fun resize(first: Float, second: Float): Boolean {
         if (isRoom) {
-            val (a, b, opposite) = picked
-            val c = a + Wall(a, b).direction() * first + Wall(b, opposite).direction() * second
-            return applyNow(picked.resized(opposite, c))
+            val room = picked
+            // From whichever corner can stay: one side may be part of a longer wall.
+            return room.indices.any { i ->
+                val (still, next, moving) = List(room.size) { room[(i + it) % room.size] }
+                val (along, across) = if (i % 2 == 0) first to second else second to first
+                val to =
+                    still +
+                        Wall(still, next).direction() * along +
+                        Wall(next, moving).direction() * across
+                applyNow(room.resized(moving, to))
+            }
         }
         fun free(end: Pt) = Run.of(walls).count { it.a meets end || it.b meets end } < 2
         val (a, b) = picked
@@ -209,16 +217,12 @@ class PlanEditor(
     }
 
     private fun apply(to: Map<Pt, Pt>, at: Pt, snap: Snap?): Boolean {
-        val new = walls.moved(to)
         val corners = picked.map { to[it] ?: it }
+        // A room can use part of a longer wall, which it must not leave behind.
+        val new = walls.moved(to)?.takeIf { !isRoom || it.enclose(corners) }
         draft =
             if (new != null) Draft(new, corners, at, snap, describe(corners, snap))
-            else
-                (draft ?: Draft(walls, picked, at, null, "")).copy(
-                    at = at,
-                    snap = null,
-                    note = "Does not fit here",
-                )
+            else Draft(walls, picked, at, null, "Does not fit here")
         return new != null
     }
 
@@ -226,22 +230,24 @@ class PlanEditor(
     private fun parts(): List<Run> {
         val sides = if (isRoom) picked.sides() else picked.zipWithNext(::Wall)
         return Run.of(walls).filter { run ->
-            sides.any {
-                (it.a meets run.a && it.b meets run.b) || (it.a meets run.b && it.b meets run.a)
-            }
+            sides.any { it.isSameLine(run.line) }
         }
     }
 
-    private fun Wall.dividesRooms(): Boolean {
-        val side = Pt(-direction().y, direction().x) * MIN_SIZE
-        val middle = middle()
-        return walls.roomAt(middle + side) != null && walls.roomAt(middle - side) != null
+    // On any stretch: the next room may use only part of this wall.
+    private fun Run.dividesRooms(): Boolean {
+        val way = line.direction()
+        val side = Pt(-way.y, way.x) * MIN_SIZE
+        return walls
+            .stretches()
+            .map { it.middle() }
+            .filter { line.distance(it) <= JOIN }
+            .any { walls.roomAt(it + side) != null && walls.roomAt(it - side) != null }
     }
 
     fun remove() {
         // A wall shared with the next room stays.
-        val gone =
-            parts().filterNot { isRoom && it.line.dividesRooms() }.flatMap { it.indices }.toSet()
+        val gone = parts().filterNot { isRoom && it.dividesRooms() }.flatMap { it.indices }.toSet()
         picked = emptyList()
         commit(walls.filterIndexed { i, _ -> i !in gone })
     }
