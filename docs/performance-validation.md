@@ -121,6 +121,24 @@ mark it unavailable. Do not substitute system properties or emulator numbers. Re
 memory class if known, timings, initial/final thermal state, actual file sizes and whether
 failure left existing floors and files untouched. No release authorization follows from this test.
 
+The device suite also includes a moderate real-floor regression: three 180,000-point
+synthetic scans (6,480,000 geometry bytes), an independent Wi-Fi-only survey, a plan PNG,
+walls, timestamps and synthetic identifiers. It uses the actual app backup/restore and
+native KDF, rejects a wrong passphrase and a modified authentication tag without adding
+floor records or files, and verifies that the restored floor has distinct IDs, redacted
+identifiers, identical geometry and image SHA-256, and is readable through a new store
+instance. It cleans up only its own unique test property. Run on a **disposable
+emulator/test profile, never a personal installation**:
+
+```sh
+adb shell am instrument -w -e class \
+  'dev.datapagan.heatmap.BackupFloorDeviceTest#encryptsAndRestoresAnEntireFloorWithoutPartialImport' \
+  dev.datapagan.heatmap.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+This uses a local file URI and does not exercise the document picker/provider, another
+phone, or the near-64 MiB real-floor memory limit. Those physical release gates remain.
+
 ## Foreground capture trial
 
 Once the live feed lands, use the same non-private route and initial device conditions with
