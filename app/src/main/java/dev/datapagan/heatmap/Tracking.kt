@@ -127,3 +127,26 @@ internal class TrackingHealth {
             else -> "Reacquiring tracking · face a textured area and move slowly"
         }
 }
+
+/** Every new camera frame's ARCore state, which the 150 ms survey samples cannot show. */
+internal class CameraStates {
+    private var tracked = 0
+    private var paused = 0
+    private var drops = 0
+    private var last = false
+
+    /** Initializing again after a deliberate pause is not a drop. */
+    @Synchronized
+    fun resume() {
+        last = false
+    }
+
+    @Synchronized
+    fun add(tracking: Boolean) {
+        if (tracking) tracked++ else paused++
+        if (last && !tracking) drops++
+        last = tracking
+    }
+
+    @Synchronized fun summary() = "Frames tracked: $tracked · not tracked: $paused · drops: $drops"
+}
