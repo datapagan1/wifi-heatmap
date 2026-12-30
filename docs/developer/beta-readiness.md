@@ -1,0 +1,87 @@
+# Beta readiness and device evidence
+
+This is the decision record for [#40](https://github.com/datapagan1/wifi-heatmap/issues/40),
+not an approval to distribute. A green build establishes automated behavior, not physical
+radio accuracy, AR tracking, or phone compatibility. Keep the stable decision separate
+([#41](https://github.com/datapagan1/wifi-heatmap/issues/41)).
+
+## Evidence at the current development checkpoint
+
+Baseline: main [b11a4c2](https://github.com/datapagan1/wifi-heatmap/tree/b11a4c2b2ff4eb7d22e5ea2b1ee0345c4467d97afc7647c9dd786e157601cc3d),
+December 30. This is a **development checkpoint**, not a signed release candidate.
+The following reviewed PR checks passed; rerun the enabled checks against the actual candidate
+and record its revision, build type, version and artifact digest.
+
+| Evidence | What it establishes | What it does not establish |
+| --- | --- | --- |
+| [#172 device checks](https://github.com/datapagan1/wifi-heatmap/actions/runs/52659368190) | Actual API 29, 31, 33, 35, 37.0 emulators: 10 tests each, including native and manual fallback. | Live ARCore, RF accuracy, thermal profile, real system-bar and camera overlays. |
+| [#173 device checks](https://github.com/datapagan1/wifi-heatmap/actions/runs/52657286497) | Real Android encrypted floor backup and restore, wrong passphrase/tag refusal, image and geometry hashes, stored reload and synthetic cleanup. All five emulators passed; 576 MiB large heap reported. | Real-document-provider UX, fresh installation on another phone, near-64 MiB **floor** backup on a constrained device. |
+| [#172 Android CI](https://github.com/datapagan1/wifi-heatmap/actions/runs/52659368212) and [security](https://github.com/datapagan1/wifi-heatmap/actions/runs/52659368194) | Quality, unit/UI, lint, unsigned release build, dependency controls; CodeQL was disabled. | Production signing, no known product defects, legal or distribution clearance. |
+| [#174 host checks](https://github.com/datapagan1/wifi-heatmap/actions/runs/52657875960) | Validated capture prefix, source coverage, native timestamp spans and explicit pose links; 59 Python tests. | Continuous acquisition, synchronized clocks or spatial accuracy on a phone. |
+| [#159 update rehearsal](https://github.com/datapagan1/wifi-heatmap/pull/159) | Throwaway-key update retains a floor; wrong key refused on API 29 and 37.0. | Production keys, upgrade from an actual older version or physical install. |
+
+## Physical and owner gates
+
+The linked issues are the acceptance authority. Each row remains **pending** until its
+app revision, actual device and result are recorded. Evidence from a different commit is
+not automatically credited to a newer candidate; record a reviewed impact decision or rerun. An unavailable source is not a
+successful measurement; a deliberately limited workflow may be a beta scope decision,
+but not a hidden failure. Keep reproducible faults as linked issues.
+
+| Gate | Trial still required |
+| --- | --- |
+| Saved state and recovery: [#17](https://github.com/datapagan1/wifi-heatmap/issues/17) | On a synthetic calibrated floor, process-kill/reopen, Keep and Discard, normal Finish; verify earlier surveys, walls, scale and last durable checkpoint. |
+| AR placement, rooms, geometry: [#23](https://github.com/datapagan1/wifi-heatmap/issues/23), [#24](https://github.com/datapagan1/wifi-heatmap/issues/24), [#69](https://github.com/datapagan1/wifi-heatmap/issues/69), [#165](https://github.com/datapagan1/wifi-heatmap/issues/165) | [Measured walk route](../walk-validation.md) on at least two supported phones, with and without Depth where possible; check standalone/aligned drift, actual image/texture/depth dimensions where observable, wall/door and distance error. Agree tolerances before judging. |
+| Radio: [#25](https://github.com/datapagan1/wifi-heatmap/issues/25), [#26](https://github.com/datapagan1/wifi-heatmap/issues/26), [#47](https://github.com/datapagan1/wifi-heatmap/issues/47) | Controlled local endpoint and roaming with identifiers disabled: compare actual throughput/latency/loss, rejected probes, consent, timeout and data caps; same-SSID multi-AP, different-SSID refusal, unknown/redacted uncertainty and no mobile fallback. |
+| Portable recovery: [#30](https://github.com/datapagan1/wifi-heatmap/issues/30), [#150](https://github.com/datapagan1/wifi-heatmap/issues/150), [#39](https://github.com/datapagan1/wifi-heatmap/issues/39) | [Near-limit full-floor trial](../performance-validation.md#encrypted-backup-memory-and-recovery-gate), actual provider/secure UI, wrong passphrase/tag, clean test-profile reinstall and second phone, new IDs, no partial store, no weaker cryptography. New floor exports are encrypted; legacy ZIP is restore-only. |
+| Accessible operation: [#34](https://github.com/datapagan1/wifi-heatmap/issues/34), [#40](https://github.com/datapagan1/wifi-heatmap/issues/40) | [Actual TalkBack walkthrough](../user-guide/manual-and-import.md#use-the-floor-plan-with-talkback), spoken units and visible focus, place/inspect points and walls; large text, portrait/landscape, themes, wallpaper and system bars; no clipping or unreadable controls. Desktop keyboard/pointer/fold follow-up [#157](https://github.com/datapagan1/wifi-heatmap/issues/157) is separately deferred. |
+| Privacy and distribution: [#37](https://github.com/datapagan1/wifi-heatmap/issues/37) | [Technical review](privacy-release-review.md): permissions denied/granted, local deletion, ordinary export disclosure and provider traffic with synthetic data; actual signed artifact/license inventory, current ARCore notice requirements and owner-approved distribution disclosures. |
+| Release rehearsal: [#38](https://github.com/datapagan1/wifi-heatmap/issues/38) | Owner-authorized candidate signature/checksum and exact package/SDK/permissions; safe clean install and upgrade on oldest/newest supported variants. Owner alone manages production signing key and its safe backup; no actual older released build exists at this checkpoint; record that gap. |
+| Long-survey reliability: [#39](https://github.com/datapagan1/wifi-heatmap/issues/39) | [Physical performance trial](../performance-validation.md): repeat manual and AR modes, memory/thermal/battery, frame and checkpoint latency, low storage and background. A real constrained phone must handle valid encrypted backups safely. |
+| Live field: [#92](https://github.com/datapagan1/wifi-heatmap/issues/92), [#98](https://github.com/datapagan1/wifi-heatmap/issues/98) | [Overlay trial](../walk-validation.md#live-ar-signal-view-separate-visualperformance-check): measured/stale dots, estimated transparent field, tracking interruption/recovery, recentering and legibility. No directional RF imaging or occlusion claims. |
+| Recordings: [#151](https://github.com/datapagan1/wifi-heatmap/issues/151) | [Capture trial](../performance-validation.md#foreground-capture-trial): source state, opt-outs, stop/background, drops, storage exhaustion, thermal behavior, valid-prefix recovery, private storage, deliberate export/delete; real ARCore texture orientation and depth/video concurrency once camera video is available. The current baseline explicitly marks video unavailable. Floor backups are encrypted; research recordings are not encrypted. |
+
+Use the [bug-report form](../user-guide/index.md#report-a-bug) with synthetic text only to test
+the signed-in GitHub prefill and offline share; close without submitting. Verify failed/cancelled
+exports with an actual provider. Do not clear the user's personal installation, alter its heap
+limits, fill its storage, publish logs or upload a real recording for these trials.
+
+## Device matrix
+
+Android API 29 is the declared minimum. The
+[ARCore Depth catalog](../user-guide/arcore-depth-devices.md) describes vendor/API availability,
+not app validation. The Galaxy S24+ is listed for Depth; that is not proof of actual app support.
+Use a real test phone with Depth, another supported phone (preferably without Depth or with
+Depth disabled for the fallback), and a constrained-memory device for the backup gate.
+The same phone can satisfy multiple roles only when actually tested.
+
+Duplicate this blank row for each physical model/OS/runtime combination and candidate:
+
+| Model / variant | Android / API | Build / revision | ARCore / Depth | Manual | Walk and field | Backup | Capture | Evidence / limitations |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Not yet tested | Not recorded | Not recorded | Not verified | Pending | Pending | Pending | Pending | No physical result at checkpoint |
+
+For each feature use **pass**, **fail**, **limited** (describe the limitation), **unavailable**
+(relevant hardware/runtime confirmed absent), or **not tested**. Record actual camera/location
+permissions, ARCore runtime version if present, build type/version/commit and a sanitized issue
+or result link. Do not label a vendor-listed device app-supported until the corresponding workflow
+passes. Do not publish device serials, Wi-Fi names/BSSIDs, personal plans or recordings.
+
+For an individual gate, record one sanitized evidence row:
+
+| Issue / trial | Tested commit / version / build | Device | Result | Evidence or limitation |
+| --- | --- | --- | --- | --- |
+| #40 example (template only) | Not recorded | Not recorded | Not tested | No result |
+
+## Owner decision
+
+- Candidate version, revision and artifact digest: pending.
+- Physical evidence and confirmed limits: pending.
+- Outstanding failures, explicitly deferred scope and mitigation: pending.
+- Proposed beta channel and feedback process: pending owner decision.
+- Owner go / no-go and date: **not decided**.
+
+A beta approval does not authorize distribution, signing credentials or publication.
+Publishing the documentation portal ([#83](https://github.com/datapagan1/wifi-heatmap/issues/83))
+is also an owner-only decision.
+Stable approval follows actual beta feedback and a separate owner decision in #41.

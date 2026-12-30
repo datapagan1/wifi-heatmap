@@ -141,19 +141,34 @@ phone, or the near-64 MiB real-floor memory limit. Those physical release gates 
 
 ## Foreground capture trial
 
-Once the live feed lands, use the same non-private route and initial device conditions with
-capture off and with all supported capture sources enabled. Repeat with camera video disabled
-and with raw/smoothed depth disabled separately. The independent switches must actually stop
+Use the same non-private route and initial device conditions with capture off and with all
+supported capture sources enabled. Repeat with camera video disabled once an encoder is
+available, and with raw/smoothed depth disabled separately. An unavailable video source
+is not a successful camera-video trial. The independent switches must actually stop
 their sources; disabled, permission denied and unsupported differ from a zero-count enabled
 stream. Video is camera-only; no audio or bundled ARCore sensor/location side track. Do not
 share the raw dataset. Inspect local aggregate counts, initial statuses, drops, video clip
 and keyframe recovery, unlinked or unresolved poses, depth/feature/plane availability, disk
 growth and sampled memory. Record actual observed rate over elapsed time, not the requested
-rate. A foreground pause/stop must end recording and release resources. On an authorized
-disposable test profile, interrupt once and verify recoverable indexed prefixes without
+rate. Pausing the survey inside the foreground walk does not stop a separately requested
+recording, as disclosed on screen. Stop recording, leave the walk/app or lock the phone: the
+recording must stop, release resources and never restart automatically. Already accepted
+observations may drain, but no new observations may be admitted after the logical stop.
+On an authorized disposable test profile, interrupt once and verify recoverable indexed prefixes without
 invented samples; no forced storage filling. Compare throughput, frame delivery and thermal
 state against the non-capture run. Simultaneous depth/video capability requires actual phone
 evidence; emulator and synthetic codec trials cannot prove it.
+
+After an explicit local export, extract the run in a private test directory and use:
+
+```sh
+python3 tools/capture_reader.py /path/to/recording --timing
+```
+
+This validates the recovered prefix and reports aggregate acquisition spans, source states,
+counts and drops, native timestamp spans, and recorded pose-link availability/age. It does
+not establish synchronized source clocks, actual continuous coverage or physical accuracy.
+See the [format and diagnostic limitations](developer/capture-format.md#host-reader).
 
 ## Candidate budgets (agreed provisional, not measured)
 

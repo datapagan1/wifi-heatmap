@@ -19,6 +19,8 @@ Synthetic model fixtures: [heatmap validation](../heatmap-validation.md). Physic
 
 ## Releases
 
+For the candidate decision, use the [beta readiness evidence matrix](beta-readiness.md).
+
 Before beta or stable distribution, complete the [privacy and distribution review](privacy-release-review.md), including the external-provider and runtime-license inventory.
 
 Follow the [release checklist and owner setup](https://github.com/datapagan1/wifi-heatmap/blob/main/CONTRIBUTING.md#releases). Only the owner authorizes a release, tag and credential setup; do not expose private signing keys, enable release flags or upload to Google Play on a routine change. Updates from a real older release remain untested until one exists ([#38](https://github.com/datapagan1/wifi-heatmap/issues/38)). Verify checksums and signing provenance for released artifacts.
