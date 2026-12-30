@@ -17,7 +17,7 @@ See [CONTRIBUTING.md](https://github.com/datapagan1/wifi-heatmap/blob/main/CONTR
 
 ## Forking and renaming
 
-The package/application ID `dev.datapagan.heatmap` is used outside the Gradle application configuration. If you change it, review Kotlin package/manifest declarations, the native JNI function name in `app/src/main/jni/walls.cpp`, the package checks in `ci/release-build`, instrumentation target in `ci/emulator`, package-specific permissions in `ci/permissions.txt`, and the Play package setting in `.github/workflows/release.yml`. Re-run native, permission, and release checks; use your own signing identity and do not assume installations under another ID can read existing private app data.
+The package/application ID `dev.datapagan.heatmap` is used outside the Gradle application configuration. If you change it, review Kotlin package/manifest declarations, the native JNI function names in `app/src/main/jni/*.cpp`, the package checks in `ci/release-build`, instrumentation target in `ci/emulator`, package-specific permissions in `ci/permissions.txt`, and the Play package setting in `.github/workflows/release.yml`. Re-run native, permission, and release checks; use your own signing identity and do not assume installations under another ID can read existing private app data.
 
 ## First contribution
 

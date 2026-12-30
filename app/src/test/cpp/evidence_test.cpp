@@ -1,0 +1,243 @@
+// Simulated camera walks through random furnished homes. Not a model of any particular phone.
+#include <algorithm>
+#include <array>
+#include <cassert>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <map>
+#include <random>
+#include <utility>
+#include <vector>
+std::vector<float> extractEvidence(const std::vector<float>& cells, const std::vector<float>& path);
+
+namespace {
+constexpr float kPi = 3.14159265f;
+struct P { float x, y; };
+struct Seg { P a, b; float h = 2.4f; };
+struct Setup { int furniture; float noise, dropout, drift; const char* name; };
+
+float len(P a, P b) { return std::hypot(b.x-a.x, b.y-a.y); }
+float away(P q, const Seg& s) {
+    const float dx = s.b.x-s.a.x, dy = s.b.y-s.a.y;
+    const float t = std::clamp(((q.x-s.a.x)*dx+(q.y-s.a.y)*dy)/(dx*dx+dy*dy), 0.f, 1.f);
+    return std::hypot(q.x-s.a.x-t*dx, q.y-s.a.y-t*dy);
+}
+float side(P a, P b, P p) { return (b.x-a.x)*(p.y-a.y)-(b.y-a.y)*(p.x-a.x); }
+bool cuts(const Seg& s, const Seg& t) {
+    return side(s.a,s.b,t.a)*side(s.a,s.b,t.b) < 0 && side(t.a,t.b,s.a)*side(t.a,t.b,s.b) < 0;
+}
+
+struct Home {
+    std::mt19937 rng;
+    std::vector<Seg> walls, all;
+    std::vector<P> way;
+    std::map<std::pair<int,int>, std::array<float,9>> grid;
+    std::vector<float> path;
+    explicit Home(unsigned seed) : rng(seed) {}
+    float uniform(float a, float b) { return std::uniform_real_distribution<float>(a,b)(rng); }
+    float normal(float s) { return s > 0 ? std::normal_distribution<float>(0,s)(rng) : 0; }
+
+    P wallWithDoor(P a, P b) {
+        const float n = len(a,b), t = uniform(.35f, n-1.25f);
+        auto at = [&](float d) { return P{a.x+(b.x-a.x)*d/n, a.y+(b.y-a.y)*d/n}; };
+        walls.push_back({a, at(t)}); walls.push_back({at(t+.9f), b});
+        return at(t+.45f);
+    }
+    // Two rows of two or three rooms, with a loop through all of them.
+    void rooms() {
+        const int n = uniform(0,1) < .5f ? 2 : 3;
+        std::vector<float> x{0};
+        for (int i = 0; i < n; ++i) x.push_back(x.back()+uniform(2.4f,4));
+        const float m = uniform(2.4f,3.8f), top = m+uniform(2.4f,3.8f), w = x.back();
+        walls = {{{0,0},{w,0}}, {{w,0},{w,top}}, {{w,top},{0,top}}, {{0,top},{0,0}}};
+        std::vector<P> low, high, across;
+        for (int i = 1; i < n; ++i) {
+            low.push_back(wallWithDoor({x[size_t(i)],0},{x[size_t(i)],m}));
+            high.push_back(wallWithDoor({x[size_t(i)],m},{x[size_t(i)],top}));
+        }
+        for (int i = 0; i < n; ++i) across.push_back(wallWithDoor({x[size_t(i)],m},{x[size_t(i)+1],m}));
+        auto mid = [&](int i, bool up) { return P{(x[size_t(i)]+x[size_t(i)+1])/2, up ? (m+top)/2 : m/2}; };
+        way = {mid(0,false)};
+        for (int i = 1; i < n; ++i) { way.push_back(low[size_t(i)-1]); way.push_back(mid(i,false)); }
+        way.push_back(across.back()); way.push_back(mid(n-1,true));
+        for (int i = n-1; i > 0; --i) { way.push_back(high[size_t(i)-1]); way.push_back(mid(i-1,true)); }
+        way.push_back(across.front()); way.push_back(way.front());
+    }
+    std::vector<P> steps() const {
+        std::vector<P> out;
+        for (size_t i = 1; i < way.size(); ++i) {
+            const int n = std::max(2, int(len(way[i-1],way[i])/.08f));
+            for (int k = 0; k < n; ++k) out.push_back({way[i-1].x+(way[i].x-way[i-1].x)*float(k)/float(n),
+                                                       way[i-1].y+(way[i].y-way[i-1].y)*float(k)/float(n)});
+        }
+        return out;
+    }
+    void furnish(int count) {
+        all = walls;
+        const auto route = steps();
+        for (int k = 0, tries = 0; k < count && tries < 500; ++tries) {
+            const P c{uniform(.4f,walls[0].b.x-.4f), uniform(.4f,walls[1].b.y-.4f)};
+            const float w = uniform(.3f,1.6f), d = uniform(.15f,.7f), h = uniform(.5f,1.95f);
+            // Most furniture is square to the walls.
+            const float t = uniform(0,1) < .7f ? (uniform(0,1) < .5f ? 0 : kPi/2) : uniform(0,kPi);
+            if (std::any_of(route.begin(),route.end(),[&](P p) { return len(p,c) < .35f+std::max(w,d)/2; })) continue;
+            ++k;
+            std::array<P,4> box{{{-w/2,-d/2},{w/2,-d/2},{w/2,d/2},{-w/2,d/2}}};
+            for (auto& p : box) p = {c.x+p.x*std::cos(t)-p.y*std::sin(t), c.y+p.x*std::sin(t)+p.y*std::cos(t)};
+            for (size_t i = 0; i < 4; ++i) all.push_back({box[i], box[(i+1)%4], h});
+        }
+    }
+    void turn(float t) {
+        auto f = [&](P p) { return P{p.x*std::cos(t)-p.y*std::sin(t), p.x*std::sin(t)+p.y*std::cos(t)}; };
+        for (auto* list : {&walls,&all}) for (auto& s : *list) { s.a = f(s.a); s.b = f(s.b); }
+        for (auto& p : way) p = f(p);
+    }
+    // The camera looks ahead and sweeps to both sides. Each image counts once per cell, see #198.
+    void scan(const Setup& o) {
+        const auto route = steps();
+        P slip{0,0}; float twist = 0;
+        constexpr int across = 32, down = 18;
+        for (size_t k = 0; k < route.size(); ++k) {
+            const P eye = route[k], next = route[(k+3)%route.size()];
+            const float yaw = std::atan2(next.y-eye.y,next.x-eye.x)+1.3f*std::sin(float(k)*.12f);
+            slip.x += normal(o.drift*.004f); slip.y += normal(o.drift*.004f); twist += normal(o.drift*.0015f);
+            const P seen{eye.x+slip.x, eye.y+slip.y};
+            path.insert(path.end(), {float(k > route.size()/2 ? 1 : 0), seen.x, seen.y});
+            std::map<std::pair<int,int>, std::array<float,9>> image;
+            const float bias = normal(o.noise*.5f);
+            for (int i = 0; i < across; ++i) {
+                const float turn = (float(i)/(across-1)-.5f)*1.1f, t = yaw+turn;
+                const P d{std::cos(t),std::sin(t)}, e{std::cos(t+twist),std::sin(t+twist)};
+                std::vector<std::pair<float,float>> ahead; // range, height
+                for (const auto& s : all) {
+                    const P w{s.b.x-s.a.x,s.b.y-s.a.y}, q{s.a.x-eye.x,s.a.y-eye.y};
+                    const float den = d.x*w.y-d.y*w.x;
+                    if (std::abs(den) < 1e-6f) continue;
+                    const float r = (q.x*w.y-q.y*w.x)/den, at = (q.x*d.y-q.y*d.x)/den;
+                    if (r > .05f && at >= 0 && at <= 1) ahead.push_back({r,s.h});
+                }
+                std::sort(ahead.begin(),ahead.end());
+                for (int j = 0; j < down; ++j) {
+                    const float slope = std::tan(-.65f+1.1f*float(j)/(down-1));
+                    float r = slope < 0 ? 1.5f/-slope : .9f/std::max(slope,1e-3f); // floor or ceiling
+                    for (const auto& [range,top] : ahead)
+                        if (range < r && 1.5f+range*slope <= top) { r = range; break; }
+                    r *= 1+bias; r += normal(o.noise*r*r/3);
+                    if (r < .25f || r > 3 || uniform(0,1) < o.dropout) continue;
+                    auto cell = [&](float n) { return std::pair{int(std::floor((seen.x+e.x*n)/.05f)),int(std::floor((seen.y+e.y*n)/.05f))}; };
+                    for (float n = .2f; n < r-.15f-.05f*r; n += .04f) {
+                        const float h = 1.5f+n*slope;
+                        if (h < .3f || h > 2.35f) continue;
+                        auto& w = image[cell(n)][8]; w = std::max(w,1/(1+n*n/4));
+                    }
+                    const float h = 1.5f+r*slope;
+                    if (h < 0 || h >= 2) continue;
+                    auto& w = image[cell(r)][size_t(h/.25f)]; w = std::max(w,1/(1+r*r/4));
+                }
+            }
+            for (const auto& [at,w] : image) for (size_t i = 0; i < 9; ++i) grid[at][i] += w[i];
+        }
+    }
+    std::vector<float> cells() const {
+        std::vector<float> out;
+        for (const auto& [at,w] : grid) {
+            out.push_back(float(at.first)); out.push_back(float(at.second));
+            out.insert(out.end(),w.begin(),w.end());
+        }
+        return out;
+    }
+};
+
+struct Score { float found, wrong, seen; int crossed; size_t lines; }; // shares of the true wall length
+Score score(const Home& home, float near) {
+    std::vector<Seg> got;
+    const auto w = extractEvidence(home.cells(),home.path);
+    for (size_t i = 0; i+4 <= w.size(); i += 4) got.push_back({{w[i],w[i+1]},{w[i+2],w[i+3]}});
+    auto covered = [&](const std::vector<Seg>& list, const std::vector<Seg>& by) {
+        float yes = 0, total = 0;
+        for (const auto& s : list) {
+            const int n = std::max(2,int(len(s.a,s.b)/.05f));
+            for (int i = 0; i < n; ++i) {
+                const float t = (float(i)+.5f)/float(n), d = len(s.a,s.b)/float(n);
+                const P p{s.a.x+(s.b.x-s.a.x)*t,s.a.y+(s.b.y-s.a.y)*t};
+                total += d;
+                if (std::any_of(by.begin(),by.end(),[&](const Seg& o) { return away(p,o) < near; })) yes += d;
+            }
+        }
+        return std::pair{yes,total};
+    };
+    const auto [found,truth] = covered(home.walls,got);
+    const auto [right,drawn] = covered(got,home.walls);
+    // What the camera saw of each wall at 1.25 m or higher, the most any extractor could find.
+    float seen = 0;
+    for (const auto& s : home.walls) {
+        const int n = std::max(2,int(len(s.a,s.b)/.05f));
+        for (int i = 0; i < n; ++i) {
+            const float t = (float(i)+.5f)/float(n);
+            const int x = int(std::floor((s.a.x+(s.b.x-s.a.x)*t)/.05f)), y = int(std::floor((s.a.y+(s.b.y-s.a.y)*t)/.05f));
+            bool hit = false;
+            for (int dx = -2; dx <= 2; ++dx) for (int dy = -2; dy <= 2; ++dy) {
+                const auto c = home.grid.find({x+dx,y+dy});
+                hit = hit || (c != home.grid.end() && c->second[5]+c->second[6]+c->second[7] > 0);
+            }
+            seen += hit ? len(s.a,s.b)/float(n) : 0;
+        }
+    }
+    int crossed = 0;
+    for (const auto& s : got) {
+        bool hit = false;
+        for (size_t i = 3; i < home.path.size(); i += 3)
+            hit = hit || (home.path[i] == home.path[i-3] && cuts(s,{{home.path[i-2],home.path[i-1]},{home.path[i+1],home.path[i+2]}}));
+        crossed += hit;
+    }
+    return {found/truth,(drawn-right)/truth,seen/truth,crossed,got.size()};
+}
+} // namespace
+
+// One walk past shapes that a clean-up step could wrongly remove or fill.
+void shapes() {
+    Home home(7);
+    home.walls = {{{0,0},{7,0}}, {{7,0},{7,4}}, {{7,4},{0,4}}, {{0,4},{0,0}}, // the outside
+                  {{0,1.1f},{2.6f,1.1f}}, {{3.5f,1.1f},{5,1.1f}},             // a narrow corridor with a doorway
+                  {{5,1.1f},{5,2}},                                           // a short partition
+                  {{5.2f,4},{7,2.4f}}};                                       // an angled wall
+    home.way = {{.4f,.55f},{3.05f,.55f},{3.05f,1.9f},{1,2.4f},{3,3},{4.3f,2.4f},{5.6f,2.6f},{6.2f,1.5f},{5.8f,.55f},{3,.55f}};
+    home.furnish(0); home.turn(.4f); home.scan({0,.03f,.3f,0,""});
+    const auto w = extractEvidence(home.cells(),home.path);
+    const P door{3.05f*std::cos(.4f)-1.1f*std::sin(.4f), 3.05f*std::sin(.4f)+1.1f*std::cos(.4f)};
+    for (size_t k = 0; k < home.walls.size(); ++k) {
+        const auto& s = home.walls[k]; int on = 0;
+        for (int i = 0; i < 100; ++i) {
+            const float t = (float(i)+.5f)/100; bool hit = false;
+            const P p{s.a.x+(s.b.x-s.a.x)*t,s.a.y+(s.b.y-s.a.y)*t};
+            for (size_t j = 0; j+4 <= w.size(); j += 4) hit = hit || away(p,{{w[j],w[j+1]},{w[j+2],w[j+3]}}) < .15f;
+            on += hit;
+        }
+        std::printf("shape %zu found %d%%\n",k,on);
+        if (k >= 4) assert(on >= 60);
+    }
+    for (size_t j = 0; j+4 <= w.size(); j += 4) assert(away(door,{{w[j],w[j+1]},{w[j+2],w[j+3]}}) > .3f);
+}
+
+int main(int argc, char** argv) {
+    const unsigned from = argc > 1 ? unsigned(std::atoi(argv[1])) : 500, count = argc > 2 ? unsigned(std::atoi(argv[2])) : 4;
+    shapes();
+    assert(extractEvidence({},{}).empty() && extractEvidence({NAN,0,1,1,1,1,1,1,1,1,1},{0,0,0}).empty());
+    const Setup setups[] = {{0,.03f,.3f,0,"empty"}, {15,.03f,.3f,0,"furnished"}, {15,.06f,.3f,0,"noisy"},
+                            {15,.03f,.7f,0,"sparse"}, {15,.03f,.3f,1,"drift"}};
+    for (const auto& o : setups) {
+        float found = 0, wrong = 0, seen = 0, least = 1, most = 0; int crossed = 0;
+        for (unsigned seed = from; seed < from+count; ++seed) {
+            Home home(seed);
+            home.rooms(); home.furnish(o.furniture); home.turn(home.uniform(0,kPi/2)); home.scan(o);
+            const auto s = score(home,o.drift > 0 ? .3f : .2f);
+            found += s.found; wrong += s.wrong; seen += s.seen; crossed += s.crossed;
+            // Homes from 500 on were not used for tuning.
+            assert(s.wrong < .05f && s.crossed == 0 && s.found > s.seen*.7f);
+            least = std::min(least,s.found); most = std::max(most,s.wrong);
+        }
+        std::printf("%-9s seen %3.0f%%  found %3.0f%% (worst %3.0f%%)  false %4.1f%% (worst %4.1f%%)  crossing %d\n",o.name,
+                    100*seen/float(count),100*found/float(count),100*least,100*wrong/float(count),100*most,crossed);
+    }
+}
