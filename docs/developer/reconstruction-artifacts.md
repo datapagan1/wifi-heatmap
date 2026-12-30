@@ -173,3 +173,24 @@ The existing Python-generated synthetic plan is exercised by Android unit tests.
 The coverage example is a structural fixture only, not a claim that the current
 wall estimator has computed these counts. Claude's revised host wall extractor
 may populate them once the final evidence representation is agreed.
+
+### Selected source indices
+
+The Android reader now distinguishes complete-source index agreement from
+recovered/unverified source indices. For completed local captures it streams
+the original poses.csv, depth.csv, video.csv, feature_points.csv and
+planes.csv where declared, with the same header constants as the writer and
+the host's 4 KiB per-row working bound. It checks ordered contiguous record IDs,
+run times, enabled streams, tracked camera/anchor presence, actual selected
+segment counts for poses, raw/smoothed depth, video and geometry, relevant
+completion totals and exact index bytes/SHA-256. A forged declared count, source
+segment, inactive input stream or malformed selected index is refused even when
+the package contains matching file fingerprints.
+
+This check is **not the full capture reader**: it does not decode depth/video
+or geometry payloads, validate every auxiliary or RF row, resolve every pose
+link, or prove registration or wall accuracy. A recovered source explicitly
+reports RECOVERED_UNVERIFIED; it must not be presented as complete (a matching
+valid-prefix recovery implementation remains work). No UI or candidate
+acceptance is enabled by this check. Before applying any future candidate,
+reverify source identity and all required geometry/registration conditions.

@@ -7,17 +7,6 @@ import java.io.IOException
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-private const val POSE_HEADER =
-    "id,elapsed_ns,frame_ns,segment,tracking,x,y,z,qx,qy,qz,qw," +
-        "anchor_x,anchor_y,anchor_z,anchor_qx,anchor_qy,anchor_qz,anchor_qw," +
-        "ground_y_m,plan_tx_m,plan_ty_m,plan_cos,plan_sin\n"
-private const val WIFI_HEADER =
-    "id,elapsed_ns,wall_ms,pose_id,pose_age_ns,network,rssi_dbm,frequency_mhz,link_mbps," +
-        "unchanged_ms,ap_identity_available,ping_ms,loss_pct,down_mbps,up_mbps,ping_outcome," +
-        "ping_start_ns,ping_end_ns,speed_start_ns,speed_end_ns,plan_x_m,plan_y_m,height_m\n"
-private const val DEPTH_HEADER =
-    "id,elapsed_ns,frame_ns,depth_ns,pose_id,segment,kind,width,height,fx,fy,cx,cy," +
-        "offset,depth_bytes,confidence_bytes\n"
 private const val TRANSFORM_FIELDS = 7
 private const val MAX_AUX_RECORD_BYTES = 16_384
 private const val COMPLETION_RESERVE = 65_536L // Space for final marker and filesystem overhead.
