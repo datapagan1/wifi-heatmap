@@ -1,9 +1,14 @@
-package dev.datapagan.heatmap
+package dev.datapagan.heatmap.viewer
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
+import dev.datapagan.heatmap.Floor
+import dev.datapagan.heatmap.Layer
+import dev.datapagan.heatmap.Pt
+import dev.datapagan.heatmap.Survey
+import dev.datapagan.heatmap.heat
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers

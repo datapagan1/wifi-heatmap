@@ -1,7 +1,12 @@
-package dev.datapagan.heatmap
+package dev.datapagan.heatmap.viewer
 
 import android.graphics.Bitmap
 import android.graphics.Color
+import dev.datapagan.heatmap.Floor
+import dev.datapagan.heatmap.Layer
+import dev.datapagan.heatmap.Pt
+import dev.datapagan.heatmap.Sample
+import dev.datapagan.heatmap.Survey
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Test
