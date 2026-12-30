@@ -2,14 +2,19 @@ import csv
 import hashlib
 import json
 import math
-from pathlib import Path
 import shutil
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
+from tools.capture.depth_replay import (
+    depth_replay,
+    pinhole_transforms,
+    source_signature,
+    write_index,
+)
 from tools.capture.reader import DEPTH_FIELDS, POSE_FIELDS, frame_points, pose_point
-from tools.capture.depth_replay import depth_replay, pinhole_transforms, source_signature, write_index
 
 
 def apply(matrix, point):
@@ -24,8 +29,16 @@ class ReplayTest(unittest.TestCase):
         self.run = self.root / "capture"
         shutil.copytree(Path(__file__).parents[1] / "fixtures" / "capture-v1", self.run)
 
-    def append_frame(self, segment=0, kind="RAW", *, anchor=True, linked=True,
-                     stamp=None, camera=(2, 2, 3, 0, 0, 0, 1)):
+    def append_frame(
+        self,
+        segment=0,
+        kind="RAW",
+        *,
+        anchor=True,
+        linked=True,
+        stamp=None,
+        camera=(2, 2, 3, 0, 0, 0, 1),
+    ):
         with (self.run / "poses.csv").open(newline="") as stream:
             poses = list(csv.DictReader(stream))
         with (self.run / "depth.csv").open(newline="") as stream:
@@ -43,10 +56,15 @@ class ReplayTest(unittest.TestCase):
             csv.DictWriter(stream, fieldnames=POSE_FIELDS, lineterminator="\n").writerow(pose)
         binary = self.run / "depth.bin"
         frame.update(
-            id=frame_id, elapsed_ns=pose["elapsed_ns"], frame_ns=pose["frame_ns"],
+            id=frame_id,
+            elapsed_ns=pose["elapsed_ns"],
+            frame_ns=pose["frame_ns"],
             depth_ns=pose["frame_ns"] if stamp is None else stamp,
-            pose_id=pose_id if linked else "", segment=segment, offset=binary.stat().st_size,
-            kind=kind, confidence_bytes=2 if kind == "RAW" else 0,
+            pose_id=pose_id if linked else "",
+            segment=segment,
+            offset=binary.stat().st_size,
+            kind=kind,
+            confidence_bytes=2 if kind == "RAW" else 0,
         )
         with binary.open("ab") as stream:
             stream.write(b"\xe8\x03\x00\x00" + (b"\xff\x00" if kind == "RAW" else b""))
@@ -61,9 +79,9 @@ class ReplayTest(unittest.TestCase):
         # Rotation in both transforms, not merely a translated identity anchor.
         half = math.sqrt(0.5)
         camera = (2.0, -1.0, 3.0, 0.0, half, 0.0, half)
-        anchor = (-1.0, 4.0, .5, half, 0.0, 0.0, half)
+        anchor = (-1.0, 4.0, 0.5, half, 0.0, 0.0, half)
         c2a, a2c = pinhole_transforms(camera, anchor)
-        for point in [(0, 0, 0), (-.5, .25, 1), (2, -3, 4)]:
+        for point in [(0, 0, 0), (-0.5, 0.25, 1), (2, -3, 4)]:
             ar_point = (point[0], -point[1], -point[2])
             expected = pose_point(anchor, pose_point(camera, ar_point), inverse=True)
             actual = apply(c2a, point)
@@ -84,9 +102,17 @@ class ReplayTest(unittest.TestCase):
         with depth_replay(self.run, 0) as (frames, report):
             selected = list(frames)
         self.assertEqual([f["id"] for f in selected], [0, 5, 6])
-        self.assertEqual(report["by_kind"]["RAW"], dict(
-            available=5, selected=2, excluded_no_pose=1, excluded_missing_pose=0,
-            excluded_no_anchor=1, excluded_nonfresh=1))
+        self.assertEqual(
+            report["by_kind"]["RAW"],
+            dict(
+                available=5,
+                selected=2,
+                excluded_no_pose=1,
+                excluded_missing_pose=0,
+                excluded_no_anchor=1,
+                excluded_nonfresh=1,
+            ),
+        )
         self.assertEqual(report["by_kind"]["SMOOTHED"]["selected"], 1)
         self.assertIsNone(selected[1]["confidence_offset"])
         self.assertEqual(selected[1]["confidence_bytes"], 0)
@@ -106,9 +132,17 @@ class ReplayTest(unittest.TestCase):
         with depth_replay(self.run, 0) as (frames, report):
             selected = list(frames)
         self.assertEqual([frame["id"] for frame in selected], [0, 5, 6])
-        self.assertEqual(report["by_kind"]["RAW"], dict(
-            available=6, selected=2, excluded_no_pose=1, excluded_missing_pose=0,
-            excluded_no_anchor=1, excluded_nonfresh=2))
+        self.assertEqual(
+            report["by_kind"]["RAW"],
+            dict(
+                available=6,
+                selected=2,
+                excluded_no_pose=1,
+                excluded_missing_pose=0,
+                excluded_no_anchor=1,
+                excluded_nonfresh=2,
+            ),
+        )
         self.assertEqual(report["by_kind"]["SMOOTHED"]["selected"], 1)
 
     def test_payload_and_pinhole_coordinates_reproduce_calibrated_point(self):
@@ -117,10 +151,10 @@ class ReplayTest(unittest.TestCase):
         with (self.run / "depth.csv").open(newline="") as stream:
             row = next(csv.DictReader(stream))
         with (self.run / "depth.bin").open("rb") as stream:
-            (x, y, z, confidence), = frame_points(stream, row)
+            ((x, y, z, confidence),) = frame_points(stream, row)
         self.assertEqual(confidence, 255)
-        self.assertEqual(apply(frame["camera_to_anchor"], (x, -y, -z)), (-.5, .25, -1.0))
-        self.assertEqual(frame["intrinsics"], dict(fx=2.0, fy=2.0, cx=1.0, cy=.5))
+        self.assertEqual(apply(frame["camera_to_anchor"], (x, -y, -z)), (-0.5, 0.25, -1.0))
+        self.assertEqual(frame["intrinsics"], dict(fx=2.0, fy=2.0, cx=1.0, cy=0.5))
         self.assertEqual(frame["depth_ns"], 49)
         self.assertEqual(frame["frame_ns"], 50)
         self.assertEqual(frame["pose_id"], 0)
@@ -131,8 +165,10 @@ class ReplayTest(unittest.TestCase):
         data = [json.loads(line) for line in out.read_text().splitlines()]
         self.assertEqual([d["type"] for d in data], ["header", "frame", "summary"])
         payload = (self.run / "depth.bin").read_bytes()
-        self.assertEqual(data[0]["source_files"]["depth.bin"],
-                         {"bytes": len(payload), "sha256": hashlib.sha256(payload).hexdigest()})
+        self.assertEqual(
+            data[0]["source_files"]["depth.bin"],
+            {"bytes": len(payload), "sha256": hashlib.sha256(payload).hexdigest()},
+        )
         self.assertEqual(data[-1]["by_kind"], report["by_kind"])
         original = out.read_bytes()
         with self.assertRaises(FileExistsError):
@@ -180,7 +216,10 @@ class ReplayTest(unittest.TestCase):
         changed[-1] = None
         failed = self.root / "changing.jsonl"
         # Change only at the final validation, after rows have been emitted.
-        with patch("tools.capture.depth_replay.source_signature", side_effect=[signature, signature, signature, signature, changed]):
+        with patch(
+            "tools.capture.depth_replay.source_signature",
+            side_effect=[signature, signature, signature, signature, changed],
+        ):
             with self.assertRaisesRegex(ValueError, "Recording changed"):
                 write_index(self.run, failed, 0)
         self.assertFalse(failed.exists())

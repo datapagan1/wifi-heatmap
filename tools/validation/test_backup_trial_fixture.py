@@ -1,14 +1,21 @@
 import hashlib
 import json
-from pathlib import Path
 import struct
 import tempfile
 import unittest
-from unittest.mock import patch
 import zipfile
+from pathlib import Path
+from unittest.mock import patch
 
 from . import backup_trial_fixture
-from .backup_trial_fixture import MAX_FLOOR_BYTES, NEAR_LIMIT_SURVEYS, POINT, POINT_LIMIT, make_fixture, manifest
+from .backup_trial_fixture import (
+    MAX_FLOOR_BYTES,
+    NEAR_LIMIT_SURVEYS,
+    POINT,
+    POINT_LIMIT,
+    make_fixture,
+    manifest,
+)
 
 
 class BackupTrialFixtureTest(unittest.TestCase):
@@ -21,7 +28,9 @@ class BackupTrialFixtureTest(unittest.TestCase):
             self.assertEqual(a.read_bytes(), b.read_bytes())
             with zipfile.ZipFile(a) as archive:
                 self.assertEqual(archive.testzip(), None)
-                self.assertEqual(archive.namelist(), ["floor.json", "geometry-0.xyz", "geometry-1.xyz"])
+                self.assertEqual(
+                    archive.namelist(), ["floor.json", "geometry-0.xyz", "geometry-1.xyz"]
+                )
                 metadata = json.loads(archive.read("floor.json"))
                 self.assertEqual(metadata["version"], 1)
                 self.assertEqual(len(metadata["floor"]["surveys"]), 2)
@@ -36,14 +45,18 @@ class BackupTrialFixtureTest(unittest.TestCase):
                     for x, y, z in struct.iter_unpack(">fff", raw):
                         self.assertTrue(0 <= x <= 10 and 0 <= y <= 8 and 0 <= z <= 3)
                 self.assertEqual(digest.hexdigest(), info["geometry_sha256"])
-                self.assertEqual(hashlib.sha256(b"".join(sorted(entry_digests))).hexdigest(),
-                                 info["geometry_multiset_sha256"])
-                self.assertEqual(sum(f.file_size for f in archive.infolist()), info["uncompressed_bytes"])
+                self.assertEqual(
+                    hashlib.sha256(b"".join(sorted(entry_digests))).hexdigest(),
+                    info["geometry_multiset_sha256"],
+                )
+                self.assertEqual(
+                    sum(f.file_size for f in archive.infolist()), info["uncompressed_bytes"]
+                )
 
     def test_default_is_near_but_below_floor_limit(self):
         size = len(manifest(NEAR_LIMIT_SURVEYS)) + NEAR_LIMIT_SURVEYS * POINT_LIMIT * POINT.size
         self.assertLessEqual(size, MAX_FLOOR_BYTES)
-        self.assertGreater(size, MAX_FLOOR_BYTES * .99)
+        self.assertGreater(size, MAX_FLOOR_BYTES * 0.99)
 
     def test_refuses_overwrite_invalid_sizes_and_low_disk(self):
         with tempfile.TemporaryDirectory() as tmp:

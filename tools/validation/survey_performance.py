@@ -11,12 +11,27 @@ from pathlib import Path
 
 PACKAGE = "dev.datapagan.heatmap"
 FIELDS = (
-    "elapsed_s", "build_type", "battery_pct", "battery_temp_c", "charge_counter_uah",
-    "powered", "thermal_status", "app_pss_kib", "ui_frames", "ui_janky_frames",
-    "ui_p50_ms", "ui_p95_ms", "ui_p99_ms", "data_available_kib",
-    "app_rss_kib", "app_java_resident_kib", "app_native_resident_kib",
-    "app_java_heap_alloc_kib", "app_native_heap_alloc_kib",
-    "sample_end_s", "collection_mode",
+    "elapsed_s",
+    "build_type",
+    "battery_pct",
+    "battery_temp_c",
+    "charge_counter_uah",
+    "powered",
+    "thermal_status",
+    "app_pss_kib",
+    "ui_frames",
+    "ui_janky_frames",
+    "ui_p50_ms",
+    "ui_p95_ms",
+    "ui_p99_ms",
+    "data_available_kib",
+    "app_rss_kib",
+    "app_java_resident_kib",
+    "app_native_resident_kib",
+    "app_java_heap_alloc_kib",
+    "app_native_heap_alloc_kib",
+    "sample_end_s",
+    "collection_mode",
 )
 
 
@@ -34,8 +49,11 @@ def battery(text):
     level = number(text, r"^\s*level:\s*(\d+)\s*$")
     scale = number(text, r"^\s*scale:\s*(\d+)\s*$")
     temp = number(text, r"^\s*temperature:\s*(-?\d+)\s*$")
-    powered = re.findall(r"^\s*(?:AC|USB|Wireless|Dock) powered:\s*(true|false)\s*$",
-                         text, re.MULTILINE | re.IGNORECASE)
+    powered = re.findall(
+        r"^\s*(?:AC|USB|Wireless|Dock) powered:\s*(true|false)\s*$",
+        text,
+        re.MULTILINE | re.IGNORECASE,
+    )
     return {
         "battery_pct": round(level * 100 / scale, 2) if level is not None and scale else None,
         "battery_temp_c": temp / 10 if temp is not None else None,
@@ -50,15 +68,18 @@ def process_memory(text):
     Raw process IDs and names are never emitted. A summary resident value is not a
     heap allocator count; Heap Alloc is read only from a recognized detailed table.
     """
-    headers = list(re.finditer(r"^\s*\*\* MEMINFO in pid \d+ \[([^\]]+)\] \*\*[^\n]*$",
-                               text, re.MULTILINE))
+    headers = list(
+        re.finditer(r"^\s*\*\* MEMINFO in pid \d+ \[([^\]]+)\] \*\*[^\n]*$", text, re.MULTILINE)
+    )
     if headers:
         targets = [i for i, header in enumerate(headers) if header.group(1) == PACKAGE]
         if len(targets) != 1:
             text = ""
         else:
             i = targets[0]
-            text = text[headers[i].end():headers[i + 1].start() if i + 1 < len(headers) else len(text)]
+            text = text[
+                headers[i].end() : headers[i + 1].start() if i + 1 < len(headers) else len(text)
+            ]
     pss = number(text, r"^[ \t]*TOTAL PSS:[ \t]*([\d,]+)")
     if pss is None:
         # AOSP API 29's App Summary prints TOTAL next to TOTAL SWAP (PSS or KB).
@@ -70,12 +91,15 @@ def process_memory(text):
     def allocated(label):
         if allocator_header is None:
             return None
-        match = re.search(r"^[ \t]*" + label + r"[ \t]+([^\n]+)$",
-                          text[allocator_header.end():], re.MULTILINE)
+        match = re.search(
+            r"^[ \t]*" + label + r"[ \t]+([^\n]+)$", text[allocator_header.end() :], re.MULTILINE
+        )
         if not match:
             return None
         values = match.group(1).split()
-        if len(values) not in (7, 8, 9) or not all(re.fullmatch(r"\d+(?:,\d{3})*", v) for v in values[-3:]):
+        if len(values) not in (7, 8, 9) or not all(
+            re.fullmatch(r"\d+(?:,\d{3})*", v) for v in values[-3:]
+        ):
             return None
         return int(values[-2].replace(",", ""))
 
@@ -95,11 +119,12 @@ def metrics(outputs):
     # df -k /data reports the actual mounted filesystem, which may be a bind mount.
     disk_rows = re.findall(
         r"^[^\s]+[ \t]+\d+[ \t]+\d+[ \t]+(\d+)[ \t]+\d+%[ \t]+(/data(?:/[^\s]+)?)[ \t]*$",
-        disk, re.MULTILINE,
+        disk,
+        re.MULTILINE,
     )
     exact = [int(available) for available, mount in disk_rows if mount == "/data"]
-    available = exact[0] if len(exact) == 1 else (
-        int(disk_rows[0][0]) if len(disk_rows) == 1 else None
+    available = (
+        exact[0] if len(exact) == 1 else (int(disk_rows[0][0]) if len(disk_rows) == 1 else None)
     )
     return {
         **battery(outputs["battery"]),
@@ -107,8 +132,7 @@ def metrics(outputs):
         **process_memory(outputs["memory"]),
         "ui_frames": number(gfx, r"^\s*Total frames rendered:\s*([\d,]+)"),
         "ui_janky_frames": number(gfx, r"^\s*Janky frames:\s*([\d,]+)"),
-        **{f"ui_p{p}_ms": number(gfx, rf"^\s*{p}th percentile:\s*(\d+)ms")
-           for p in (50, 95, 99)},
+        **{f"ui_p{p}_ms": number(gfx, rf"^\s*{p}th percentile:\s*(\d+)ms") for p in (50, 95, 99)},
         "data_available_kib": available,
     }
 
@@ -116,8 +140,9 @@ def metrics(outputs):
 def adb(*args):
     # Input commands are fixed. Never print dumpsys, adb errors, or device IDs.
     try:
-        result = subprocess.run(["adb", "shell", *args], capture_output=True,
-                                text=True, timeout=15, check=False)
+        result = subprocess.run(
+            ["adb", "shell", *args], capture_output=True, text=True, timeout=15, check=False
+        )
         return result.stdout if result.returncode == 0 else ""
     except (OSError, subprocess.TimeoutExpired):
         return ""
@@ -128,25 +153,33 @@ def collect(memory_only=False):
     if memory_only:
         # Keep the query short; battery, thermal, disk and HWUI belong to a separate run.
         return metrics(dict(battery="", thermal="", memory=memory, gfx="", disk=""))
-    return metrics({
-        "battery": adb("dumpsys", "battery"),
-        "thermal": adb("dumpsys", "thermalservice"),
-        "memory": memory,
-        "gfx": adb("dumpsys", "gfxinfo", PACKAGE),
-        "disk": adb("df", "-k", "/data"),
-    })
+    return metrics(
+        {
+            "battery": adb("dumpsys", "battery"),
+            "thermal": adb("dumpsys", "thermalservice"),
+            "memory": memory,
+            "gfx": adb("dumpsys", "gfxinfo", PACKAGE),
+            "disk": adb("df", "-k", "/data"),
+        }
+    )
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="new CSV file; never overwritten")
-    parser.add_argument("--build-type", choices=("debug", "non-debuggable"), required=True,
-                        help="actual installed build; timing budgets apply only to non-debuggable builds")
+    parser.add_argument(
+        "--build-type",
+        choices=("debug", "non-debuggable"),
+        required=True,
+        help="actual installed build; timing budgets apply only to non-debuggable builds",
+    )
     parser.add_argument("--samples", type=int, default=31)
     parser.add_argument("--interval", type=float, default=60, help="seconds between samples")
-    parser.add_argument("--memory-only", action="store_true", help="sample only app memory; permits 0.25 s interval")
+    parser.add_argument(
+        "--memory-only", action="store_true", help="sample only app memory; permits 0.25 s interval"
+    )
     args = parser.parse_args()
-    minimum = .25 if args.memory_only else 1
+    minimum = 0.25 if args.memory_only else 1
     if args.samples < 1 or not math.isfinite(args.interval) or args.interval < minimum:
         parser.error(f"samples must be positive and interval at least {minimum} seconds")
     start = time.monotonic()
@@ -160,11 +193,19 @@ def main():
             result = collect(args.memory_only)
             end = round(time.monotonic() - start, 2)
             if all(value is None for value in result.values()):
-                raise SystemExit(f"No metrics available: check adb connection and device authorization. "
-                                 f"Previously collected {index} rows are kept in the CSV.")
-            writer.writerow({"elapsed_s": elapsed, "sample_end_s": end,
-                             "collection_mode": "memory" if args.memory_only else "survey",
-                             "build_type": args.build_type, **result})
+                raise SystemExit(
+                    f"No metrics available: check adb connection and device authorization. "
+                    f"Previously collected {index} rows are kept in the CSV."
+                )
+            writer.writerow(
+                {
+                    "elapsed_s": elapsed,
+                    "sample_end_s": end,
+                    "collection_mode": "memory" if args.memory_only else "survey",
+                    "build_type": args.build_type,
+                    **result,
+                }
+            )
             stream.flush()
     print(f"Recorded {args.samples} aggregate samples; blank fields are unavailable.")
 
