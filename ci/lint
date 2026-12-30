@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+mapfile -t shell_files < <(git grep -lE '^#!/usr/bin/env bash' -- ci)
+ci/tool shellcheck "${shell_files[@]}"
 ci/tool actionlint
 mapfile -d '' -t files < <(find app/src -name '*.kt' -print0)
 ci/tool ktfmt --kotlinlang-style --dry-run --set-exit-if-changed "${files[@]}"
@@ -8,3 +10,8 @@ ci/tool detekt --input app/src --build-upon-default-config --baseline ci/detekt-
 mapfile -d '' -t python_files < <(git ls-files -z -- '*.py')
 ci/tool ruff check "${python_files[@]}"
 ci/tool ruff format --check "${python_files[@]}"
+mapfile -d '' -t portal_files < <(git ls-files -z -- portal | grep -zE '\.([cm]?[jt]s|[jt]sx|css)$')
+ci/tool biome lint --error-on-warnings "${portal_files[@]}"
+# The vendored Argon2 sources stay as published.
+mapfile -d '' -t native_files < <(git ls-files -z -- app ':!app/src/main/jni/argon2/*' | grep -zE '\.(c|cc|cpp|cxx|h|hh|hpp|hxx)$')
+ci/tool clang-format --dry-run --Werror "${native_files[@]}"

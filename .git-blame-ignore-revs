@@ -1,2 +1,4 @@
 # Mechanical Python formatting (Ruff 0.17.8)
 07a13c4afcaa25ae902e631084de1257ee2da4aec38599b89b1fcee684493fa1
+# Mechanical C++ formatting (clang-format 23.1.8)
+96de0a785a432820fac7db2b82c3c09f5ea347418c84e603f6a56f3aef8269af
