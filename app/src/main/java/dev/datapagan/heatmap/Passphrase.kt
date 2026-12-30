@@ -26,17 +26,26 @@ private fun asGenerated(typed: String) =
         ?.joinToString("-")
 
 // A generated passphrase opens however its groups and letters are typed. A person's own may look
-// like one, so what was typed is also tried unchanged.
+// like one, so what was typed is also tried unchanged, but only if the first was wrong.
 internal fun unlock(file: ByteArray, typed: String): ByteArray {
-    fun attempt(phrase: String) = runCatching { unseal(file, phrase.toCharArray()) }
-    val first = asGenerated(typed) ?: typed
-    var result = attempt(first)
-    if (result.isFailure && first != typed) result = attempt(typed)
-    return result.getOrThrow()
+    val generated = asGenerated(typed)?.takeIf { it != typed }
+    if (generated != null)
+        try {
+            return unseal(file, generated.toCharArray())
+        } catch (_: WrongPassphrase) {}
+    return unseal(file, typed.toCharArray())
 }
 
-// Counted as sealing counts it.
-internal fun longEnough(passphrase: String) =
-    normalized(passphrase.toCharArray()).let { it.codePointCount(0, it.length) } >= MIN_PASSPHRASE
+// Why a person's own passphrase cannot be used, by the rules of sealing.
+internal fun passphraseProblem(passphrase: String): String? {
+    val phrase = normalized(passphrase.toCharArray())
+    return when {
+        phrase.codePointCount(0, phrase.length) < MIN_PASSPHRASE ->
+            "At least $MIN_PASSPHRASE characters"
+        phrase.encodeToByteArray().size > MAX_PHRASE_BYTES -> "This passphrase is too long"
+        else -> null
+    }
+}
 
-internal fun acceptable(typed: String, again: String) = longEnough(typed) && typed == again
+internal fun acceptable(typed: String, again: String) =
+    typed == again && passphraseProblem(typed) == null

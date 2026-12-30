@@ -54,6 +54,9 @@ internal object Argon2 {
     }
 }
 
+// The tag did not match, which a damaged file causes too.
+internal class WrongPassphrase : Rejected("Wrong passphrase, or the backup is damaged.")
+
 // The Java heap can run out too: the whole backup is held in memory.
 internal inline fun <T> inMemory(block: () -> T) =
     try {
@@ -113,6 +116,6 @@ internal fun unseal(file: ByteArray, passphrase: CharArray): ByteArray = inMemor
     try {
         cipher.doFinal(file, HEADER_BYTES, file.size - HEADER_BYTES)
     } catch (_: AEADBadTagException) {
-        throw Rejected("Wrong passphrase, or the backup is damaged.")
+        throw WrongPassphrase()
     }
 }

@@ -139,6 +139,11 @@ class BackupPageTest {
         }
         enter(0, "short")
         seen("At least 12 characters")
+        // 1,026 bytes, in both fields: longer than the format allows.
+        for (i in 0..1) enter(i, "\u20ac".repeat(342))
+        seen("This passphrase is too long")
+        press("I have saved this passphrase")
+        ui.onNodeWithText("Choose location").performScrollTo().assertIsNotEnabled()
         enter(0, "a private phrase")
         enter(1, "a private phrasf")
         seen("The passphrases differ")

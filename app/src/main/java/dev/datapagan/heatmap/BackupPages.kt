@@ -145,7 +145,7 @@ private fun OwnFields(
         type,
         "Passphrase",
         show,
-        "At least $MIN_PASSPHRASE characters".takeIf { typed.isNotEmpty() && !longEnough(typed) },
+        if (typed.isEmpty()) null else passphraseProblem(typed),
     )
     PassphraseField(
         again,

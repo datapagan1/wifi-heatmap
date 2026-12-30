@@ -42,7 +42,7 @@ private val expectedName = Regex("""floor\.json|plan\.png|geometry-\d{1,4}\.xyz"
 private val headerJson = Json { ignoreUnknownKeys = true }
 
 /** A reason that can be shown to the person. */
-internal class Rejected(message: String) : Exception(message)
+internal open class Rejected(message: String) : Exception(message)
 
 internal fun accept(valid: Boolean, reason: String = "This is not a valid floor backup.") {
     if (!valid) throw Rejected(reason)

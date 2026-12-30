@@ -292,6 +292,42 @@ class BackupTest {
     }
 
     @Test
+    fun aFileReplacedAfterAskingForAPassphraseIsNotRestored() {
+        backup()
+        val uri = Uri.fromFile(archive)
+        val old = zip(entries().toList()).readBytes()
+        vm.restore(uri).also { job -> idleUntil { job!!.isCompleted } }
+        assertEquals(Locked(uri), vm.locked.value)
+        archive.writeBytes(old)
+        val before = files()
+        val refusal = "This is not an encrypted floor backup."
+        assertEquals("Could not restore. $refusal Nothing was added.", restore(phrase = passphrase))
+        assertEquals(before, files())
+        assertEquals(listOf(floor), vm.floors.value)
+    }
+
+    @Test
+    fun onlyAWrongPassphraseIsTriedASecondTime() {
+        val typed = generatedPassphrase().lowercase()
+        val file = seal(byteArrayOf(1), passphrase.toCharArray())
+        fun derived(bytes: ByteArray): Int {
+            FakeArgon2.derived = 0
+            assertThrows(Rejected::class.java) { unlock(bytes, typed) }
+            return FakeArgon2.derived
+        }
+        assertEquals(2, derived(file))
+        assertEquals(0, derived(file.copyOf().also { it[7] = 2 })) // From a newer version.
+        try {
+            for (failure in listOf(1, -22)) { // Out of memory, in Java and in Argon2.
+                FakeArgon2.result = failure
+                assertEquals(1, derived(file))
+            }
+        } finally {
+            FakeArgon2.result = 0
+        }
+    }
+
+    @Test
     fun generatedPassphrasesOpenHoweverTheyAreTypedAndOwnOnesStayExact() {
         val made = List(200) { generatedPassphrase() }
         // 28 characters out of 32, so 140 bits, and none that look alike.

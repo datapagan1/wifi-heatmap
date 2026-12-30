@@ -61,7 +61,7 @@ The separate experimental [multimodal capture format](capture-format.md) defines
 
 `SealedBackup.kt` encrypts the backup ZIP with a passphrase. The file is named `wifi-heatmap backup <date>.whbackup` and typed `application/octet-stream`, so that the file picker keeps the extension. The restore picker accepts any type.
 
-The app offers a generated passphrase: 28 characters of Crockford's Base32 from `SecureRandom` (140 bits), in groups of 4 joined by hyphens, sealed exactly as shown. On restore, text that could be one (28 such characters once spaces and dashes are removed, any case, `O` read as `0`, `I` and `L` as `1`) is first tried in that form and then exactly as typed, so a person's own passphrase is never altered. A person's own passphrase is used as typed. No passphrase is stored.
+The app offers a generated passphrase: 28 characters of Crockford's Base32 from `SecureRandom` (140 bits), in groups of 4 joined by hyphens, sealed exactly as shown. On restore, text that could be one (28 such characters once spaces and dashes are removed, any case, `O` read as `0`, `I` and `L` as `1`) is first tried in that form and, only if that passphrase is wrong, then exactly as typed. A person's own passphrase is sealed as typed (after NFC). If it happens to equal a generated one exactly, it therefore also opens in those other spellings. Once the app has asked for a passphrase, it accepts only an encrypted file, even if the chosen file was replaced meanwhile. No passphrase is stored.
 
 | Bytes | Contents (version 1) |
 | --- | --- |

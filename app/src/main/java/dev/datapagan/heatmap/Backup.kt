@@ -111,12 +111,14 @@ private fun Maps.read(uri: Uri, passphrase: String?): Map<String, ByteArray>? =
         }
         input.reset()
         when {
-            !isSealed(start) -> readEntries(input) // A backup from before encryption.
-            passphrase == null -> null
-            else -> {
+            // Once a passphrase was asked for, only an encrypted file will do: the file may have
+            // been replaced since, and unlocking checks what is read now.
+            passphrase != null -> {
                 val file = input.readAtMost(MAX_SEALED_BYTES, keep = true).second
                 readEntries(unlock(file, passphrase).inputStream())
             }
+            isSealed(start) -> null
+            else -> readEntries(input) // A backup from before encryption.
         }
     }
 
