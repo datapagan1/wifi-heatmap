@@ -5,6 +5,7 @@ import android.graphics.SurfaceTexture
 import android.media.Image
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
+import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.opengl.EGL14
 import android.opengl.EGLConfig
@@ -131,10 +132,17 @@ class CaptureVideoDeviceTest {
         val mime =
             if (encoder.codec == CaptureVideoCodec.H265) MediaFormat.MIMETYPE_VIDEO_HEVC
             else MediaFormat.MIMETYPE_VIDEO_AVC
-        val decoder = runCatching {
-            MediaCodec.createDecoderByType(mime)
-        }
-            .getOrElse { throw AssertionError("No $mime decoder on this image", it) }
+        // Android's own: the test is about the encoder, not about what the emulator's decoder can
+        // do.
+        val name =
+            MediaCodecList(MediaCodecList.REGULAR_CODECS)
+                .codecInfos
+                .firstOrNull {
+                    !it.isEncoder && it.isSoftwareOnly && mime in it.supportedTypes
+                }
+                ?.name
+        val decoder =
+            MediaCodec.createByCodecName(checkNotNull(name) { "No software $mime decoder" })
         val format =
             MediaFormat.createVideoFormat(mime, encoder.width, encoder.height).apply {
                 setInteger(
