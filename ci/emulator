@@ -24,10 +24,11 @@ if [[ "$1" == 31 ]]; then
   sed -Ei '/^hw\.gsmModem[[:space:]]*=/d' "$config"
   echo 'hw.gsmModem=no' >> "$config"
 fi
-# This image turns GLDirectMem on, but its graphics driver aborts when the emulator then offers
-# direct buffer reads. That kills the video encoder, and the system after an activity closes.
+# The graphics driver of this image aborts unless the emulator offers direct buffer reads. That kills
+# the video encoder, and the system after an activity closes. The offer needs both features, and the
+# image asks only for the first.
 features=()
-if [[ "$1" == 37.0 ]]; then features=(-feature -GLDirectMem); fi
+if [[ "$1" == 37.0 ]]; then features=(-feature GLDirectMem,HasSharedSlotsHostMemoryAllocator); fi
 sudo setfacl -m "u:$(id -un):rw" /dev/kvm
 adb start-server
 "$ANDROID_HOME/emulator/emulator" -avd heatmap -no-metrics -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader "${features[@]}" \
