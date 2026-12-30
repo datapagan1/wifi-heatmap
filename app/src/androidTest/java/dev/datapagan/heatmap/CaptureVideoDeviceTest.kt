@@ -132,17 +132,16 @@ class CaptureVideoDeviceTest {
         val mime =
             if (encoder.codec == CaptureVideoCodec.H265) MediaFormat.MIMETYPE_VIDEO_HEVC
             else MediaFormat.MIMETYPE_VIDEO_AVC
-        // Android's own: the test is about the encoder, not about what the emulator's decoder can
-        // do.
+        // Android's own if the image lists it: the test is about the encoder, not about what the
+        // emulator's decoder can do.
         val name =
             MediaCodecList(MediaCodecList.REGULAR_CODECS)
                 .codecInfos
-                .firstOrNull {
-                    !it.isEncoder && it.isSoftwareOnly && mime in it.supportedTypes
-                }
-                ?.name
-        val decoder =
-            MediaCodec.createByCodecName(checkNotNull(name) { "No software $mime decoder" })
+                .filter { !it.isEncoder && mime in it.supportedTypes }
+                .maxBy { it.isSoftwareOnly }
+                .name
+        report("decoding with $name")
+        val decoder = MediaCodec.createByCodecName(name)
         val format =
             MediaFormat.createVideoFormat(mime, encoder.width, encoder.height).apply {
                 setInteger(
