@@ -1,0 +1,104 @@
+import json
+from pathlib import Path
+import struct
+import statistics
+import tempfile
+import unittest
+
+from reconstruction_fixture import DOORS, WALLS, dot, pose, render, scene, trace, write_fixture
+
+
+class FixtureTest(unittest.TestCase):
+    def test_explicit_door_and_lintel(self):
+        surfaces = scene(False)
+        door = trace(surfaces, (-2, 1.5, .9), (1, 0, 0))
+        wall = trace(surfaces, (-2, 1.5, 2), (1, 0, 0))
+        lintel = trace(surfaces, (-2, 2.3, .9), (1, 0, 0))
+        self.assertEqual((door[0], door[-1].label), (6, 2))
+        self.assertEqual((wall[0], wall[-1].label), (2, 6))
+        self.assertEqual((lintel[0], lintel[-1].label), (2, 10))
+
+    def test_calibration_and_normal(self):
+        # Odd resolution gives a center pixel exactly on the principal ray.
+        f = render((-2, 1.5, .9), 90, 9, 9, False, False, 0)
+        i = 4 * 9 + 4
+        self.assertEqual(f["depth"][i], 6000)
+        self.assertEqual(f["labels"][i], 2)
+        for actual, expected in zip(f["normals"][i * 3:i * 3 + 3], (0, 0, -1)):
+            self.assertAlmostEqual(actual, expected)
+        _, c2w, w2c = pose((-2, 1.5, .9), 90)
+        world = [dot(row, (0, 0, 6, 1)) for row in c2w]
+        for actual, expected in zip(world, (4, 1.5, .9, 1)):
+            self.assertAlmostEqual(actual, expected)
+        camera = [dot(row, world) for row in w2c]
+        for actual, expected in zip(camera, (0, 0, 6, 1)):
+            self.assertAlmostEqual(actual, expected)
+
+    def test_plan_cannot_be_mirrored_or_rotated_to_match(self):
+        def canonical(lines, transform):
+            return {tuple(sorted(transform(*point) for point in line)) for line in lines}
+        # About the bounding-box center, not just the origin.
+        for transform in (lambda x, z: (1 - x, z), lambda x, z: (x, -z),
+                          lambda x, z: (1 - x, -z)):
+            original = canonical(WALLS + DOORS, lambda x, z: (x, z))
+            self.assertNotEqual(original, canonical(WALLS + DOORS, transform))
+
+    def test_shading_reveals_blank_corner_without_changing_geometry(self):
+        shaded = render((2, 1.5, 1), 45, 17, 17, False, False, 42)
+        flat = render((2, 1.5, 1), 45, 17, 17, False, False, 42, flat=True)
+        for key in ("depth", "normals", "labels", "sparse", "confidence"):
+            self.assertEqual(shaded[key], flat[key])
+        self.assertIn(2, shaded["labels"])
+        self.assertIn(3, shaded["labels"])
+        colors = lambda f, label: {f["rgb"][i*3:i*3+3]
+                                  for i, v in enumerate(f["labels"]) if v == label}
+        self.assertNotEqual(colors(shaded, 2), colors(shaded, 3))
+        self.assertEqual(colors(flat, 2), colors(flat, 3))
+
+    def test_tilted_pose_is_rigid_and_projects_forward(self):
+        columns, c2w, w2c = pose((.4, 1.5, .6), 205, -12)
+        for i, a in enumerate(columns):
+            for j, b in enumerate(columns):
+                self.assertAlmostEqual(dot(a, b), float(i == j))
+        world = [dot(row, (.5, .2, 2, 1)) for row in c2w]
+        for actual, expected in zip([dot(row, world) for row in w2c], (.5, .2, 2, 1)):
+            self.assertAlmostEqual(actual, expected)
+        self.assertLess(columns[2][1], 0)
+
+    def test_sparse_depth_contains_frame_wide_bias(self):
+        f = render((-2, 1.5, .9), 90, 64, 48, False, True, 123)
+        errors = [(s - z) / 1000 for s, z in zip(f["sparse"], f["depth"]) if s]
+        self.assertAlmostEqual(statistics.mean(errors), f["frame_bias_m"], delta=.004)
+        self.assertGreater(abs(f["frame_bias_m"]), .01)
+        self.assertAlmostEqual(statistics.stdev(errors), .02, delta=.004)
+
+    def test_texture_does_not_change_truth_geometry(self):
+        blank = render((-2, 1.5, 0), 0, 32, 24, True, False, 42)
+        textured = render((-2, 1.5, 0), 0, 32, 24, True, True, 42)
+        for key in ("depth", "normals", "labels", "camera_to_anchor"):
+            self.assertEqual(blank[key], textured[key])
+        self.assertNotEqual(blank["rgb"], textured["rgb"])
+        self.assertGreater(sum(bool(v) for v in textured["sparse"]),
+                           sum(bool(v) for v in blank["sparse"]))
+        for z, confidence in zip(blank["sparse"], blank["confidence"]):
+            self.assertEqual(bool(z), bool(confidence))
+
+    def test_export_is_deterministic_and_does_not_overwrite(self):
+        with tempfile.TemporaryDirectory() as temp:
+            a, b = Path(temp) / "a", Path(temp) / "b"
+            m = write_fixture(a, 8, 8)
+            write_fixture(b, 8, 8)
+            self.assertEqual(len(m["frames"]), 24)
+            self.assertEqual(json.loads(json.dumps(m)), json.loads((a / "fixture.json").read_text()))
+            self.assertEqual(sorted(x.name for x in a.iterdir()), sorted(x.name for x in b.iterdir()))
+            for path in a.iterdir():
+                self.assertEqual(path.read_bytes(), (b / path.name).read_bytes())
+            frame = m["frames"][0]["files"]
+            self.assertEqual(len((a / frame["depth"]).read_bytes()), 128)
+            self.assertEqual(len(struct.unpack("<192f", (a / frame["normals"]).read_bytes())), 192)
+            with self.assertRaises(FileExistsError):
+                write_fixture(a, 8, 8)
+
+
+if __name__ == "__main__":
+    unittest.main()
