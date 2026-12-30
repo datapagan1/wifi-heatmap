@@ -438,8 +438,20 @@ fun Workspace(
                                     "Plan width · ${prefs.distance(f.width)}   /   " +
                                         "Grid · ${prefs.distance(.25f)}, finer when zoomed in"
                                 )
-                                if (f.walls.any { it.estimated })
+                                val guessed = f.walls.count { it.estimated }
+                                if (guessed > 0) {
                                     Text("Orange walls are approximate. Select one to correct it.")
+                                    TextButton({
+                                        editor.picked = emptyList()
+                                        editor.commit(f.walls.withoutEstimates())
+                                        message("Orange walls deleted. Undo brings them back.")
+                                    }) {
+                                        Text(
+                                            if (guessed == 1) "Delete the orange wall"
+                                            else "Delete all $guessed orange walls"
+                                        )
+                                    }
+                                }
                             }
                             "Details" ->
                                 Details(vm, f, s, prefs, bitmap, layer, alpha, activeBand, backUp) {

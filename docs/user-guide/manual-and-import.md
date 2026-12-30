@@ -21,7 +21,7 @@ In New survey select **Draw**, then open **Edit**. One finger draws or moves. Tw
 - **Joined walls move together.** A door keeps its width and its place in the wall. If a change would squeeze out a door or cross another wall, the plan shows **Does not fit here**, and letting go changes nothing.
 - **Without dragging:** tap two opposite corners of a room, or both ends of a wall. In Select, tap a corner, then its new place.
 - A room can share part of a longer wall. It then moves along that wall, but not away from it. A room is recognised only when its walls close and no other wall stands inside it. Otherwise select its walls one by one. Deleting a room keeps the walls it shares with the next room.
-- **Scan estimates:** select an orange wall to correct it, then choose **Mark as correct**.
+- **Scan estimates:** select an orange wall to correct it, then choose **Mark as correct**. If most of them are wrong, choose **Delete all orange walls**. Walls you drew or marked as correct stay, and so do all readings. **Undo** brings the orange walls back.
 - Undo/Redo edits. When a save fails, wait for the persistent warning to clear before relying on the operation as durable.
 
 ## Import and calibrate

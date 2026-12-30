@@ -83,6 +83,34 @@ class DrawTest {
     }
 
     @Test
+    fun orangeWallsGoInOneStepAndTheRestStays() {
+        val drawn = Wall(Pt(1f, 1f), Pt(5f, 1f))
+        val between = Wall(Pt(3f, 4f), Pt(4f, 4f), door = true)
+        val alone = Wall(Pt(7f, 7f), Pt(8f, 7f), door = true)
+        val guessed =
+            listOf(
+                Wall(Pt(1f, 1f), Pt(4f, 3f), estimated = true),
+                Wall(Pt(1f, 4f), Pt(3f, 4f), estimated = true),
+                Wall(Pt(4f, 4f), Pt(6f, 4f), estimated = true),
+            )
+        val before = listOf(drawn, between, alone) + guessed
+        open(before)
+        val readings = ui.runOnIdle {
+            val floor = vm.floors.value!!.single()
+            val survey = Survey("Walk", samples = listOf(Sample(Pt(2f, 2f), rssi = -50)))
+            vm.save(floor.copy(surveys = listOf(survey)))
+            survey.samples
+        }
+        press("Delete all 3 orange walls")
+        // The door that stood in an orange wall goes with it.
+        assertEquals(listOf(drawn, alone), walls)
+        assertEquals(readings, ui.runOnIdle { vm.floors.value!!.single().surveys.single().samples })
+        ui.onNodeWithText("orange", substring = true, ignoreCase = true).assertExists()
+        press("Undo")
+        assertEquals(before, walls)
+    }
+
+    @Test
     fun secondFingerCancelsTheWallAndZooms() {
         open()
         press("Wall")
