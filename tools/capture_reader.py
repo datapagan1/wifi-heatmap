@@ -127,7 +127,16 @@ def pose_records(directory, complete, start, state):
         yield elapsed, frame, camera is not None, segment
 
 
-def wifi_records(directory, complete, start, poses, state):
+def resolved_pose(poses, pose_id, complete, pose_state, message):
+    if pose_id is None:
+        return None
+    if pose_id >= len(poses) and not complete and pose_state == "ENABLED":
+        return None
+    require(pose_id < len(poses) and poses[pose_id][2], message)
+    return poses[pose_id]
+
+
+def wifi_records(directory, complete, start, poses, streams):
     for row in rows(directory / "wifi.csv", WIFI_FIELDS, complete):
         elapsed = integer(row, "elapsed_ns")
         integer(row, "wall_ms")
@@ -136,9 +145,9 @@ def wifi_records(directory, complete, start, poses, state):
         pose_id = integer(row, "pose_id", optional=True)
         age = integer(row, "pose_age_ns", optional=True)
         require((pose_id is None) == (age is None), "Incomplete Wi-Fi pose association")
-        if pose_id is not None:
-            require(pose_id < len(poses) and poses[pose_id][2], "Invalid Wi-Fi pose reference")
-            require(elapsed - poses[pose_id][0] == age, "Wrong Wi-Fi pose age")
+        pose = resolved_pose(poses, pose_id, complete, streams["poses"], "Invalid Wi-Fi pose reference")
+        if pose is not None:
+            require(elapsed - pose[0] == age, "Wrong Wi-Fi pose age")
         for key in ("rssi_dbm", "frequency_mhz", "link_mbps", "ping_ms", "loss_pct", "down_mbps", "up_mbps", "plan_x_m", "plan_y_m", "height_m"):
             number(row, key, optional=True)
         integer(row, "unchanged_ms", optional=True)
@@ -152,8 +161,8 @@ def wifi_records(directory, complete, start, poses, state):
             require(began is None or began >= elapsed, "Probe predates measurement")
             require(ended is None or began is not None and ended >= began, "Invalid probe range")
             latest = max(latest, ended or elapsed)
-        require(state == "ENABLED", "Wi-Fi rows in inactive source")
-        yield latest
+        require(streams["wifi"] == "ENABLED", "Wi-Fi rows in inactive source")
+        yield latest, pose_id is not None and pose is None
 
 
 def depth_records(directory, complete, start, poses, streams):
@@ -176,16 +185,16 @@ def depth_records(directory, complete, start, poses, streams):
         require(elapsed >= start, "Depth predates run")
         segment = integer(row, "segment")
         pose_id = integer(row, "pose_id", optional=True)
-        if pose_id is not None:
-            require(pose_id < len(poses) and poses[pose_id][2], "Invalid depth pose reference")
-            require(poses[pose_id][1] == frame, "Depth and associated pose frame differ")
-            require(poses[pose_id][3] == segment, "Depth and associated pose segment differ")
+        pose = resolved_pose(poses, pose_id, complete, streams["poses"], "Invalid depth pose reference")
+        if pose is not None:
+            require(pose[1] == frame, "Depth and associated pose frame differ")
+            require(pose[3] == segment, "Depth and associated pose segment differ")
         require(number(row, "fx") > 0 and number(row, "fy") > 0, "Invalid focal length")
         number(row, "cx")
         number(row, "cy")
         key = "raw_depth" if row["kind"] == "RAW" else "smoothed_depth"
         require(streams[key] == "ENABLED", "Depth row in inactive source")
-        yield row, end
+        yield row, end, pose_id is not None and pose is None
         offset = end
     require(offset == size, "Unindexed depth bytes")
 
@@ -281,6 +290,63 @@ def auxiliary_records(directory, key, complete, start, state):
             count += 1
 
 
+GEOMETRY_PREFIX = "id,elapsed_ns,frame_ns,segment,pose_id,"
+POINT_FIELDS = (GEOMETRY_PREFIX + "point_ns,count,offset").split(",")
+PLANE_FIELDS = (GEOMETRY_PREFIX + "plane_id,type,tracking,subsumed_by,x,y,z,qx,qy,qz,qw,extent_x,extent_z,count,offset").split(",")
+GEOMETRY_STREAMS = {"feature_points": (POINT_FIELDS, "<4fi"), "planes": (PLANE_FIELDS, "<2f")}
+
+
+def validate_geometry_metadata(row, key):
+    if key == "feature_points":
+        integer(row, "point_ns")
+    else:
+        plane = integer(row, "plane_id")
+        parent = integer(row, "subsumed_by", optional=True)
+        require(plane != parent, "Plane subsumes itself")
+        require(row["type"] in ("HORIZONTAL_UPWARD_FACING", "HORIZONTAL_DOWNWARD_FACING", "VERTICAL"),
+                "Invalid plane type")
+        require(row["tracking"] in ("TRACKING", "PAUSED", "STOPPED"), "Invalid plane tracking")
+        center = transform(row)
+        x, z = (number(row, k, optional=True) for k in ("extent_x", "extent_z"))
+        require((x is None) == (z is None) and (x is None or x >= 0 and z >= 0), "Invalid plane extents")
+        require(center is not None or x is None and integer(row, "count") == 0, "Plane geometry without center")
+        require(row["tracking"] != "TRACKING" or center is not None and x is not None, "Missing tracked plane geometry")
+
+
+def geometry_records(directory, key, complete, start, poses, streams):
+    fields, fmt = GEOMETRY_STREAMS[key]
+    stride = struct.calcsize(fmt)
+    offset = 0
+    with (directory / (key + ".bin")).open("rb") as payload:
+        size = (directory / (key + ".bin")).stat().st_size
+        for row in rows(directory / (key + ".csv"), fields, complete):
+            count = integer(row, "count")
+            require(integer(row, "offset") == offset, "Non-contiguous geometry offset")
+            end = offset + count * stride
+            require(end <= size, "Truncated geometry payload")
+            elapsed = integer(row, "elapsed_ns")
+            frame, segment = integer(row, "frame_ns"), integer(row, "segment")
+            require(elapsed >= start and streams[key] == "ENABLED", "Invalid geometry source or time")
+            pose_id = integer(row, "pose_id", optional=True)
+            pose = resolved_pose(poses, pose_id, complete, streams["poses"], "Invalid geometry pose reference")
+            require(pose is None or pose[1] == frame and pose[3] == segment, "Wrong geometry pose association")
+            validate_geometry_metadata(row, key)
+            # Fixed working buffers; we validate each whole frame, never load the whole run.
+            for first in range(0, count, 4096):
+                n = min(count - first, 4096)
+                raw = payload.read(n * stride)
+                require(len(raw) == n * stride, "Truncated geometry payload")
+                for values in struct.iter_unpack(fmt, raw):
+                    if key == "feature_points":
+                        require(all(math.isfinite(v) for v in values[:4]) and 0 <= values[3] <= 1,
+                                "Invalid feature point")
+                    else:
+                        require(all(math.isfinite(v) for v in values), "Invalid plane polygon")
+            yield elapsed, end, pose_id is not None and pose is None
+            offset = end
+        require(offset == size, "Unindexed geometry bytes")
+
+
 def read_capture(directory):
     directory = Path(directory)
     paths = [directory / name for name in ("manifest.json", "poses.csv", "wifi.csv", "depth.csv", "depth.bin")]
@@ -294,6 +360,8 @@ def read_capture(directory):
     known = {"poses", "wifi", "raw_depth", "smoothed_depth"} | AUXILIARY_STREAMS
     states = {"ENABLED", "DISABLED", "PERMISSION_DENIED", "UNAVAILABLE"}
     require(isinstance(streams, dict) and known <= set(streams), "Required capture streams missing")
+    geometry_keys = set(GEOMETRY_STREAMS) & set(streams)
+    known |= geometry_keys
     require(all(isinstance(streams[k], str) and streams[k] in states for k in known), "Invalid stream status")
     start = manifest.get("start_elapsed_ns")
     require(type(start) is int and start >= 0, "Invalid run start")
@@ -303,12 +371,17 @@ def read_capture(directory):
     for pose in recover_records(pose_records(directory, complete, start, streams["poses"]), complete, cut, "poses"):
         poses.append(pose)
     wifi, latest = 0, max(poses.elapsed, default=start)
-    for when in recover_records(wifi_records(directory, complete, start, poses, streams["wifi"]), complete, cut, "wifi"):
+    missing = {}
+    for when, unresolved in recover_records(wifi_records(directory, complete, start, poses, streams), complete, cut, "wifi"):
+        if unresolved:
+            missing["wifi"] = missing.get("wifi", 0) + 1
         wifi += 1
         latest = max(latest, when)
     depth, indexed = 0, 0
     by_kind = {"raw_depth": 0, "smoothed_depth": 0}
-    for row, indexed in recover_records(depth_records(directory, complete, start, poses, streams), complete, cut, "depth"):
+    for row, indexed, unresolved in recover_records(depth_records(directory, complete, start, poses, streams), complete, cut, "depth"):
+        if unresolved:
+            missing["depth"] = missing.get("depth", 0) + 1
         latest = max(latest, integer(row, "elapsed_ns"))
         key = "raw_depth" if row["kind"] == "RAW" else "smoothed_depth"
         by_kind[key] += 1
@@ -319,14 +392,29 @@ def read_capture(directory):
         for when in recover_records(auxiliary_records(directory, key, complete, start, streams[key]), complete, cut, key):
             auxiliary[key] += 1
             latest = max(latest, when)
+    geometry, geometry_unindexed = {}, {}
+    for key in sorted(geometry_keys):
+        geometry[key], indexed_geometry = 0, 0
+        for when, indexed_geometry, unresolved in recover_records(
+                geometry_records(directory, key, complete, start, poses, streams), complete, cut, key):
+            geometry[key] += 1
+            if unresolved:
+                missing[key] = missing.get(key, 0) + 1
+            latest = max(latest, when)
+        payload = directory / (key + ".bin")
+        geometry_unindexed[key] = (payload.stat().st_size if payload.exists() else 0) - indexed_geometry
     result = {
         "complete": complete,
         "pose_count": len(poses),
         "wifi_count": wifi,
         "depth_count": depth,
-        "stream_status": {k: {"state": streams[k], "count": count} for k, count in {"poses":len(poses), "wifi":wifi, **by_kind, **auxiliary}.items()},
+        "stream_status": {k: {"state": streams[k], "count": count} for k, count in {"poses":len(poses), "wifi":wifi, **by_kind, **auxiliary, **geometry}.items()},
         "unindexed_depth_bytes": (paths[4].stat().st_size if paths[4].exists() else 0) - indexed,
     }
+    if geometry_unindexed:
+        result["unindexed_geometry_bytes"] = geometry_unindexed
+    if missing:
+        result["unresolved_pose_links"] = missing
     if cut:
         result["cut_short_streams"] = sorted(cut)
     unknown = sorted(set(streams) - known)
@@ -347,6 +435,15 @@ def read_capture(directory):
                 require(all(values[k] == auxiliary[k] for k in AUXILIARY_STREAMS), "Auxiliary completion count mismatch")
             else:
                 result[name] = {k: values[k] for k in sorted(AUXILIARY_STREAMS)}
+        if geometry_keys:
+            for name in ("geometry_counts", "geometry_drops"):
+                values = final.get(name)
+                require(isinstance(values, dict) and geometry_keys <= set(values)
+                        and all(nonnegative_integer(values[k]) for k in geometry_keys), "Invalid geometry completion counts")
+                if name == "geometry_counts":
+                    require(all(values[k] == geometry[k] for k in geometry_keys), "Geometry completion count mismatch")
+                else:
+                    result[name] = {k: values[k] for k in sorted(geometry_keys)}
         require(result["dropped_depth"] == result["dropped_raw_depth"] + result["dropped_smoothed_depth"], "Depth drop counts mismatch")
         require(type(final.get("end_elapsed_ns")) is int and final["end_elapsed_ns"] >= latest, "Invalid run end")
         require(final.get("reason") in ("STOPPED", "STORAGE_FULL"), "Unknown completion reason")
@@ -423,7 +520,13 @@ def write_frame_ply(directory, frame_id, output, space="camera"):
     row = next(r for r in rows(directory / "depth.csv", DEPTH_FIELDS, summary["complete"]) if integer(r, "id") == frame_id)
     pose_id = integer(row, "pose_id", optional=True)
     require(space == "camera" or pose_id is not None, "Frame has no associated pose")
-    pose = next((r for r in rows(directory / "poses.csv", POSE_FIELDS, summary["complete"]) if integer(r, "id") == pose_id), None) if pose_id is not None else None
+    require(space == "camera" or pose_id < summary["pose_count"], "Frame has no recoverable associated pose")
+    # Camera-only reconstruction does not require the pose file at all.
+    pose = None
+    if space != "camera":
+        pose = next((r for r in recover_records(rows(directory / "poses.csv", POSE_FIELDS, summary["complete"]),
+                    summary["complete"], set(), "poses") if integer(r, "id") == pose_id), None)
+        require(pose is not None, "Frame has no recoverable associated pose")
     camera, anchor = (transform(pose), transform(pose, "anchor_")) if pose else (None, None)
     require(space != "anchor" or anchor is not None, "Frame has no valid anchor transform")
     confidence = integer(row, "confidence_bytes") > 0

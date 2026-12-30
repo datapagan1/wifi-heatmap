@@ -1,0 +1,2 @@
+id,elapsed_ns,frame_ns,segment,pose_id,plane_id,type,tracking,subsumed_by,x,y,z,qx,qy,qz,qw,extent_x,extent_z,count,offset
+0,140,50,0,0,2,VERTICAL,TRACKING,,1.0,2.0,3.0,0.0,0.0,0.0,1.0,2.0,3.0,3,0

@@ -89,6 +89,23 @@ class CaptureWriterTest {
                 CaptureMotion(CaptureStream.ACCELEROMETER, 140, 135, listOf(1f, 2f, 3f), 3)
             )
             writer.auxiliary(CaptureScan(140, 1, 120, "fixture, \"α\nβ\"", null, 5180, -63, null))
+            val geometry = GeometryFrame(140, 50, 0, pose)
+            writer.geometry(
+                CaptureGeometry.Points(geometry, 49, floatArrayOf(1f, 2f, 3f, .5f), intArrayOf(7))
+            )
+            writer.geometry(
+                CaptureGeometry.Plane(
+                    geometry,
+                    2,
+                    CapturePlaneType.VERTICAL,
+                    CaptureTracking.TRACKING,
+                    null,
+                    transform,
+                    2f,
+                    3f,
+                    floatArrayOf(-1f, -1.5f, 1f, -1.5f, 1f, 1.5f),
+                )
+            )
             writer.finish(150, CaptureDrops(1, 0, 0))
         }
         val fixture =
@@ -102,7 +119,9 @@ class CaptureWriterTest {
                 "depth.csv",
                 "depth.bin",
                 "complete.json",
-            ) + AUXILIARY_STREAMS.map { it.wire + ".jsonl" }) {
+            ) +
+                AUXILIARY_STREAMS.map { it.wire + ".jsonl" } +
+                GEOMETRY_STREAMS.flatMap { listOf(it.wire + ".csv", it.wire + ".bin") }) {
             assertArrayEquals(name, File(fixture, name).readBytes(), File(dir, name).readBytes())
         }
     }
