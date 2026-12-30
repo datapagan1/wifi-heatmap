@@ -47,6 +47,20 @@ class ScoreTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "geometry"):
                 report(path, [], [.1])
 
+    def test_thickness_metadata_selects_actual_wall_faces(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "thick"
+            write_fixture(path, 8, 8, partition_thickness=.2)
+            result = report(path, [(.1, 1, 2), (-.1, 1, 2)], [.01])["thresholds"][0]
+            self.assertEqual(result["precision"]["fraction"], 1)
+            manifest_path = path / "fixture.json"
+            data = json.loads(manifest_path.read_text())
+            self.assertEqual(data["partition_thickness_m"], .2)
+            data["partition_thickness_m"] = 0
+            manifest_path.write_text(json.dumps(data))
+            result = report(path, [(.1, 1, 2), (-.1, 1, 2)], [.01])["thresholds"][0]
+            self.assertEqual(result["precision"]["fraction"], 0)
+
     def test_ply_exact_xyz_and_reject_trailing(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "surface.ply"

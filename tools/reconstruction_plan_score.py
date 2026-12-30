@@ -135,7 +135,11 @@ def plan_report(truth_walls, truth_doors, route, predicted_walls, predicted_door
         obstructed.append(dict(door=line, interior_covered_fraction=covered["fraction"],
                                any_crossing=any(crosses(interior, wall) for wall in pw)))
     crossings = [wall for wall in pw if any(crosses(wall, path) for path in route_segments)]
+    predicted_length = sum(math.dist(*wall) for wall in pw)
+    truth_length = sum(math.dist(*wall) for wall in tw)
     return dict(tolerance_m=tolerance, angle_tolerance_deg=angle_deg, sample_spacing_m=spacing,
+                predicted_to_truth_length_ratio=predicted_length/truth_length if truth_length else None,
+                excess_wall_length_m=max(0, predicted_length-truth_length),
                 wall_precision=score_length(pw, tw, tolerance, angle_deg, spacing),
                 wall_recall=score_length(tw, pw, tolerance, angle_deg, spacing),
                 doors=door_matches(pd, td, tolerance), opening_obstruction=obstructed,

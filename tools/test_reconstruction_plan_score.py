@@ -24,6 +24,16 @@ class PlanScoreTest(unittest.TestCase):
         self.assertLess(r["wall_recall"]["fraction"], 1)
         self.assertEqual(r["doors"]["recall"], 0)
 
+    def test_duplicate_offset_walls_show_excess_length(self):
+        copies = [tuple((x+dx,z+dz) for x,z in wall) for wall in WALLS
+                  for shift in (-.12,-.06,0,.06,.12)
+                  for dx,dz in [(shift,0) if wall[0][0] == wall[1][0] else (0,shift)]]
+        report = plan_report(WALLS, DOORS, ROUTE, copies, DOORS)
+        self.assertAlmostEqual(report["wall_precision"]["fraction"], 1)
+        self.assertAlmostEqual(report["wall_recall"]["fraction"], 1)
+        self.assertAlmostEqual(report["predicted_to_truth_length_ratio"], 5)
+        self.assertAlmostEqual(report["excess_wall_length_m"], 124)
+
     def test_a_declared_door_can_still_be_sealed(self):
         r = plan_report(WALLS, DOORS, ROUTE, WALLS + DOORS, DOORS)
         self.assertEqual(r["doors"]["recall"], 1)
