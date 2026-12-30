@@ -1,5 +1,6 @@
 package dev.datapagan.heatmap
 
+import dev.datapagan.heatmap.network.parsePing
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame

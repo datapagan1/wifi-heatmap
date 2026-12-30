@@ -1,4 +1,4 @@
-package dev.datapagan.heatmap
+package dev.datapagan.heatmap.network
 
 import android.Manifest
 import android.app.Application
@@ -7,6 +7,10 @@ import android.net.*
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.SystemClock
+import dev.datapagan.heatmap.PingOutcome
+import dev.datapagan.heatmap.Prefs
+import dev.datapagan.heatmap.Pt
+import dev.datapagan.heatmap.Sample
 import java.net.Inet4Address
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.*

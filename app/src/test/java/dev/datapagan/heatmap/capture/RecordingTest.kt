@@ -15,8 +15,8 @@ import android.os.Looper
 import dev.datapagan.heatmap.Prefs
 import dev.datapagan.heatmap.Pt
 import dev.datapagan.heatmap.Sample
-import dev.datapagan.heatmap.WifiReading
 import dev.datapagan.heatmap.captureWifi
+import dev.datapagan.heatmap.network.WifiReading
 import dev.datapagan.heatmap.recordingMessage
 import java.io.File
 import java.io.IOException

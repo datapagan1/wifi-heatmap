@@ -22,6 +22,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.ViewModelProvider
+import dev.datapagan.heatmap.network.Diagnostics
 import java.io.ByteArrayOutputStream
 import java.io.StringWriter
 import java.util.UUID

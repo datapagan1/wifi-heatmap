@@ -1,4 +1,6 @@
-package dev.datapagan.heatmap
+package dev.datapagan.heatmap.network
+
+import dev.datapagan.heatmap.Sample
 
 internal const val RSSI_STALE_AFTER_MS = 5_000L
 private const val RSSI_MAX_GAP_MS = 2_000L

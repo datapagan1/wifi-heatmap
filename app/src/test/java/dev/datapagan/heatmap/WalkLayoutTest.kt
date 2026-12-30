@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.ViewModelProvider
+import dev.datapagan.heatmap.network.Diagnostics
 import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test

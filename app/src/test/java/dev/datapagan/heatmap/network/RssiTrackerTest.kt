@@ -1,5 +1,10 @@
-package dev.datapagan.heatmap
+package dev.datapagan.heatmap.network
 
+import dev.datapagan.heatmap.Layer
+import dev.datapagan.heatmap.Pt
+import dev.datapagan.heatmap.Sample
+import dev.datapagan.heatmap.Survey
+import dev.datapagan.heatmap.csv
 import java.io.StringWriter
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals

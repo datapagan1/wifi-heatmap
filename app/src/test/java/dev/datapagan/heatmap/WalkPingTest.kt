@@ -1,5 +1,8 @@
 package dev.datapagan.heatmap
 
+import dev.datapagan.heatmap.network.observedApChanges
+import dev.datapagan.heatmap.network.walkPing
+import dev.datapagan.heatmap.network.withIdentifiers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals

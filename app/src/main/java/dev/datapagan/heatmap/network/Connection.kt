@@ -1,5 +1,8 @@
-package dev.datapagan.heatmap
+package dev.datapagan.heatmap.network
 
+import dev.datapagan.heatmap.PingOutcome
+import dev.datapagan.heatmap.Sample
+import dev.datapagan.heatmap.Survey
 import kotlinx.coroutines.CancellationException
 
 /** [bssid], or null if it is null or the placeholder Android returns for a redacted one. */
