@@ -23,8 +23,7 @@ internal fun SettingsAppearance(p: Prefs, save: (Prefs) -> Unit) {
 internal fun SettingsPrivacy(
     p: Prefs,
     save: (Prefs) -> Unit,
-    notices: () -> Unit,
-    report: () -> Unit,
+    open: (Page) -> Unit,
 ) {
     Text("Privacy", style = MaterialTheme.typography.titleLarge)
     Toggle("Record and export access point IDs and test destinations", p.identifiers) {
@@ -35,12 +34,14 @@ internal fun SettingsPrivacy(
             "still work and the survey is marked network not verified. If available, the name is " +
             "stored privately to distinguish networks, not exported. The app does not collect " +
             "Android location coordinates. Enabling this option also saves access point IDs " +
-            "and test destinations and includes them in CSV."
+            "and test destinations and includes them in CSV. Data recordings save network " +
+            "names and IDs whatever this setting is."
     )
+    TextButton({ open(Page.Recordings) }) { Text("Recordings") }
     Text("Camera mapping privacy", style = MaterialTheme.typography.titleMedium)
     ArPrivacyNotice()
-    TextButton(notices) { Text("Open-source notices") }
-    TextButton(report) { Text("Report a bug") }
+    TextButton({ open(Page.Notices) }) { Text("Open-source notices") }
+    TextButton({ open(Page.Report) }) { Text("Report a bug") }
     val context = LocalContext.current
     val app = context.packageManager.getPackageInfo(context.packageName, 0)
     Text("Version ${app.versionName}", style = MaterialTheme.typography.bodySmall)

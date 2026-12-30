@@ -5,8 +5,13 @@ import android.opengl.GLES11Ext.GL_TEXTURE_EXTERNAL_OES
 import android.opengl.GLES20.*
 import android.opengl.GLSurfaceView
 import android.os.SystemClock
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.google.ar.core.*
 import com.google.ar.core.exceptions.NotYetAvailableException
+import dev.datapagan.heatmap.capture.ArFeed
+import dev.datapagan.heatmap.capture.depthIntrinsics
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import javax.microedition.khronos.egl.EGLConfig
@@ -92,13 +97,21 @@ class Walk(private val activity: Activity, val notify: (Tracking) -> Unit) :
     internal val signalOverlay = SignalOverlay(activity.resources.displayMetrics.density)
     internal val floorOverlay = ArFloorOverlay(signalOverlay)
     @Volatile private var session: Session? = null
-    private var depth = false
+    internal var depth = false
+        private set
+
+    /** The running data recording, if any. */
+    internal var feed by mutableStateOf<ArFeed?>(null)
+    @Volatile internal var alignment: Registration? = null
     private var last = 0L
     private var lastFrameTimestamp = 0L
     private var lastDepth = 0L
     private var floor: Float? = null
     private var walls = emptyList<Wall>()
-    @Volatile private var running = false
+    @Volatile
+    internal var running = false
+        private set
+
     @Volatile private var generation = 0L
     private var requested = false
     val cloud = Voxels()
@@ -151,7 +164,16 @@ class Walk(private val activity: Activity, val notify: (Tracking) -> Unit) :
         }
     }
 
+    fun endRecording() {
+        val old = feed ?: return
+        feed = null
+        old.recording.stop()
+        // The GL thread owns its anchor. It takes queued events before it pauses.
+        queueEvent(old::release)
+    }
+
     fun stop() {
+        endRecording() // Leaving the walk or the app ends it.
         if (!running) return
         running = false
         generation++
@@ -198,6 +220,7 @@ class Walk(private val activity: Activity, val notify: (Tracking) -> Unit) :
             val now = SystemClock.elapsedRealtime()
             floorOverlay.draw(ar, frame, now, collecting)
             signalOverlay.draw(frame.camera)
+            feed?.frame(ar, frame, floor, alignment)
             if (now - last < 150) return
             last = now
             val camera = frame.camera
@@ -282,10 +305,7 @@ class Walk(private val activity: Activity, val notify: (Tracking) -> Unit) :
         image.use {
             val plane = it.planes[0]
             val data = plane.buffer.order(ByteOrder.LITTLE_ENDIAN)
-            val intrinsics = camera.imageIntrinsics
-            val (fx, fy) = intrinsics.focalLength
-            val (cx, cy) = intrinsics.principalPoint
-            val (w, h) = intrinsics.imageDimensions
+            val lens = camera.depthIntrinsics(it.width, it.height)
             val v = FloatArray(3)
             val world = FloatArray(3)
             for (row in 0 until it.height step 4) for (col in 0 until it.width step 4) {
@@ -293,8 +313,8 @@ class Walk(private val activity: Activity, val notify: (Tracking) -> Unit) :
                     (data.getShort(plane.rowStride * row + plane.pixelStride * col).toInt() and
                         65535) * .001f
                 if (z !in .25f..5f) continue
-                v[0] = ((col + .5f) * w / it.width - cx) * z / fx
-                v[1] = -((row + .5f) * h / it.height - cy) * z / fy
+                v[0] = (col + .5f - lens.cx) * z / lens.fx
+                v[1] = -(row + .5f - lens.cy) * z / lens.fy
                 v[2] = -z
                 pose.transformPoint(v, 0, world, 0)
                 cloud.add(Point3(Pt(world[0], world[2]), world[1]))

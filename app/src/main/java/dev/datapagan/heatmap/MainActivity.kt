@@ -140,6 +140,7 @@ enum class Page {
     Walk,
     Report,
     Backup,
+    Recordings,
 }
 
 private val pageSaver =
@@ -193,7 +194,8 @@ fun App(vm: Maps, prefs: Prefs) {
     fun back() {
         when (page) {
             Page.Notices,
-            Page.Report -> page = Page.Settings
+            Page.Report,
+            Page.Recordings -> page = Page.Settings
             Page.Settings -> page = settingsBack
             Page.Walk,
             Page.Backup -> page = Page.Map
@@ -255,6 +257,7 @@ fun App(vm: Maps, prefs: Prefs) {
     fun scan(pair: Wall?) {
         if (arNoticeSeen) startScan(pair) else pendingScan = { startScan(pair) }
     }
+    RecordingNotice(vm)
     val mapVisible = page == Page.Map && f != null && pendingDraft == null && !walkSaving
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surface,
@@ -336,12 +339,10 @@ fun App(vm: Maps, prefs: Prefs) {
                                 page = Page.Map
                                 if (mode == "Walk & Scan") scan(null)
                             }
-                        Page.Settings ->
-                            Settings(prefs, vm::settings, ::back, { page = Page.Notices }) {
-                                page = Page.Report
-                            }
+                        Page.Settings -> Settings(prefs, vm::settings, ::back) { page = it }
                         Page.Notices -> NoticesPage(::back)
                         Page.Report -> BugReportPage(report, { report = it }, ::back)
+                        Page.Recordings -> RecordingsPage(vm, ::back)
                         Page.Map ->
                             if (f != null)
                                 Workspace(
@@ -763,8 +764,7 @@ private fun Settings(
     p: Prefs,
     save: (Prefs) -> Unit,
     back: () -> Unit,
-    notices: () -> Unit,
-    report: () -> Unit,
+    open: (Page) -> Unit,
 ) {
     var host by rememberSaveable { mutableStateOf(p.host) }
     var server by rememberSaveable { mutableStateOf(p.server) }
@@ -818,7 +818,7 @@ private fun Settings(
         Choices(listOf("10 MB", "50 MB", "100 MB"), "${p.cap} MB") {
             save(p.copy(cap = it.substringBefore(" ").toInt()))
         }
-        SettingsPrivacy(p, save, notices, report)
+        SettingsPrivacy(p, save, open)
     }
 }
 

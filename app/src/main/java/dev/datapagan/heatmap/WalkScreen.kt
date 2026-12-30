@@ -20,6 +20,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.*
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import dev.datapagan.heatmap.capture.ArFeed
+import dev.datapagan.heatmap.capture.CaptureMode
+import dev.datapagan.heatmap.capture.sourceStates
+import dev.datapagan.heatmap.capture.startRecording
 import kotlin.math.*
 import kotlinx.coroutines.*
 
@@ -40,6 +44,7 @@ fun WalkScreen(
     var paused by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
+    var choosing by remember { mutableStateOf(false) }
     var landmarkProgress by remember { mutableStateOf(LandmarkProgress()) }
     var alignmentFrame by remember { mutableStateOf<Long?>(null) }
     var transform by remember {
@@ -66,6 +71,7 @@ fun WalkScreen(
         walk.signalOverlay.enabled = showSignal
         walk.floorOverlay.radius = prefs.radius
         walk.floorOverlay.enabled = showField && transform != null
+        walk.alignment = transform.takeIf { landmarks != null }
     }
     fun resetAlignment() {
         landmarkProgress = landmarkProgress.interrupted()
@@ -131,8 +137,23 @@ fun WalkScreen(
             val at = current.freshPosition(SystemClock.elapsedRealtime())
             if (at != null) {
                 try {
-                    val reading = diag.read(at.p, at.z, true)
-                    base = base.bindSsid(reading.ssid)
+                    val recording = walk.feed?.recording
+                    val plan = transform?.takeIf { landmarks != null }?.map(at.p)
+                    val height = current.floor?.let { at.z - it }
+                    val reading = runCatching {
+                        diag.read(at.p, at.z, true)
+                    }
+                        .onFailure {
+                            recording?.run {
+                                complete(wifi(captureWifi(null, null, plan, height)))
+                            }
+                        }
+                        .getOrThrow()
+                    val row = recording?.wifi(captureWifi(reading, base.ssid, plan, height))
+                    base =
+                        runCatching { base.bindSsid(reading.ssid) }
+                            .onFailure { row?.let { recording.complete(it) } }
+                            .getOrThrow()
                     val raw = reading.sample.withIdentifiers(prefs.identifiers)
                     val i = samples.size
                     samples.add(raw)
@@ -140,10 +161,15 @@ fun WalkScreen(
                     checkpoint()
                     signal =
                         "${raw.rssi} dBm" + if (raw.rssiPossiblyStale) " · possibly stale" else ""
-                    launch {
+                    val probe = launch {
+                        val start = SystemClock.elapsedRealtimeNanos()
                         val result = raw.walkPing(prefs.probe) { diag.ping(reading, prefs) }
+                        val end = SystemClock.elapsedRealtimeNanos()
+                        row?.let { recording.complete(it, it.event.probed(result, start, end)) }
                         if (isActive) samples[i] = result.withIdentifiers(prefs.identifiers)
                     }
+                    // A cancelled ping still leaves the observation itself in the recording.
+                    probe.invokeOnCompletion { row?.let { recording.complete(it) } }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: IllegalStateException) {
@@ -152,6 +178,17 @@ fun WalkScreen(
                     signal = "Wi-Fi unavailable"
                 }
             } else signal = "Sampling paused · waiting for tracking"
+            delay(1000)
+        }
+    }
+    // While the walk takes no readings, a recording still observes the connection.
+    LaunchedEffect(walk.feed, ready) {
+        val recording = walk.feed?.recording ?: return@LaunchedEffect
+        while (!recording.stopped) {
+            if (!ready || state.freshPosition(SystemClock.elapsedRealtime()) == null) {
+                val reading = runCatching { diag.read(Pt(0f, 0f)) }.getOrNull()
+                recording.complete(recording.wifi(captureWifi(reading, base.ssid, null, null)))
+            }
             delay(1000)
         }
     }
@@ -216,6 +253,7 @@ fun WalkScreen(
                 Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
+                RecordBar(walk, active && !saving) { choosing = true }
                 Text(
                     if (paused) "Paused" else state.message,
                     style = MaterialTheme.typography.titleLarge,
@@ -387,6 +425,27 @@ fun WalkScreen(
             }
         }
     }
+    if (choosing)
+        RecordSheet(
+            prefs.recordingOff,
+            walk,
+            { vm.settings(prefs.copy(recordingOff = it)) },
+            {
+                choosing = false
+                val mode = if (landmarks == null) CaptureMode.STANDALONE else CaptureMode.ALIGNED
+                // Read again: permission, location or the camera may have changed since.
+                val streams = sourceStates(context, prefs.recordingOff, walk.running, walk.depth)
+                if (active && !saving)
+                    walk.feed =
+                        ArFeed(
+                            startRecording(context.applicationContext, streams, mode) {
+                                vm.recordingNotice.value = recordingMessage(it)
+                            }
+                        )
+            },
+        ) {
+            choosing = false
+        }
     if (confirm)
         AlertDialog(
             onDismissRequest = { if (!saving) confirm = false },
