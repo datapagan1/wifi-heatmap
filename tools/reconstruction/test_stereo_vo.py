@@ -3,7 +3,7 @@ import tempfile
 from pathlib import Path
 import unittest
 
-from reconstruction_stereo_vo import camera_index, selected_timestamps, project, triangulate, relative_pose, monocular_relative, score
+from tools.reconstruction.stereo_vo import camera_index, selected_timestamps, project, triangulate, relative_pose, monocular_relative, score
 
 
 @unittest.skipUnless(importlib.util.find_spec("numpy"),"optional stereo dependencies")
@@ -75,7 +75,7 @@ class StereoGeometryTest(unittest.TestCase):
 
     def test_scoring_never_chains_across_failed_edge(self):
         import numpy as np
-        from reconstruction_tumvi import POSE_HEADER
+        from tools.reconstruction.tumvi import POSE_HEADER
         origin=1_520_530_320_000_000_001
         times=[origin+i*100_000_000 for i in range(4)]
         cam=np.eye(4);cam[1,3]=.1

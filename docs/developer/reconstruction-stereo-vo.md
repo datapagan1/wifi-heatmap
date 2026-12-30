@@ -65,9 +65,9 @@ Use a Python environment with optional NumPy/SciPy/OpenCV-headless/PyYAML.
 From the repository root, using locally extracted native files:
 
 ```sh
-python tools/reconstruction_stereo_vo.py estimate /data/dataset-room1_512_16 \
+python -m tools.reconstruction.stereo_vo estimate /data/dataset-room1_512_16 \
     /data/pinhole-equi-512/camchain-imucam-imucalib.yaml /tmp/room1-visual.json
-python tools/reconstruction_stereo_vo.py score /tmp/room1-visual.json \
+python -m tools.reconstruction.stereo_vo score /tmp/room1-visual.json \
     /data/dataset-room1_512_16/mav0/mocap0/data.csv
 ```
 

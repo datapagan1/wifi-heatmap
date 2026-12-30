@@ -3,9 +3,9 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from reconstruction_fixture import write_fixture
-from reconstruction_pose import generate_drift, load_overrides, pose_report
-from tsdf_reference import fixture_frames
+from tools.evaluation.fixture import write_fixture
+from tools.evaluation.pose import generate_drift, load_overrides, pose_report
+from tools.reconstruction.tsdf import fixture_frames
 
 
 class PoseBenchmarkTest(unittest.TestCase):

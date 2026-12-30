@@ -6,7 +6,7 @@ import shutil
 import struct
 import unittest
 
-from capture_reader import (
+from tools.capture.reader import (
     AUXILIARY_STREAMS, DEPTH_FIELDS, POSE_FIELDS, WIFI_FIELDS, camera_points, read_capture, write_frame_ply,
 )
 
@@ -60,7 +60,7 @@ class CaptureReaderTest(unittest.TestCase):
         }))
 
     def test_shared_fixture_written_by_kotlin(self):
-        fixture = Path(__file__).parent / "fixtures" / "capture-v1"
+        fixture = Path(__file__).parents[1] / "fixtures" / "capture-v1"
         summary = read_capture(fixture)
         self.assertEqual((summary["pose_count"], summary["wifi_count"], summary["depth_count"]), (2, 1, 1))
         self.assertEqual(summary["stream_status"]["accelerometer"]["count"], 1)
@@ -75,7 +75,7 @@ class CaptureReaderTest(unittest.TestCase):
         self.assertIn("-0.5 0.25 -1 255", output.read_text())
 
     def test_timing_shared_fixture_and_privacy(self):
-        fixture = Path(__file__).parent / "fixtures" / "capture-v1"
+        fixture = Path(__file__).parents[1] / "fixtures" / "capture-v1"
         basic = read_capture(fixture)
         with_timing = read_capture(fixture, timing=True)
         timing = with_timing.pop("timing")
@@ -162,7 +162,7 @@ class CaptureReaderTest(unittest.TestCase):
             self.assertIsNone(result["timing"]["streams"][key]["first_offset_ns"])
 
     def test_geometry_recovery_and_strict_validation(self):
-        fixture = Path(__file__).parent / "fixtures" / "capture-v1"
+        fixture = Path(__file__).parents[1] / "fixtures" / "capture-v1"
         target = self.directory / "geometry"
         shutil.copytree(fixture, target)
         points = target / "feature_points.bin"
@@ -190,7 +190,7 @@ class CaptureReaderTest(unittest.TestCase):
         self.assertEqual(result["unresolved_pose_links"], {"wifi":1, "depth":1, "feature_points":1, "planes":1, "video":1})
 
     def test_geometry_wrong_pose_and_completion_counts(self):
-        fixture = Path(__file__).parent / "fixtures" / "capture-v1"
+        fixture = Path(__file__).parents[1] / "fixtures" / "capture-v1"
         target = self.directory / "geometry"
         shutil.copytree(fixture, target)
         index = target / "feature_points.csv"
@@ -207,7 +207,7 @@ class CaptureReaderTest(unittest.TestCase):
             read_capture(target)
 
     def test_video_recovery_and_strict_counts(self):
-        fixture = Path(__file__).parent / "fixtures" / "capture-v1"
+        fixture = Path(__file__).parents[1] / "fixtures" / "capture-v1"
         target = self.directory / "video"
         shutil.copytree(fixture, target)
         data = target / "video.bin"
@@ -231,7 +231,7 @@ class CaptureReaderTest(unittest.TestCase):
         self.assertEqual(summary["stream_status"]["planes"]["count"], 1)
 
     def test_video_keyframe_clip_and_marker_validation(self):
-        fixture = Path(__file__).parent / "fixtures" / "capture-v1"
+        fixture = Path(__file__).parents[1] / "fixtures" / "capture-v1"
         target = self.directory / "video"
         shutil.copytree(fixture, target)
         index = target / "video.csv"

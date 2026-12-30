@@ -8,11 +8,11 @@ from pathlib import Path
 import shutil
 import struct
 
-from capture_reader import POSE_FIELDS, integer, read_capture, rows, transform
-from capture_replay import depth_replay, pinhole_transforms
-from reconstruction_artifact import create_manifest, source_identity, verify_manifest
-from reconstruction_wall_proposals import proposals
-from tsdf_reference import TSDF, read_replay_frame, write_ply
+from tools.capture.reader import POSE_FIELDS, integer, read_capture, rows, transform
+from tools.capture.depth_replay import depth_replay, pinhole_transforms
+from tools.reconstruction.artifact import create_manifest, source_identity, verify_manifest
+from tools.reconstruction.wall_proposals import proposals
+from tools.reconstruction.tsdf import TSDF, read_replay_frame, write_ply
 
 
 # Conservative route evidence only. A discontinuity must never create a veto

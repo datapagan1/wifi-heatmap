@@ -153,10 +153,10 @@ that no video was saved.
 From the repository root with Python 3 (standard library only):
 
 ```sh
-python3 tools/capture_reader.py /path/to/recording
-python3 tools/capture_reader.py /path/to/recording --timing
-python3 tools/capture_reader.py /path/to/recording --depth-frame 0 --ply-out frame.ply
-python3 tools/capture_reader.py /path/to/recording --depth-frame 0 --ply-out anchor.ply --space anchor
+python3 -m tools.capture.reader /path/to/recording
+python3 -m tools.capture.reader /path/to/recording --timing
+python3 -m tools.capture.reader /path/to/recording --depth-frame 0 --ply-out frame.ply
+python3 -m tools.capture.reader /path/to/recording --depth-frame 0 --ply-out anchor.ply --space anchor
 ```
 
 The first command reports counts only, and initial source statuses, without private positions or identifiers. The PLY command reconstructs one complete depth frame in metres (camera axes by default, optionally `world` for that observed frame or `anchor` when valid). It creates a new file, refuses overwrite and includes raw confidence when available. It does not merge multiple frames, model radio propagation, validate localization accuracy or encrypt private datasets.
@@ -189,7 +189,7 @@ absolute wall/native timestamps or device strings. It supplements the physical t
 not phone validation or proof of continuous coverage.
 
 ```sh
-python3 -m unittest discover -s tools
+python3 -m unittest discover -s tools -t .
 ./gradlew testDebugUnitTest --tests '*CaptureWriterTest' --tests '*CaptureGeometryTest' --tests '*CaptureVideoTest'
 ```
 
@@ -202,7 +202,7 @@ Interrupted recordings retain the validated prefix of each stream, even if a pow
 The selectable scene-reconstruction work ([#213](https://github.com/datapagan1/wifi-heatmap/issues/213), [#214](https://github.com/datapagan1/wifi-heatmap/issues/214)) uses the original local capture rather than the bounded saved survey PLY. The first host adapter validates and indexes one anchor segment without copying the depth payload:
 
 ```sh
-python3 tools/capture_replay.py /private/recording /private/depth-index.jsonl --segment 0 --kind BOTH
+python3 -m tools.capture.depth_replay /private/recording /private/depth-index.jsonl --segment 0 --kind BOTH
 ```
 
 Select `RAW`, `SMOOTHED` or `BOTH`. The output is a **reference index**, not a self-contained recording, RGB dataset, fused cloud or floor plan. Keep the original inactive capture available and verify its recorded SHA-256 digests before using the index. It does not overwrite the source or an existing index. The terminal prints aggregate selection/exclusion counts only; the private index contains metric camera positions and must be treated as sensitive geometry.

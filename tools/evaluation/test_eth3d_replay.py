@@ -6,7 +6,7 @@ import struct
 import tempfile
 import unittest
 
-from eth3d_replay import convert_scene, pose_matrices, read_cameras, read_images, safe_file
+from tools.evaluation.eth3d_replay import convert_scene, pose_matrices, read_cameras, read_images, safe_file
 
 
 CAMERA="0 THIN_PRISM_FISHEYE 5 5 4 4 2.5 2.5 0 0 0 0 0 0 0 0\n"

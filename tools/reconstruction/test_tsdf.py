@@ -3,8 +3,8 @@ import tempfile
 import json
 import unittest
 
-from reconstruction_fixture import write_fixture
-from tsdf_reference import TSDF, fixture_frames, replay_frames, write_ply
+from tools.evaluation.fixture import write_fixture
+from tools.reconstruction.tsdf import TSDF, fixture_frames, replay_frames, write_ply
 
 
 IDENTITY = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]
@@ -77,7 +77,7 @@ class TSDFTest(unittest.TestCase):
             self.assertNotEqual(sparse, dense)
             self.assertTrue(confidence)
             self.assertIsNone(oracle_conf)
-            capture = Path(__file__).parent / "fixtures" / "capture-v1"
+            capture = Path(__file__).parents[1] / "fixtures" / "capture-v1"
             frames = list(replay_frames(capture, 0, "RAW"))
             self.assertEqual(len(frames), 1)
             depth, w, h, k, transform, confidence = frames[0]

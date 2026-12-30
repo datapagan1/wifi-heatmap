@@ -1,8 +1,8 @@
 import copy
 import unittest
 
-from reconstruction_homes import DEVELOPMENT_SEEDS, random_definition
-from reconstruction_suite_summary import summarize
+from tools.evaluation.homes import DEVELOPMENT_SEEDS, random_definition
+from tools.evaluation.suite_summary import summarize
 
 
 def synthetic_scores():

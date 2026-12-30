@@ -11,10 +11,10 @@ the intended metric bounds (xmin ymin zmin xmax ymax zmax) and floor height
 in that segment's anchor coordinates. For example, on the bundled fixture:
 
 ```sh
-python3 tools/reconstruct_recording.py tools/fixtures/capture-v1 ./candidate \
+python3 -m tools.reconstruction.recording tools/fixtures/capture-v1 ./candidate \
   --segment 0 --kind RAW --bounds -1 -1 -2 1 1 0 --floor-y -1 \
   --voxel 0.1 --truncation 0.25 --min-weight 0.5
-python3 tools/reconstruction_artifact.py verify tools/fixtures/capture-v1 ./candidate
+python3 -m tools.reconstruction.artifact verify tools/fixtures/capture-v1 ./candidate
 ```
 
 The example is intentionally tiny and yields a partial surface with no

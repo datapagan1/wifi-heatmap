@@ -6,8 +6,8 @@ import math
 from pathlib import Path
 import statistics
 
-from reconstruction_colmap import check_inverse, quaternion
-from reconstruction_fixture import dot, pose, validate_geometry
+from tools.reconstruction.colmap import check_inverse, quaternion
+from tools.evaluation.fixture import dot, pose, validate_geometry
 
 
 def load_fixture(directory):

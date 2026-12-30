@@ -6,8 +6,8 @@ finalized MP4 container on the phone. The standard-library host extractor valida
 recording, then recovers one selected clip:
 
 ```sh
-python3 tools/capture_reader.py ./recording
-python3 tools/capture_video.py ./recording ./clip-0 --clip 0
+python3 -m tools.capture.reader ./recording
+python3 -m tools.capture.video ./recording ./clip-0 --clip 0
 ```
 
 Choose the zero-based clip ID within the validated clip count. Use an inactive run or an
@@ -44,7 +44,7 @@ The structural reader does not decode video. Use FFmpeg 5.1 or later with
 (tested with 7.0.2 and 7.1.6) to additionally decode all complete units locally:
 
 ```sh
-python3 tools/capture_video.py ./recording ./checked-clip-0 --clip 0 --decode-check
+python3 -m tools.capture.video ./recording ./checked-clip-0 --clip 0 --decode-check
 ```
 
 This uses strict decoder-error handling, passes through frame count without frame-rate
@@ -85,7 +85,7 @@ not require it. Tested with PyAV 19.1.0 in a separate environment:
 ```sh
 python3 -m venv ./replay-env
 ./replay-env/bin/pip install av==19.1.0
-./replay-env/bin/python tools/capture_rgb_replay.py ./recording ./rgb-clip-0 --clip 0
+./replay-env/bin/python -m tools.capture.rgb_replay ./recording ./rgb-clip-0 --clip 0
 ```
 
 The new private output directory must be outside the source and must not
@@ -135,7 +135,7 @@ pixels, estimate camera motion, create tracks or invent sparse points.
 Select the source pixel-origin convention **explicitly**:
 
 ```sh
-python3 tools/reconstruction_colmap.py ./rgb-clip-0 ./colmap-model --pixel-origin pixel-center
+python3 -m tools.reconstruction.colmap ./rgb-clip-0 ./colmap-model --pixel-origin pixel-center
 # Or --pixel-origin pixel-corner when the source calibration uses corner coordinates.
 ```
 

@@ -8,8 +8,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from capture_reader import DEPTH_FIELDS, POSE_FIELDS, frame_points, pose_point
-from capture_replay import depth_replay, pinhole_transforms, source_signature, write_index
+from tools.capture.reader import DEPTH_FIELDS, POSE_FIELDS, frame_points, pose_point
+from tools.capture.depth_replay import depth_replay, pinhole_transforms, source_signature, write_index
 
 
 def apply(matrix, point):
@@ -22,7 +22,7 @@ class ReplayTest(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
         self.run = self.root / "capture"
-        shutil.copytree(Path(__file__).parent / "fixtures" / "capture-v1", self.run)
+        shutil.copytree(Path(__file__).parents[1] / "fixtures" / "capture-v1", self.run)
 
     def append_frame(self, segment=0, kind="RAW", *, anchor=True, linked=True,
                      stamp=None, camera=(2, 2, 3, 0, 0, 0, 1)):
@@ -180,7 +180,7 @@ class ReplayTest(unittest.TestCase):
         changed[-1] = None
         failed = self.root / "changing.jsonl"
         # Change only at the final validation, after rows have been emitted.
-        with patch("capture_replay.source_signature", side_effect=[signature, signature, signature, signature, changed]):
+        with patch("tools.capture.depth_replay.source_signature", side_effect=[signature, signature, signature, signature, changed]):
             with self.assertRaisesRegex(ValueError, "Recording changed"):
                 write_index(self.run, failed, 0)
         self.assertFalse(failed.exists())

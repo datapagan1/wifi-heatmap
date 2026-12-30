@@ -4,10 +4,10 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from reconstruction_alignment import apply, compare, fit_rigid_yaw
-from reconstruction_fixture import write_fixture
-from reconstruction_pose import generate_drift, multiply
-from tsdf_reference import write_ply
+from tools.evaluation.alignment import apply, compare, fit_rigid_yaw
+from tools.evaluation.fixture import write_fixture
+from tools.evaluation.pose import generate_drift, multiply
+from tools.reconstruction.tsdf import write_ply
 
 
 class AlignmentTest(unittest.TestCase):

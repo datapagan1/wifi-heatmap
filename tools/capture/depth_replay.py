@@ -12,8 +12,8 @@ import json
 import math
 from pathlib import Path
 
-from capture_cloud import frame_transforms, pose_lookup, source_signature
-from capture_reader import DEPTH_FIELDS, integer, number, read_capture, require, rotate, rows
+from tools.capture.cloud import frame_transforms, pose_lookup, source_signature
+from tools.capture.reader import DEPTH_FIELDS, integer, number, read_capture, require, rotate, rows
 
 DEPTH_KINDS = ("RAW", "SMOOTHED")
 INDEX_VERSION = 1

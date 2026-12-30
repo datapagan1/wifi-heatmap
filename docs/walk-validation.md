@@ -41,9 +41,9 @@ During a safe standalone and aligned walk, leave the app and return three times,
 From the repository root, with Python 3 (standard library only):
 
 ```sh
-python3 tools/validation/walk_accuracy.py walk.csv waypoints.csv
-python3 tools/validation/walk_accuracy.py imported-walk.csv imported-waypoints.csv --imported
-python3 -m unittest discover -s tools
+python3 -m tools.validation.walk_accuracy walk.csv waypoints.csv
+python3 -m tools.validation.walk_accuracy imported-walk.csv imported-waypoints.csv --imported
+python3 -m unittest discover -s tools -t .
 ```
 
 The evaluator reads only the automatic sample flag, timestamp and horizontal metre coordinates. At each stationary window it takes the coordinate-wise median of at least three automatic readings; it reports the count and indices of insufficient windows. It does not silently substitute zero error or infer a tracking failure from missing Wi-Fi samples. A missing window makes the run incomplete (nonzero exit code); remaining metrics are diagnostic only. If either standalone anchor is insufficient, it reports no held-out error.

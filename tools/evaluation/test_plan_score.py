@@ -1,7 +1,7 @@
 import unittest
 
-from reconstruction_fixture import DOORS, PATH, WALLS, HELDOUT_DOORS, HELDOUT_PATH, HELDOUT_WALLS
-from reconstruction_plan_score import crosses, door_matches, plan_report, segment
+from tools.evaluation.fixture import DOORS, PATH, WALLS, HELDOUT_DOORS, HELDOUT_PATH, HELDOUT_WALLS
+from tools.evaluation.plan_score import crosses, door_matches, plan_report, segment
 
 
 ROUTE = [(x, z) for x, _, z in PATH]

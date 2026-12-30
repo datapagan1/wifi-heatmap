@@ -19,11 +19,11 @@ raw payloads, change the capture, or share/export anything automatically.
 mkdir ./result
 # Run a reconstruction engine to produce result/surface.ply and result/plan.json.
 # Write engine-settings.json separately, e.g. {"voxel_m": 0.1}.
-python3 tools/reconstruction_artifact.py create ./recording ./result \
+python3 -m tools.reconstruction.artifact create ./recording ./result \
   --segment 0 --input raw_depth --engine projective-tsdf --version reference-1 \
   --settings ./engine-settings.json --status partial --pose-basis recorded \
   --artifact surface_points surface.ply measured --artifact wall_proposals plan.json
-python3 tools/reconstruction_artifact.py verify ./recording ./result
+python3 -m tools.reconstruction.artifact verify ./recording ./result
 ```
 
 The `reconstruction.json` envelope contains:
@@ -90,7 +90,7 @@ remain distinguishable from a metric plan. The checked result cannot certify
 geometry quality or replace confirmed/manual walls.
 
 The cross-language synthetic ZIP under app unit-test resources comes from the
-existing `test_reconstruct_recording.ReconstructRecordingTest.planar_capture`
+existing `tools.reconstruction.test_recording.ReconstructRecordingTest.planar_capture`
 fixture and the real host pipeline: 2 m surface, 400 derived vertices, one
 estimated wall, one observed route edge. The Python test regenerates the source
 and output, compares every payload byte (manifest semantic JSON equality because

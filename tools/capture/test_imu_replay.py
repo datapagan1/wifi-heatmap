@@ -5,10 +5,10 @@ import shutil
 import tempfile
 import unittest
 
-from capture_imu_replay import imu_replay, write_index
+from tools.capture.imu_replay import imu_replay, write_index
 
 
-FIXTURE=Path(__file__).parent/"fixtures"/"capture-v1"
+FIXTURE=Path(__file__).parents[1]/"fixtures"/"capture-v1"
 
 
 class IMUReplayTest(unittest.TestCase):

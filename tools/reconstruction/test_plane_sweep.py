@@ -4,7 +4,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from reconstruction_plane_sweep import read_index, predict_all, score, metrics, warp, zncc
+from tools.reconstruction.plane_sweep import read_index, predict_all, score, metrics, warp, zncc
 
 
 def write_index(root,rows,origin="integer_center"):

@@ -3,9 +3,9 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from reconstruction_fixture import Surface, write_fixture
-from reconstruction_score import cell, coverage, distance_to_surface, precision, read_ply, representatives, report
-from tsdf_reference import write_ply
+from tools.evaluation.fixture import Surface, write_fixture
+from tools.evaluation.surface_score import cell, coverage, distance_to_surface, precision, read_ply, representatives, report
+from tools.reconstruction.tsdf import write_ply
 
 
 class ScoreTest(unittest.TestCase):

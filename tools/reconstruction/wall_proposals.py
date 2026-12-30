@@ -6,8 +6,8 @@ import math
 from pathlib import Path
 import random
 
-from reconstruction_plan_score import crosses
-from reconstruction_score import read_ply
+from tools.evaluation.plan_score import crosses
+from tools.evaluation.surface_score import read_ply
 
 
 def dot(a, b):

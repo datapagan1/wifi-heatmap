@@ -9,7 +9,7 @@ from pathlib import Path
 import shutil
 import struct
 
-from capture_reader import (
+from tools.capture.reader import (
     DEPTH_FIELDS, MAX_LINE, POSE_FIELDS, frame_points, integer, pose_point,
     read_capture, require, rows, transform,
 )

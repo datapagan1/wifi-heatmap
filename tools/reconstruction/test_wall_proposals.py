@@ -1,7 +1,7 @@
 import math
 import unittest
 
-from reconstruction_wall_proposals import proposals
+from tools.reconstruction.wall_proposals import proposals
 
 
 def wall_at_x(x, zlo, zhi, heights=(.4,.8,1.3)):

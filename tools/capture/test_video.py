@@ -9,8 +9,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from capture_reader import VIDEO_CLIP_FIELDS, VIDEO_FIELDS
-from capture_video import COPY_CHUNK, decode_check, extract_clip, main, source_signature
+from tools.capture.reader import VIDEO_CLIP_FIELDS, VIDEO_FIELDS
+from tools.capture.video import COPY_CHUNK, decode_check, extract_clip, main, source_signature
 
 
 class CaptureVideoTest(unittest.TestCase):
@@ -19,7 +19,7 @@ class CaptureVideoTest(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         self.recording = self.root / "recording"
-        shutil.copytree(Path(__file__).parent / "fixtures" / "capture-v1", self.recording)
+        shutil.copytree(Path(__file__).parents[1] / "fixtures" / "capture-v1", self.recording)
 
     def append_clip(self):
         config = b"\x00\x00\x00\x01\x40test"
@@ -101,7 +101,7 @@ class CaptureVideoTest(unittest.TestCase):
     def test_no_overwrite_no_source_write_and_storage_preflight(self):
         destination = self.root / "export"
         source = source_signature(self.recording)
-        with patch("capture_video.shutil.disk_usage") as space:
+        with patch("tools.capture.video.shutil.disk_usage") as space:
             space.return_value.free = 1
             with self.assertRaisesRegex(ValueError, "Not enough storage"):
                 extract_clip(self.recording, 0, destination)
@@ -120,12 +120,12 @@ class CaptureVideoTest(unittest.TestCase):
         dest = self.root / "video"
         info = extract_clip(self.recording, 0, dest)
         before = {p.name: p.read_bytes() for p in dest.iterdir()}
-        with patch("capture_video.shutil.which", return_value=None):
+        with patch("tools.capture.video.shutil.which", return_value=None):
             self.assertEqual(decode_check(dest, info),
                              {"status": "UNAVAILABLE", "expected_access_units": 1,
                               "decoded_frames": None})
-        with patch("capture_video.shutil.which", return_value="/usr/bin/ffmpeg"), \
-                patch("capture_video.subprocess.Popen") as popen:
+        with patch("tools.capture.video.shutil.which", return_value="/usr/bin/ffmpeg"), \
+                patch("tools.capture.video.subprocess.Popen") as popen:
             process = popen.return_value.__enter__.return_value
             process.stdout = iter(["frame=0\n", "progress=continue\n",
                                    "frame=1\n", "progress=end\n"])
@@ -151,7 +151,7 @@ class CaptureVideoTest(unittest.TestCase):
     def test_cli_optional_check_retains_extracted_data_on_failure(self):
         dest = self.root / "without"
         args = ["capture_video.py", str(self.recording), str(dest), "--clip", "0"]
-        with patch("sys.argv", args), patch("capture_video.decode_check") as check, \
+        with patch("sys.argv", args), patch("tools.capture.video.decode_check") as check, \
                 redirect_stdout(io.StringIO()) as output:
             self.assertEqual(main(), 0)
             self.assertNotIn("decode_check", json.loads(output.getvalue()))
@@ -159,7 +159,7 @@ class CaptureVideoTest(unittest.TestCase):
         failed = self.root / "failed"
         args[2] = str(failed)
         args.append("--decode-check")
-        with patch("sys.argv", args), patch("capture_video.shutil.which", return_value=None), \
+        with patch("sys.argv", args), patch("tools.capture.video.shutil.which", return_value=None), \
                 redirect_stdout(io.StringIO()) as output:
             self.assertEqual(main(), 1)
             self.assertEqual(json.loads(output.getvalue())["decode_check"]["status"], "UNAVAILABLE")
@@ -171,7 +171,7 @@ class CaptureVideoTest(unittest.TestCase):
         before = source_signature(self.recording)
         changed = list(before)
         changed[-1] = None
-        with patch("capture_video.source_signature", side_effect=[before, before, changed]):
+        with patch("tools.capture.video.source_signature", side_effect=[before, before, changed]):
             with self.assertRaisesRegex(ValueError, "Recording changed"):
                 extract_clip(self.recording, 0, destination)
         self.assertFalse(destination.exists())

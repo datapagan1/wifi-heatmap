@@ -3,7 +3,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from reconstruction_tumvi import read_csv, evaluate, IMU_HEADER, POSE_HEADER
+from tools.reconstruction.tumvi import read_csv, evaluate, IMU_HEADER, POSE_HEADER
 
 
 @unittest.skipUnless(all(importlib.util.find_spec(m) for m in ("numpy","scipy")),

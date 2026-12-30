@@ -31,7 +31,7 @@ For maintainers: refresh manually, from the repository root, when Google's list 
 
 ```sh
 curl -fL 'https://developers.google.com/ar/devices?hl=en' -o /tmp/arcore-devices.html
-python3 tools/maintenance/refresh_depth_devices.py /tmp/arcore-devices.html --date YYYY-MM-DD
+python3 -m tools.maintenance.refresh_depth_devices /tmp/arcore-devices.html --date YYYY-MM-DD
 ```
 
 Replace the date with the day the English HTML was retrieved. The script validates the two regional table headers and compares row counts against the previous snapshot, failing if the layout or counts change substantially or the number of ambiguous rows changes. Inspect the source and review the diff before explicitly accepting a count change with `--accept-count-change`. Unknown positive flags require a parser review, not automatic promotion. Verify any newly listed restrictions against Google's source. Commit the CSV/metadata diff through the normal review process.

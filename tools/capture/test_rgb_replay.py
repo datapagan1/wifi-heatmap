@@ -9,9 +9,9 @@ import subprocess
 import tempfile
 import unittest
 
-from capture_reader import POSE_FIELDS, VIDEO_FIELDS, VIDEO_CLIP_FIELDS
-from capture_rgb_replay import PTSLinks, decode_rgb, write_ppm
-from capture_video import source_signature
+from tools.capture.reader import POSE_FIELDS, VIDEO_FIELDS, VIDEO_CLIP_FIELDS
+from tools.capture.rgb_replay import PTSLinks, decode_rgb, write_ppm
+from tools.capture.video import source_signature
 
 
 class PTSLinkTest(unittest.TestCase):
@@ -53,7 +53,7 @@ class PTSLinkTest(unittest.TestCase):
 class RealRGBReplayTest(unittest.TestCase):
     def make_capture(self, root, codec="H264"):
         run = root / "recording"
-        shutil.copytree(Path(__file__).parent / "fixtures" / "capture-v1", run)
+        shutil.copytree(Path(__file__).parents[1] / "fixtures" / "capture-v1", run)
         fmt = "h264" if codec == "H264" else "hevc"
         encoded = root / f"test.{fmt}"
         encoders = subprocess.check_output(["ffmpeg", "-hide_banner", "-encoders"], stderr=subprocess.DEVNULL)

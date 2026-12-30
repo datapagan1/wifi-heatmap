@@ -4,10 +4,10 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from reconstruction_fixture import concentrated_samples, rgb_edge_mask, layout_definition, render, write_fixture, validate_geometry, frame_poses, material_shade, scene, trace, fixture_condition
-from reconstruction_homes import DEVELOPMENT_SEEDS, HELDOUT_SEEDS, TOPOLOGIES, random_definition, split_manifest, pt_distance
-from reconstruction_plan_score import plan_report
-from reconstruction_score import report
+from tools.evaluation.fixture import concentrated_samples, rgb_edge_mask, layout_definition, render, write_fixture, validate_geometry, frame_poses, material_shade, scene, trace, fixture_condition
+from tools.evaluation.homes import DEVELOPMENT_SEEDS, HELDOUT_SEEDS, TOPOLOGIES, random_definition, split_manifest, pt_distance
+from tools.evaluation.plan_score import plan_report
+from tools.evaluation.surface_score import report
 
 
 class RandomHomesTest(unittest.TestCase):

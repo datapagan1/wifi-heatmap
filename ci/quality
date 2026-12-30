@@ -15,4 +15,4 @@ gcc -Wall -Wextra -Werror -Wno-type-limits -O2 -fsanitize=address,undefined -fno
 app/build/host/argon2-test
 app/build/host/evidence-test
 
-python3 -m unittest discover -s tools
+python3 -m unittest discover -s tools -t .

@@ -8,7 +8,7 @@ from pathlib import Path
 import shutil
 import subprocess
 
-from capture_reader import VIDEO_CLIP_FIELDS, VIDEO_FIELDS, integer, read_capture, require, rows
+from tools.capture.reader import VIDEO_CLIP_FIELDS, VIDEO_FIELDS, integer, read_capture, require, rows
 
 COPY_CHUNK = 65536
 SIDECAR_FIELDS = VIDEO_FIELDS + ["output_offset", "pose_link_state"]

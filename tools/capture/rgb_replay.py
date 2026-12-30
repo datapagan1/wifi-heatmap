@@ -6,10 +6,10 @@ import itertools
 import json
 from pathlib import Path
 
-from capture_cloud import frame_transforms, pose_lookup
-from capture_reader import VIDEO_CLIP_FIELDS, integer, number, read_capture, require, rows
-from capture_replay import pinhole_transforms
-from capture_video import SOURCE_FILES, selected_rows, source_signature
+from tools.capture.cloud import frame_transforms, pose_lookup
+from tools.capture.reader import VIDEO_CLIP_FIELDS, integer, number, read_capture, require, rows
+from tools.capture.depth_replay import pinhole_transforms
+from tools.capture.video import SOURCE_FILES, selected_rows, source_signature
 
 TIME_BASE = Fraction(1, 1_000_000)
 

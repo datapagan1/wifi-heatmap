@@ -33,7 +33,7 @@ exactly. Use native MAV0 CSV, not DSO's expanded stream as if it were
 additional native sensor evidence. No data are redistributed.
 
 ```sh
-OPENBLAS_NUM_THREADS=1 python tools/reconstruction_tumvi.py \
+OPENBLAS_NUM_THREADS=1 python -m tools.reconstruction.tumvi \
   /path/to/imu0/data.csv /path/to/mocap0/data.csv
 ```
 

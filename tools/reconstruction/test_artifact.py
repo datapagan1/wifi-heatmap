@@ -4,7 +4,7 @@ import shutil
 import tempfile
 import unittest
 
-from reconstruction_artifact import create_manifest, verify_manifest
+from tools.reconstruction.artifact import create_manifest, verify_manifest
 
 
 class ArtifactTest(unittest.TestCase):
@@ -13,7 +13,7 @@ class ArtifactTest(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root=Path(temp.name)
         self.source=self.root/"capture"
-        shutil.copytree(Path(__file__).parent/"fixtures"/"capture-v1",self.source)
+        shutil.copytree(Path(__file__).parents[1]/"fixtures"/"capture-v1",self.source)
         self.package=self.root/"result"
         self.package.mkdir()
         (self.package/"surface.ply").write_text("ply\nformat ascii 1.0\n")

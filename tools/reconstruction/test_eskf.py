@@ -1,7 +1,7 @@
 import importlib.util
 import unittest
 
-from reconstruction_eskf import ESKF, PositionCV, P,V,TH, exp_so3,log_so3,right_jacobian,synthetic
+from tools.reconstruction.eskf import ESKF, PositionCV, P,V,TH, exp_so3,log_so3,right_jacobian,synthetic
 
 
 @unittest.skipUnless(all(importlib.util.find_spec(m) for m in ("numpy","scipy")),

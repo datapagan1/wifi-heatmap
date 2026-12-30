@@ -7,8 +7,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from capture_cloud import write_segment_cloud
-from capture_reader import POSE_FIELDS, DEPTH_FIELDS
+from tools.capture.cloud import write_segment_cloud
+from tools.capture.reader import POSE_FIELDS, DEPTH_FIELDS
 
 
 class SegmentCloudTest(unittest.TestCase):
@@ -17,7 +17,7 @@ class SegmentCloudTest(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         self.recording = self.root / "run"
-        shutil.copytree(Path(__file__).parent / "fixtures" / "capture-v1", self.recording)
+        shutil.copytree(Path(__file__).parents[1] / "fixtures" / "capture-v1", self.recording)
 
     def append_frame(self, segment, anchor=True, kind="RAW", linked=True):
         d = self.recording
@@ -66,7 +66,7 @@ class SegmentCloudTest(unittest.TestCase):
     def test_no_overwrite_and_storage_preflight(self):
         self.append_frame(0)
         out = self.root / "out.ply"
-        with patch("capture_cloud.shutil.disk_usage") as space:
+        with patch("tools.capture.cloud.shutil.disk_usage") as space:
             space.return_value.free = 1
             with self.assertRaisesRegex(ValueError, "Not enough storage"):
                 write_segment_cloud(self.recording, 0, "RAW", out)
@@ -108,12 +108,12 @@ class SegmentCloudTest(unittest.TestCase):
         result = write_segment_cloud(self.recording, 0, "RAW", out)
         self.assertFalse(result["capture_complete"])
         self.assertEqual(result["vertices"], 1)
-        from capture_cloud import source_signature
+        from tools.capture.cloud import source_signature
         signature = source_signature(self.recording)
         changed = list(signature)
         changed[-1] = None
         failed = self.root / "changed.ply"
-        with patch("capture_cloud.source_signature", side_effect=[signature, signature, changed]):
+        with patch("tools.capture.cloud.source_signature", side_effect=[signature, signature, changed]):
             with self.assertRaisesRegex(ValueError, "Recording changed"):
                 write_segment_cloud(self.recording, 0, "RAW", failed)
         self.assertFalse(failed.exists())

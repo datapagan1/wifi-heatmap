@@ -9,14 +9,14 @@ import unittest
 import zipfile
 from unittest.mock import patch
 
-from capture_reader import DEPTH_FIELDS, POSE_FIELDS, read_capture
-from reconstruct_recording import reconstruct, observed_route_edges
-from reconstruction_artifact import verify_manifest
-from reconstruction_wall_proposals import proposals
-from reconstruction_score import read_ply
+from tools.capture.reader import DEPTH_FIELDS, POSE_FIELDS, read_capture
+from tools.reconstruction.recording import reconstruct, observed_route_edges
+from tools.reconstruction.artifact import verify_manifest
+from tools.reconstruction.wall_proposals import proposals
+from tools.evaluation.surface_score import read_ply
 
 
-FIXTURE=Path(__file__).parent/"fixtures"/"capture-v1"
+FIXTURE=Path(__file__).parents[1]/"fixtures"/"capture-v1"
 
 
 def write_rows(path,fields,records):
@@ -93,7 +93,7 @@ class ReconstructRecordingTest(unittest.TestCase):
     def test_android_golden_package_matches_actual_pipeline(self):
         self.planar_capture()
         self.run_pipeline()
-        golden=Path(__file__).parent.parent/"app/src/test/resources/reconstruction-candidate-v1.zip"
+        golden=Path(__file__).parents[2]/"app/src/test/resources/reconstruction-candidate-v1.zip"
         expected={f"{role}/{p.name}":p.read_bytes() for role,root in
                   (("capture",self.source),("result",self.output)) for p in root.iterdir()}
         with zipfile.ZipFile(golden) as archive:
@@ -176,7 +176,7 @@ class ReconstructRecordingTest(unittest.TestCase):
             with (self.source/"manifest.json").open("a") as stream:
                 stream.write("\n")
             return result
-        with patch("reconstruct_recording.proposals",side_effect=changed):
+        with patch("tools.reconstruction.recording.proposals",side_effect=changed):
             with self.assertRaisesRegex(ValueError,"Source recording changed"):
                 self.run_pipeline()
         self.assertFalse(self.output.exists())

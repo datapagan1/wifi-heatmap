@@ -129,7 +129,7 @@ def fixture_frames(directory, *, dense_oracle=False, pose_overrides=None):
     width, height = manifest["width"], manifest["height"]
     estimates = None
     if pose_overrides is not None:
-        from reconstruction_pose import load_overrides
+        from tools.evaluation.pose import load_overrides
         _, estimates = load_overrides(directory, pose_overrides)
         if len(estimates) != len(manifest["frames"]):
             raise ValueError("TSDF pose overrides must cover every fixture frame")
@@ -157,7 +157,7 @@ def read_replay_frame(payload, frame):
 
 def replay_frames(directory, segment, kind):
     """Replay one selected source/segment from immutable capture metadata; no mixed grids."""
-    from capture_replay import depth_replay
+    from tools.capture.depth_replay import depth_replay
     directory = Path(directory)
     with depth_replay(directory, segment, (kind,)) as (frames, _):
         with (directory / "depth.bin").open("rb") as payload:

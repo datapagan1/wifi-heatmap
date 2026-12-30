@@ -7,8 +7,8 @@ import math
 from pathlib import Path
 import statistics
 
-from reconstruction_fixture import fixture_condition, scene, validate_geometry
-from tsdf_reference import fixture_file, read_u16
+from tools.evaluation.fixture import fixture_condition, scene, validate_geometry
+from tools.reconstruction.tsdf import fixture_file, read_u16
 
 
 def read_ply(path):

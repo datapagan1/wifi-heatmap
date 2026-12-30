@@ -12,10 +12,10 @@ On an inactive private recording, select exactly one acceleration and one
 angular-rate source:
 
 ```sh
-python3 tools/capture_imu_replay.py ./recording ./imu-index.jsonl \
+python3 -m tools.capture.imu_replay ./recording ./imu-index.jsonl \
   --accel accelerometer --gyro gyroscope
 # Alternative, only if actually recorded:
-python3 tools/capture_imu_replay.py ./recording ./imu-raw-index.jsonl \
+python3 -m tools.capture.imu_replay ./recording ./imu-raw-index.jsonl \
   --accel accelerometer_uncalibrated --gyro gyroscope_uncalibrated
 ```
 

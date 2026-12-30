@@ -176,7 +176,13 @@ class RecordingsTest {
             }
             assertEquals(before, contents(File(unpacked, name)))
             val reader =
-                ProcessBuilder("python3", "../tools/capture_reader.py", "$unpacked/$name")
+                ProcessBuilder(
+                        "python3",
+                        "-m",
+                        "tools.capture.reader",
+                        File(unpacked, name).absolutePath,
+                    )
+                    .directory(File(".."))
                     .redirectErrorStream(true)
                     .start()
             val report = reader.inputStream.bufferedReader().readText()

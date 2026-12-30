@@ -5,7 +5,7 @@ import statistics
 import tempfile
 import unittest
 
-from reconstruction_fixture import DOORS, WALLS, HELDOUT_DOORS, HELDOUT_WALLS, HELDOUT_PATH, dot, pose, render, scene, trace, write_fixture
+from tools.evaluation.fixture import DOORS, WALLS, HELDOUT_DOORS, HELDOUT_WALLS, HELDOUT_PATH, dot, pose, render, scene, trace, write_fixture
 
 
 class FixtureTest(unittest.TestCase):

@@ -5,8 +5,8 @@ import heapq
 import json
 from pathlib import Path
 
-from capture_reader import MAX_AUX_RECORD_BYTES, read_capture, read_json, validate_aux
-from reconstruction_artifact import digest, signature
+from tools.capture.reader import MAX_AUX_RECORD_BYTES, read_capture, read_json, validate_aux
+from tools.capture.source import digest, signature
 
 
 SOURCES = {"accelerometer": ("m/s^2",3), "accelerometer_uncalibrated": ("m/s^2",6),

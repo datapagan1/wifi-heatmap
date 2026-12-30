@@ -8,7 +8,7 @@ from pathlib import Path
 import random
 import struct
 
-from reconstruction_homes import VERSION as HOME_GENERATOR_VERSION, random_definition, split_manifest
+from tools.evaluation.homes import VERSION as HOME_GENERATOR_VERSION, random_definition, split_manifest
 
 
 @dataclass(frozen=True)

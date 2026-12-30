@@ -5,9 +5,9 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from capture_reader import rotate
-from capture_replay import pinhole_transforms
-from reconstruction_colmap import export_model, quaternion
+from tools.capture.reader import rotate
+from tools.capture.depth_replay import pinhole_transforms
+from tools.reconstruction.colmap import export_model, quaternion
 
 
 class ModelTest(unittest.TestCase):

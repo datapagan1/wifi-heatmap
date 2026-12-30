@@ -5,7 +5,7 @@ import json
 import math
 from pathlib import Path
 
-from reconstruction_fixture import fixture_condition, validate_geometry
+from tools.evaluation.fixture import fixture_condition, validate_geometry
 
 
 def segment(raw):

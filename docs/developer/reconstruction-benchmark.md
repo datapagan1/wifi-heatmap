@@ -6,10 +6,10 @@ walls, floor and ceiling, optional cabinet occlusion, and a camera path through
 the doorway. It is not photorealistic and does not model ARCore uncertainty.
 
 ```sh
-python3 tools/reconstruction_fixture.py /tmp/room-blank
-python3 tools/reconstruction_fixture.py /tmp/room-textured --textured
-python3 tools/reconstruction_fixture.py /tmp/room-empty --empty
-python3 tools/reconstruction_fixture.py /tmp/room-flat --flat
+python3 -m tools.evaluation.fixture /tmp/room-blank
+python3 -m tools.evaluation.fixture /tmp/room-textured --textured
+python3 -m tools.evaluation.fixture /tmp/room-empty --empty
+python3 -m tools.evaluation.fixture /tmp/room-flat --flat
 ```
 
 Each command creates a new directory (never overwrites). Use `--width` and
@@ -48,13 +48,13 @@ reference is intentionally small rather than optimized for a whole building.
 The output is a derived XYZ point PLY; no changes to input data.
 
 ```sh
-python3 tools/reconstruction_fixture.py /tmp/room-small --width 64 --height 48
-python3 tools/tsdf_reference.py /tmp/room-small /tmp/sparse.ply \
+python3 -m tools.evaluation.fixture /tmp/room-small --width 64 --height 48
+python3 -m tools.reconstruction.tsdf /tmp/room-small /tmp/sparse.ply \
   --bounds -3.4 -.4 -3.4 4.4 3 3.4 --voxel .15 --truncation .3 --min-weight .7
-python3 tools/tsdf_reference.py /tmp/room-small /tmp/oracle.ply \
+python3 -m tools.reconstruction.tsdf /tmp/room-small /tmp/oracle.ply \
   --bounds -3.4 -.4 -3.4 4.4 3 3.4 --voxel .15 --truncation .3 --min-weight .7 --dense-oracle
-python3 tools/reconstruction_score.py /tmp/room-small /tmp/sparse.ply
-python3 tools/reconstruction_score.py /tmp/room-small /tmp/oracle.ply
+python3 -m tools.evaluation.surface_score /tmp/room-small /tmp/sparse.ply
+python3 -m tools.evaluation.surface_score /tmp/room-small /tmp/oracle.ply
 ```
 
 The explicit dense oracle is a diagnostic upper-input-quality reference, **not**
@@ -103,7 +103,7 @@ of pairs of endpoints in the same anchor metres as the fixture. The solid
 walls must already be split at openings; reported doors are a separate list.
 
 ```sh
-python3 tools/reconstruction_plan_score.py /tmp/room-small /tmp/plan.json
+python3 -m tools.evaluation.plan_score /tmp/room-small /tmp/plan.json
 ```
 
 The scorer reports length-weighted wall precision and recall using midpoint
@@ -163,13 +163,13 @@ no fabricated floor or ceiling. Label numbers are layout-specific; the manifest
 defines them, along with layout name, wall/door centerlines, thickness and route.
 
 ```sh
-python3 tools/reconstruction_fixture.py /tmp/development --layout development \
+python3 -m tools.evaluation.fixture /tmp/development --layout development \
   --partition-thickness .15 --empty --width 64 --height 48
-python3 tools/reconstruction_fixture.py /tmp/heldout --layout heldout \
+python3 -m tools.evaluation.fixture /tmp/heldout --layout heldout \
   --empty --width 64 --height 48
-python3 tools/tsdf_reference.py /tmp/heldout /tmp/heldout-sparse.ply \
+python3 -m tools.reconstruction.tsdf /tmp/heldout /tmp/heldout-sparse.ply \
   --bounds -4.4 -.4 -3.4 3.4 3.2 4.4 --voxel .15 --truncation .3 --min-weight .7
-python3 tools/reconstruction_score.py /tmp/heldout /tmp/heldout-sparse.ply
+python3 -m tools.evaluation.surface_score /tmp/heldout /tmp/heldout-sparse.ply
 ```
 
 With those settings the held-out blank, empty sparse reference yielded 96.9%
@@ -189,13 +189,13 @@ Use a separate, source-hash-bound pose override file to assess drift without
 editing the fixture, regenerating sensory data, or altering ground truth:
 
 ```sh
-python3 tools/reconstruction_pose.py inject /tmp/heldout /tmp/heldout-drift.json \
+python3 -m tools.evaluation.pose inject /tmp/heldout /tmp/heldout-drift.json \
   --translation-m .5 --yaw-deg 6
-python3 tools/reconstruction_pose.py score /tmp/heldout /tmp/heldout-drift.json
-python3 tools/tsdf_reference.py /tmp/heldout /tmp/heldout-drifted.ply \
+python3 -m tools.evaluation.pose score /tmp/heldout /tmp/heldout-drift.json
+python3 -m tools.reconstruction.tsdf /tmp/heldout /tmp/heldout-drifted.ply \
   --bounds -4.4 -.4 -3.4 3.4 3.2 4.4 --voxel .15 --truncation .3 --min-weight .7 \
   --pose-overrides /tmp/heldout-drift.json
-python3 tools/reconstruction_score.py /tmp/heldout /tmp/heldout-drifted.ply
+python3 -m tools.evaluation.surface_score /tmp/heldout /tmp/heldout-drifted.ply
 ```
 
 The controlled synthetic perturbation accumulates linearly with distance
@@ -236,8 +236,8 @@ geometry, appearance and camera path systematically, without hand-picking
 successful reconstructions.
 
 ```sh
-python3 tools/reconstruction_fixture.py --split-manifest
-python3 tools/reconstruction_fixture.py /tmp/random-11000 --layout random-11000 --empty
+python3 -m tools.evaluation.fixture --split-manifest
+python3 -m tools.evaluation.fixture /tmp/random-11000 --layout random-11000 --empty
 ```
 
 The version-1 split is predeclared: development seeds **11000–11005**,
@@ -278,7 +278,7 @@ Run each engine on each generated home. Keep surface and plan JSON scores
 individually named and use matching fixture manifest hashes:
 
 ```sh
-python3 tools/reconstruction_suite_summary.py --split development \
+python3 -m tools.evaluation.suite_summary --split development \
   --surface ./development-scores/surface-*.json \
   --plan ./development-scores/plan-*.json
 ```
@@ -379,7 +379,7 @@ viewpoints or uniform painted surfaces:
 
 For example, one development home:
 ```sh
-python3 tools/reconstruction_fixture.py /tmp/walk-11000 \
+python3 -m tools.evaluation.fixture /tmp/walk-11000 \
   --layout random-11000 --width 448 --height 308 --camera walking \
   --textured --texture-profile material --illumination gradient
 ```

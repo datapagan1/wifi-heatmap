@@ -16,9 +16,9 @@ rooms. Small internal support gaps up to the configured threshold are
 interpolated within a proposal, not proof the wall is continuous.
 
 ```sh
-python3 tools/reconstruction_wall_proposals.py /tmp/sparse.ply /tmp/plan-candidates.json \
+python3 -m tools.reconstruction.wall_proposals /tmp/sparse.ply /tmp/plan-candidates.json \
   --floor-y 0 --route /tmp/room-small/fixture.json
-python3 tools/reconstruction_plan_score.py /tmp/room-small /tmp/plan-candidates.json
+python3 -m tools.evaluation.plan_score /tmp/room-small /tmp/plan-candidates.json
 ```
 
 All settings are explicit and included in the output: default 0.25–1.85 m

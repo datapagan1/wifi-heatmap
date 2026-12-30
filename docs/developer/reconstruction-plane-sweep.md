@@ -11,9 +11,9 @@ Use NumPy, SciPy and Pillow in an isolated host environment. Generate a
 calibrated replay as described in the linked guide, then run:
 
 ```sh
-OPENBLAS_NUM_THREADS=1 python tools/reconstruction_plane_sweep.py predict \
+OPENBLAS_NUM_THREADS=1 python -m tools.reconstruction.plane_sweep predict \
   /path/to/eth3d-replay /path/to/new-prediction
-python tools/reconstruction_plane_sweep.py score \
+python -m tools.reconstruction.plane_sweep score \
   /path/to/eth3d-replay /path/to/new-prediction
 ```
 

@@ -6,8 +6,8 @@ import math
 from pathlib import Path
 import shutil
 
-from eth3d_replay import safe_file
-from reconstruction_colmap import check_inverse
+from tools.evaluation.eth3d_replay import safe_file
+from tools.reconstruction.colmap import check_inverse
 
 
 def read_index(root):
