@@ -257,4 +257,12 @@ class WallEditsTest {
         assertEquals(square, e.walls)
         assertNull(e.draft)
     }
+
+    @Test
+    fun aWallAcrossAMissingSideDoesNotCloseTheRoom() {
+        val e = editor(against + long + Wall(Pt(4.75f, -1f), Pt(4.75f, 1f)))
+        e.pick(Pt(2f, 1f))
+        assertFalse(e.nudge(Pt(2.5f, 0f)))
+        assertTrue(e.nudge(Pt(1f, 0f)))
+    }
 }

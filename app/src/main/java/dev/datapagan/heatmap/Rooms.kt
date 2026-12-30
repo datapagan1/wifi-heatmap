@@ -109,7 +109,8 @@ internal fun List<Wall>.enclose(corners: List<Pt>): Boolean {
                     stretches.flatMap { listOf(it.a, it.b) }.filter { side.passes(it) })
                 .sortedBy { side.direction().dot(it - side.a) }
         stops.zipWithNext(::Wall).all { part ->
-            part.length() <= JOIN || stretches.any { it.distance(part.middle()) <= JOIN }
+            part.length() <= JOIN ||
+                stretches.any { it.distance(part.a) <= JOIN && it.distance(part.b) <= JOIN }
         }
     }
 }
