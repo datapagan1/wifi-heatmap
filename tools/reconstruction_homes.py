@@ -137,6 +137,18 @@ def random_definition(seed):
     palettes=((207,199,186),(182,200,211),(224,214,199),(198,210,193),(209,190,195),(218,219,213))
     colors=[palettes[appearance.randrange(len(palettes))] for _ in walls]
     lighting=[round(appearance.uniform(.62,1.0),3) for _ in range(4)]
+    # Separate lighting substream: default directional colors/views remain unchanged.
+    light_rng=random.Random(appearance_seed+30000000)
+    light_rooms=list(rooms)
+    if topology=="corridor":
+        left,right=doors[0][0][0],doors[1][0][0]
+        light_rooms.append((left,zlo,right,zhi))
+    lights=[]
+    for xl,zl,xh,zh in light_rooms:
+        lights.append(dict(position_xyz_m=(midpoint(xl,xh)+light_rng.uniform(-.2,.2),
+                                          height-.15,midpoint(zl,zh)+light_rng.uniform(-.2,.2)),
+                           range_m=round(light_rng.uniform(1.7,2.7),3),
+                           intensity=round(light_rng.uniform(.75,1.),3)))
     yaw_offset=rng.randint(-15,15)
     views=tuple((yaw+yaw_offset,rng.randint(-14,14)) for yaw in (0,90,195,280))
     route=[(x,d10(rng,1.4,1.7),z) for x,z in path]
@@ -145,5 +157,5 @@ def random_definition(seed):
                 default_thickness_m=thickness,seed=noise_seed,geometry_seed=seed,
                 appearance_seed=appearance_seed,topology=topology,split=split_for(seed),
                 outer_count=len(outer),partitions=partitions,floors=floors,furniture=furniture,
-                colors=colors,lighting=lighting,
+                colors=colors,lighting=lighting,lights=lights,
                 labels="uint8: 0 invalid, 1..wall count solid wall centerlines; lintels 100+, floor 200, ceiling 201, furniture 210+")

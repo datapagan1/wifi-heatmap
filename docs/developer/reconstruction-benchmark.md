@@ -336,3 +336,19 @@ profile as a separate condition across the complete split. The suite
 aggregator rejects mixing profiles. A flat picture may have edge signal at
 the floor/ceiling or furniture boundaries; it does not imply actual phone
 depth is available there. No raw owner recordings are needed for this test.
+
+### Optional illumination-falloff stress condition
+
+The default directional shading remains unchanged for v1 comparisons
+and historical reproducibility. Randomized homes may additionally use
+`--illumination gradient` (non-flat only). Each room has a separately seeded
+local overhead light with position, range and intensity in the manifest
+(and an extra hall light for corridor layouts). A deterministic ambient plus
+diffuse distance falloff varies brightness within a plain wall; no shadow,
+occlusion, realistic BRDF, camera exposure or reflections are simulated.
+This is schematic illumination variation, not photorealism. Distributed
+measured input and all ground-truth geometry, depths, poses and noise
+remain unchanged. RGB edge-concentrated selection may change naturally
+with appearance; report it as a different condition. Freeze settings before
+using this additional stress profile, do not mix it with the original
+directional condition, and do not retroactively alter the registered split.

@@ -105,6 +105,12 @@ def validate_geometry(manifest):
                        ("geometry_seed","appearance_seed","topology","split","colors","lighting",
                         "floors","furniture","views"))))):
         raise ValueError("Fixture geometry does not match this scoring revision")
+    illumination=manifest.get("illumination_profile","directional")
+    if illumination not in ("directional","gradient") or manifest.get("sampling_profile","distributed") not in ("distributed","edges","clustered"):
+        raise ValueError("Invalid fixture condition")
+    if illumination=="gradient":
+        if manifest["flat"] or not layout.startswith("random-") or manifest.get("lights")!=json.loads(json.dumps(definition["lights"])):
+            raise ValueError("Gradient light definition mismatch")
     return layout, thickness_for(layout, manifest.get("partition_thickness_m"))
 
 
@@ -112,7 +118,8 @@ def fixture_condition(manifest):
     """Fixed render/input condition for comparing a split, excluding layout seeds."""
     return {key:manifest[key] for key in ("width","height","furnished","textured","flat")} | {
         "generator_version":manifest.get("generator_version"),
-        "split":manifest.get("split"),"sampling_profile":manifest.get("sampling_profile","distributed")}
+        "split":manifest.get("split"),"sampling_profile":manifest.get("sampling_profile","distributed"),
+        "illumination_profile":manifest.get("illumination_profile","directional")}
 
 
 def wall_face(line, low, high, label, offset=0):
@@ -356,11 +363,27 @@ def concentrated_samples(rgb,noisy,width,height,target,seed,profile):
         192 if i in selected else 0 for i in range(len(noisy)))
 
 
-def render(position, yaw, width, height, furnished, textured, seed, *, pitch=0, flat=False, partition_thickness=None, layout="development", sampling="distributed"):
+def gradient_shade(point,normal,lights):
+    """Schematic local diffuse falloff; deliberately no shadows/occlusion model."""
+    strongest=0.
+    for light in lights:
+        delta=tuple(a-b for a,b in zip(light["position_xyz_m"],point))
+        distance=math.sqrt(dot(delta,delta))
+        if distance<1e-8:
+            continue
+        facing=max(0.,dot(delta,normal)/distance)
+        strongest=max(strongest,light["intensity"]*facing/(1+(distance/light["range_m"])**2))
+    return .35+.65*strongest
+
+
+def render(position, yaw, width, height, furnished, textured, seed, *, pitch=0, flat=False, partition_thickness=None, layout="development", sampling="distributed", illumination="directional"):
     calibration = intrinsics(width, height)
     columns, c2w, w2c = pose(position, yaw, pitch)
     surfaces = scene(furnished, partition_thickness, layout)
-    lighting = layout_definition(layout).get("lighting") if layout.startswith("random-") else None
+    definition=layout_definition(layout)
+    lighting = definition.get("lighting") if layout.startswith("random-") else None
+    if illumination not in ("directional","gradient") or (illumination=="gradient" and (flat or lighting is None)):
+        raise ValueError("Gradient illumination requires a non-flat randomized home")
     rng = random.Random(seed)
     frame_bias = rng.gauss(0, .035)
     rgb, depth, normals, labels, sparse, confidence, noisy = [], [], [], [], [], [], []
@@ -392,6 +415,8 @@ def render(position, yaw, width, height, furnished, textured, seed, *, pitch=0, 
                 else:
                     shade *= (.84 if s.axis == 0 else .96) if normal[s.axis] > 0 else (
                         .68 if s.axis == 0 else 1.0)
+            if illumination=="gradient":
+                shade*=gradient_shade(point,normal,definition["lights"])
             color = (208,201,188) if flat and lighting is not None and s.role=="wall" else s.color
             rgb.extend(round(c * shade) for c in color)
             # Controlled simulated sampling/noise, not an ARCore sensor-noise model.
@@ -412,7 +437,9 @@ def render(position, yaw, width, height, furnished, textured, seed, *, pitch=0, 
 
 
 def write_fixture(output, width=128, height=96, furnished=True, textured=False, flat=False,
-                  partition_thickness=None, layout="development", sampling="distributed"):
+                  partition_thickness=None, layout="development", sampling="distributed", illumination="directional"):
+    if illumination not in ("directional","gradient") or (illumination=="gradient" and (flat or not layout.startswith("random-"))):
+        raise ValueError("Gradient illumination requires a non-flat randomized home")
     if sampling not in ("distributed","edges","clustered"):
         raise ValueError("Unknown sampling profile")
     if not (8 <= width <= 1024 and 8 <= height <= 1024):
@@ -422,7 +449,7 @@ def write_fixture(output, width=128, height=96, furnished=True, textured=False, 
     scene(furnished, partition_thickness, layout)  # Validate before creating output.
     output = Path(output)
     output.mkdir()
-    manifest = dict(schema_version=1, synthetic=True, layout=layout, sampling_profile=sampling, furnished=furnished,
+    manifest = dict(schema_version=1, synthetic=True, layout=layout, sampling_profile=sampling, illumination_profile=illumination, furnished=furnished,
                     textured=textured, flat=flat, width=width, height=height, wall_height_m=definition["wall_height_m"],
                     door_height_m=definition["door_height_m"], partition_thickness_m=partition_thickness,
                     walls_xz_m=definition["walls_xz_m"], doors_xz_m=definition["doors_xz_m"],
@@ -435,6 +462,8 @@ def write_fixture(output, width=128, height=96, furnished=True, textured=False, 
         manifest.update(generator_version=HOME_GENERATOR_VERSION,
                         **{key:definition[key] for key in ("geometry_seed","appearance_seed","topology","split","colors","lighting",
                          "floors","furniture","views")})
+        if illumination=="gradient":
+            manifest["lights"]=definition["lights"]
         floors=definition["floors"]
         manifest["suggested_fixture_bounds_xyz_m"]=[
             min(f[0] for f in floors)-.5,-.5,min(f[1] for f in floors)-.5,
@@ -444,7 +473,7 @@ def write_fixture(output, width=128, height=96, furnished=True, textured=False, 
         for yaw, pitch in definition["views"]:
             frame_id = len(manifest["frames"])
             f = render(position, yaw, width, height, furnished, textured, definition["seed"] + frame_id,
-                       pitch=pitch, flat=flat, partition_thickness=partition_thickness, layout=layout, sampling=sampling)
+                       pitch=pitch, flat=flat, partition_thickness=partition_thickness, layout=layout, sampling=sampling, illumination=illumination)
             base = f"frame-{frame_id:03d}"
             files = {k: base + suffix for k, suffix in
                      [("rgb", ".ppm"), ("depth", ".depth"), ("normals", ".normal"),
@@ -482,6 +511,7 @@ def main():
                         help="development, heldout or random-SEED (see --split-manifest)")
     parser.add_argument("--split-manifest", action="store_true")
     parser.add_argument("--sampling",choices=("distributed","edges","clustered"),default="distributed")
+    parser.add_argument("--illumination",choices=("directional","gradient"),default="directional")
     args = parser.parse_args()
     if args.split_manifest:
         if args.output is not None:
@@ -490,7 +520,7 @@ def main():
         return
     if args.output is None:
         parser.error("output required")
-    info = write_fixture(args.output, args.width, args.height, not args.empty, args.textured, args.flat, args.partition_thickness, args.layout, args.sampling)
+    info = write_fixture(args.output, args.width, args.height, not args.empty, args.textured, args.flat, args.partition_thickness, args.layout, args.sampling, args.illumination)
     print(f"Generated {len(info['frames'])} synthetic calibrated views.")
 
 

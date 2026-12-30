@@ -60,6 +60,10 @@ class SuiteSummaryTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"Mixed render"):
             summarize("development",a)
         a=copy.deepcopy(s)
+        a[0]["condition"]["illumination_profile"]="gradient"
+        with self.assertRaisesRegex(ValueError,"Mixed render"):
+            summarize("development",a)
+        a=copy.deepcopy(s)
         a[0]["thresholds"][0]["threshold_m"]=.2
         with self.assertRaisesRegex(ValueError,"Mixed surface"):
             summarize("development",a)
