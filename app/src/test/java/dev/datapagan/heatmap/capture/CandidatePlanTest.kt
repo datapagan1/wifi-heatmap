@@ -192,10 +192,15 @@ class CandidatePlanTest {
         assertThrows(InterruptedException::class.java) {
             readCandidatePlan(source, root, 0) { throw InterruptedException() }
         }
+        File(root, "plan.json").appendText(" ")
+        assertSame(CandidatePlanRead.Invalid, readCandidatePlan(source, root, 0))
+    }
+
+    @Test
+    fun interruptedIoIsNotAnInvalidPackage() {
+        val (source, root) = candidateFixture(folder)
         assertThrows(InterruptedIOException::class.java) {
             readCandidatePlan(source, root, 0) { throw InterruptedIOException() }
         }
-        File(root, "plan.json").appendText(" ")
-        assertSame(CandidatePlanRead.Invalid, readCandidatePlan(source, root, 0))
     }
 }
