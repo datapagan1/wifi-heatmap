@@ -1,5 +1,7 @@
-package dev.datapagan.heatmap
+package dev.datapagan.heatmap.plan
 
+import dev.datapagan.heatmap.Pt
+import dev.datapagan.heatmap.Wall
 import kotlin.math.abs
 import kotlin.math.max
 

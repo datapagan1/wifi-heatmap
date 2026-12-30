@@ -49,9 +49,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.datapagan.heatmap.Floor
-import dev.datapagan.heatmap.Legend
 import dev.datapagan.heatmap.Prefs
 import dev.datapagan.heatmap.Survey
+import dev.datapagan.heatmap.plan.Legend
 import java.io.File
 import kotlin.math.hypot
 import kotlin.math.max

@@ -25,6 +25,14 @@ import dev.datapagan.heatmap.network.bindSsid
 import dev.datapagan.heatmap.network.networkLabel
 import dev.datapagan.heatmap.network.observedApChanges
 import dev.datapagan.heatmap.network.withIdentifiers
+import dev.datapagan.heatmap.plan.ChangeLegend
+import dev.datapagan.heatmap.plan.CompareWith
+import dev.datapagan.heatmap.plan.Legend
+import dev.datapagan.heatmap.plan.PlanCanvas
+import dev.datapagan.heatmap.plan.PlanEditor
+import dev.datapagan.heatmap.plan.SelectionPanel
+import dev.datapagan.heatmap.plan.erased
+import dev.datapagan.heatmap.plan.withoutEstimates
 import dev.datapagan.heatmap.viewer.ModelStyle
 import dev.datapagan.heatmap.viewer.ModelViewer
 import dev.datapagan.heatmap.viewer.ModelViewerInput

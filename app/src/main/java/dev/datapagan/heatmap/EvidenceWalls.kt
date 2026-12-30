@@ -1,5 +1,6 @@
 package dev.datapagan.heatmap
 
+import dev.datapagan.heatmap.plan.length
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
