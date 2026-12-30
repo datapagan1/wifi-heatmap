@@ -20,7 +20,12 @@ internal fun SettingsAppearance(p: Prefs, save: (Prefs) -> Unit) {
 
 @Suppress("FunctionNaming")
 @Composable
-internal fun SettingsPrivacy(p: Prefs, save: (Prefs) -> Unit, notices: () -> Unit) {
+internal fun SettingsPrivacy(
+    p: Prefs,
+    save: (Prefs) -> Unit,
+    notices: () -> Unit,
+    report: () -> Unit,
+) {
     Text("Privacy", style = MaterialTheme.typography.titleLarge)
     Toggle("Record and export access point IDs and test destinations", p.identifiers) {
         save(p.copy(identifiers = it))
@@ -35,6 +40,7 @@ internal fun SettingsPrivacy(p: Prefs, save: (Prefs) -> Unit, notices: () -> Uni
     Text("Camera mapping privacy", style = MaterialTheme.typography.titleMedium)
     ArPrivacyNotice()
     TextButton(notices) { Text("Open-source notices") }
+    TextButton(report) { Text("Report a bug") }
     val context = LocalContext.current
     val app = context.packageManager.getPackageInfo(context.packageName, 0)
     Text("Version ${app.versionName}", style = MaterialTheme.typography.bodySmall)

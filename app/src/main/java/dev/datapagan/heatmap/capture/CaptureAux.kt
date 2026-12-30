@@ -6,7 +6,15 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.put
 
 private const val VECTOR_COMPONENTS = 3
+private const val UNCALIBRATED_COMPONENTS = 6
 private const val COLOR_CORRECTION_CHANNELS = 4
+
+internal val UNCALIBRATED_STREAMS =
+    setOf(
+        CaptureStream.ACCELEROMETER_UNCALIBRATED,
+        CaptureStream.GYROSCOPE_UNCALIBRATED,
+        CaptureStream.MAGNETOMETER_UNCALIBRATED,
+    )
 
 internal val MOTION_STREAMS =
     setOf(
@@ -14,7 +22,7 @@ internal val MOTION_STREAMS =
         CaptureStream.GYROSCOPE,
         CaptureStream.MAGNETOMETER,
         CaptureStream.BAROMETER,
-    )
+    ) + UNCALIBRATED_STREAMS
 
 internal val AUXILIARY_STREAMS =
     MOTION_STREAMS +
@@ -44,7 +52,13 @@ internal data class CaptureMotion(
 ) : CaptureAux {
     init {
         require(stream in MOTION_STREAMS && elapsedNs >= 0 && sensorNs >= 0)
-        require(values.size == if (stream == CaptureStream.BAROMETER) 1 else VECTOR_COMPONENTS)
+        val expected =
+            when (stream) {
+                CaptureStream.BAROMETER -> 1
+                in UNCALIBRATED_STREAMS -> UNCALIBRATED_COMPONENTS
+                else -> VECTOR_COMPONENTS
+            }
+        require(values.size == expected)
         require(values.all(Float::isFinite))
     }
 
@@ -52,6 +66,29 @@ internal data class CaptureMotion(
         target.put("sensor_ns", sensorNs)
         target.put("values", buildJsonArray { values.forEach { add(it) } })
         target.put("accuracy", accuracy)
+    }
+}
+
+internal enum class CaptureConnectionState {
+    CONNECTED,
+    DISCONNECTED,
+    UNKNOWN,
+}
+
+internal enum class CaptureSsidEncoding {
+    TEXT,
+    HEX,
+}
+
+private fun requireSsidEncoding(ssid: String?, encoding: CaptureSsidEncoding?) {
+    require((ssid == null) == (encoding == null))
+    if (encoding == CaptureSsidEncoding.HEX) {
+        require(
+            ssid != null &&
+                ssid.isNotEmpty() &&
+                ssid.length % 2 == 0 &&
+                ssid.all { it in '0'..'9' || it in 'A'..'F' || it in 'a'..'f' }
+        )
     }
 }
 
@@ -64,22 +101,40 @@ internal data class CaptureConnectedIdentity(
     val bssid: String?,
     val frequencyMhz: Int?,
     val rssiDbm: Int?,
+    val state: CaptureConnectionState,
+    val ssidEncoding: CaptureSsidEncoding? = ssid?.let { CaptureSsidEncoding.TEXT },
 ) : CaptureAux {
     override val stream = CaptureStream.CONNECTED_IDENTITY
 
     init {
         require(elapsedNs >= 0)
+        requireSsidEncoding(ssid, ssidEncoding)
+        require(
+            state != CaptureConnectionState.DISCONNECTED ||
+                listOf(ssid, bssid, frequencyMhz, rssiDbm).all { it == null }
+        )
     }
 
     override fun fields(target: JsonObjectBuilder) {
+        target.put("state", state.name)
         target.put("ssid", ssid)
+        target.put("ssid_encoding", ssidEncoding?.name)
         target.put("bssid", bssid)
         target.put("frequency_mhz", frequencyMhz)
         target.put("rssi_dbm", rssiDbm)
     }
 }
 
+/** Native Android ScanResult constants, with center frequencies in MHz. */
+internal data class CaptureScanDetails(
+    val channelWidth: Int?,
+    val centerFreq0Mhz: Int?,
+    val centerFreq1Mhz: Int?,
+    val wifiStandard: Int?,
+)
+
 /** One AP observation with Android ScanResult's native microsecond timestamp since boot. */
+@Suppress("LongParameterList")
 internal data class CaptureScan(
     override val elapsedNs: Long,
     val batchId: Long,
@@ -89,15 +144,18 @@ internal data class CaptureScan(
     val frequencyMhz: Int?,
     val rssiDbm: Int?,
     val capabilities: String?,
+    val details: CaptureScanDetails? = null,
+    val ssidEncoding: CaptureSsidEncoding? = ssid?.let { CaptureSsidEncoding.TEXT },
 ) : CaptureAux {
     override val stream = CaptureStream.WIFI_SCAN
 
     init {
         require(elapsedNs >= 0 && batchId >= 0 && (observedUs == null || observedUs >= 0))
+        requireSsidEncoding(ssid, ssidEncoding)
         // Null native timestamp represents an empty scan result, not a fictional AP.
         require(
             observedUs != null ||
-                listOf(ssid, bssid, frequencyMhz, rssiDbm, capabilities).all { it == null }
+                listOf(ssid, bssid, frequencyMhz, rssiDbm, capabilities, details).all { it == null }
         )
     }
 
@@ -105,10 +163,15 @@ internal data class CaptureScan(
         target.put("batch_id", batchId)
         target.put("observed_us", observedUs)
         target.put("ssid", ssid)
+        target.put("ssid_encoding", ssidEncoding?.name)
         target.put("bssid", bssid)
         target.put("frequency_mhz", frequencyMhz)
         target.put("rssi_dbm", rssiDbm)
         target.put("capabilities", capabilities)
+        target.put("channel_width", details?.channelWidth)
+        target.put("center_freq0_mhz", details?.centerFreq0Mhz)
+        target.put("center_freq1_mhz", details?.centerFreq1Mhz)
+        target.put("wifi_standard", details?.wifiStandard)
     }
 }
 

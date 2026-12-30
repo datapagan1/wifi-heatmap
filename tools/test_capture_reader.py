@@ -204,7 +204,7 @@ class CaptureReaderTest(unittest.TestCase):
         d = self.directory
         path = d / "wifi_scan.jsonl"
         record = {"id": 0, "elapsed_ns": 140, "batch_id": 1, "observed_us": 120,
-                  "ssid": 'synthetic, "line\nnext" 日本語', "bssid": None,
+                  "ssid": 'synthetic, "line\nnext" 日本語', "ssid_encoding":"TEXT", "bssid": None,
                   "frequency_mhz": 5180, "rssi_dbm": -63, "capabilities": None}
         path.write_text(json.dumps(record) + "\n")
         marker = d / "complete.json"
@@ -238,3 +238,51 @@ class CaptureReaderTest(unittest.TestCase):
         manifest.write_text(json.dumps(info))
         with self.assertRaisesRegex(ValueError, "inactive source"):
             read_capture(d)
+
+    def test_interrupted_zero_padded_and_invalid_tails(self):
+        d = self.directory
+        csv_file = d / "wifi.csv"
+        aux = d / "accelerometer.jsonl"
+        aux.write_text(json.dumps({"id":0, "elapsed_ns":140, "sensor_ns":130,
+                                   "values":[1,2,3], "accuracy":None}) + "\n")
+        csv_valid = csv_file.read_bytes()
+        aux_valid = aux.read_bytes()
+        marker = d / "complete.json"
+        final = json.loads(marker.read_text())
+        final["aux_counts"]["accelerometer"] = 1
+        marker.write_text(json.dumps(final))
+        for csv_tail, aux_tail in ((bytes(20_000), bytes(20_000)),
+                                   (b"bad,row\n", b"not-json\n"),
+                                   (b"2,invalid,1000,,,,,,,,,,,,,,,,,,,,\n", b'{"id":1,"elapsed_ns":-1}\n')):
+            with self.subTest(tail=repr(csv_tail[:16])):
+                csv_file.write_bytes(csv_valid + csv_tail)
+                aux.write_bytes(aux_valid + aux_tail)
+                marker.write_text(json.dumps(final))
+                with self.assertRaises((ValueError, csv.Error)):
+                    read_capture(d)
+                marker.unlink()
+                result = read_capture(d)
+                self.assertEqual(result["wifi_count"], 2)
+                self.assertEqual(result["stream_status"]["accelerometer"]["count"], 1)
+                self.assertEqual(result["pose_count"], 2)
+                self.assertEqual(result["depth_count"], 2)
+                self.assertEqual(result["cut_short_streams"], ["accelerometer", "wifi"])
+
+
+    def test_native_scan_channel_and_bias_metadata(self):
+        d = self.directory
+        (d / "complete.json").unlink()
+        scan = {"id":0, "elapsed_ns":140, "batch_id":1, "observed_us":120,
+                "ssid":"ff00", "ssid_encoding":"HEX", "bssid":None,
+                "channel_width":2, "center_freq0_mhz":5210, "center_freq1_mhz":0, "wifi_standard":6}
+        (d / "wifi_scan.jsonl").write_text(json.dumps(scan) + "\n")
+        sensor = {"id":0, "elapsed_ns":140, "sensor_ns":130, "values":[1,2,3,.1,.2,.3]}
+        (d / "gyroscope_uncalibrated.jsonl").write_text(json.dumps(sensor) + "\n")
+        identity = {"id":0, "elapsed_ns":140, "state":"DISCONNECTED"}
+        (d / "connected_identity.jsonl").write_text(json.dumps(identity) + "\n")
+        result = read_capture(d)
+        for key in ("wifi_scan", "gyroscope_uncalibrated", "connected_identity"):
+            self.assertEqual(result["stream_status"][key]["count"], 1)
+        scan["ssid"] = "not-hex"
+        (d / "wifi_scan.jsonl").write_text(json.dumps(scan) + "\n")
+        self.assertIn("wifi_scan", read_capture(d)["cut_short_streams"])

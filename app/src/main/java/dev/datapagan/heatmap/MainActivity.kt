@@ -138,6 +138,7 @@ enum class Page {
     Notices,
     Map,
     Walk,
+    Report,
 }
 
 private val pageSaver =
@@ -159,6 +160,8 @@ fun App(vm: Maps, prefs: Prefs) {
     var id by rememberSaveable { mutableStateOf("") }
     var settingsBack by rememberSaveable(stateSaver = pageSaver) { mutableStateOf(Page.Home) }
     var draw by rememberSaveable { mutableStateOf(false) }
+    // Held here so leaving the report page does not discard what was typed.
+    var report by rememberSaveable { mutableStateOf<String?>(null) }
     var landmarks by remember { mutableStateOf<Wall?>(null) }
     val f = floors?.find { it.id == id }
     val pendingDraft = floors?.recoverableDraft(if (page == Page.Walk) id else null)
@@ -187,7 +190,8 @@ fun App(vm: Maps, prefs: Prefs) {
     }
     fun back() {
         when (page) {
-            Page.Notices -> page = Page.Settings
+            Page.Notices,
+            Page.Report -> page = Page.Settings
             Page.Settings -> page = settingsBack
             Page.Walk -> page = Page.Map
             else -> home()
@@ -326,8 +330,12 @@ fun App(vm: Maps, prefs: Prefs) {
                             page = Page.Map
                             if (mode == "Walk & Scan") scan(null)
                         }
-                    Page.Settings -> Settings(prefs, vm::settings, ::back) { page = Page.Notices }
+                    Page.Settings ->
+                        Settings(prefs, vm::settings, ::back, { page = Page.Notices }) {
+                            page = Page.Report
+                        }
                     Page.Notices -> NoticesPage(::back)
+                    Page.Report -> BugReportPage(report, { report = it }, ::back)
                     Page.Map ->
                         if (f != null)
                             Workspace(
@@ -741,7 +749,13 @@ fun Choices(items: List<String>, current: String, select: (String) -> Unit) {
 
 @Suppress("FunctionNaming")
 @Composable
-private fun Settings(p: Prefs, save: (Prefs) -> Unit, back: () -> Unit, notices: () -> Unit) {
+private fun Settings(
+    p: Prefs,
+    save: (Prefs) -> Unit,
+    back: () -> Unit,
+    notices: () -> Unit,
+    report: () -> Unit,
+) {
     var host by rememberSaveable { mutableStateOf(p.host) }
     var server by rememberSaveable { mutableStateOf(p.server) }
     PageColumn {
@@ -794,7 +808,7 @@ private fun Settings(p: Prefs, save: (Prefs) -> Unit, back: () -> Unit, notices:
         Choices(listOf("10 MB", "50 MB", "100 MB"), "${p.cap} MB") {
             save(p.copy(cap = it.substringBefore(" ").toInt()))
         }
-        SettingsPrivacy(p, save, notices)
+        SettingsPrivacy(p, save, notices, report)
     }
 }
 

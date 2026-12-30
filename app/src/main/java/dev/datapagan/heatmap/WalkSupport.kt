@@ -13,6 +13,11 @@ internal enum class WalkSupport {
     Unknown,
 }
 
+// What this process has already learned, for bug reports. Reading it never starts a check.
+@Volatile internal var knownWalkSupport: WalkSupport? = null
+
+@Volatile internal var knownDepthSupport: Boolean? = null
+
 // An explicit choice always wins, even if a capability result arrives late.
 internal fun surveyStartMode(support: WalkSupport, chosen: String?) =
     chosen
@@ -37,6 +42,7 @@ internal suspend fun checkWalkSupport(app: Context): WalkSupport =
                             available.isUnsupported -> WalkSupport.Unsupported
                             else -> WalkSupport.Unknown
                         }
+                    knownWalkSupport = result
                     if (continuation.isActive) continuation.resume(result)
                 }
             } catch (_: RuntimeException) {

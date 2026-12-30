@@ -1,1 +1,1 @@
-{"id":0,"elapsed_ns":140,"batch_id":1,"observed_us":120,"ssid":"fixture, \"α\nβ\"","bssid":null,"frequency_mhz":5180,"rssi_dbm":-63,"capabilities":null}
+{"id":0,"elapsed_ns":140,"batch_id":1,"observed_us":120,"ssid":"fixture, \"α\nβ\"","ssid_encoding":"TEXT","bssid":null,"frequency_mhz":5180,"rssi_dbm":-63,"capabilities":null,"channel_width":null,"center_freq0_mhz":null,"center_freq1_mhz":null,"wifi_standard":null}

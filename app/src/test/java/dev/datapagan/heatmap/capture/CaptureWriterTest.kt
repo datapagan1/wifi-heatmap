@@ -243,7 +243,16 @@ class CaptureWriterTest {
                 1L,
                 writer.auxiliary(CaptureScan(130, 2, null, null, null, null, null, null)),
             )
-            writer.auxiliary(CaptureConnectedIdentity(130, text, null, 5180, -60))
+            writer.auxiliary(
+                CaptureConnectedIdentity(
+                    130,
+                    text,
+                    null,
+                    5180,
+                    -60,
+                    CaptureConnectionState.CONNECTED,
+                )
+            )
             writer.auxiliary(
                 CaptureTrackingEvent(140, 50, 0, CaptureTracking.PAUSED, "INSUFFICIENT_LIGHT")
             )
@@ -262,6 +271,10 @@ class CaptureWriterTest {
         assertEquals(text, decoded.getValue("ssid").jsonPrimitive.content)
         assertEquals("100", decoded.getValue("observed_us").jsonPrimitive.content)
         assertEquals(0L, File(directory(), "gyroscope.jsonl").length())
+        assertScanCounts()
+    }
+
+    private fun assertScanCounts() {
         val marker =
             Json.parseToJsonElement(File(directory(), "complete.json").readText()).jsonObject
         assertEquals(
@@ -272,6 +285,65 @@ class CaptureWriterTest {
             "2",
             marker.getValue("aux_drops").jsonObject.getValue("wifi_scan").jsonPrimitive.content,
         )
+    }
+
+    @Test
+    fun auxiliaryUncalibratedAndHexScanMetadata() {
+        CaptureWriter.create(directory(), info).use { writer ->
+            writer.auxiliary(
+                CaptureMotion(
+                    CaptureStream.GYROSCOPE_UNCALIBRATED,
+                    140,
+                    130,
+                    listOf(1f, 2f, 3f, .1f, .2f, .3f),
+                    3,
+                )
+            )
+            writer.auxiliary(
+                CaptureScan(
+                    140,
+                    3,
+                    125,
+                    "ff00",
+                    null,
+                    5180,
+                    -63,
+                    null,
+                    CaptureScanDetails(2, 5210, 0, 6),
+                    CaptureSsidEncoding.HEX,
+                )
+            )
+            writer.auxiliary(
+                CaptureConnectedIdentity(
+                    140,
+                    null,
+                    null,
+                    null,
+                    null,
+                    CaptureConnectionState.DISCONNECTED,
+                )
+            )
+            assertThrows(IllegalArgumentException::class.java) {
+                CaptureScan(
+                    140,
+                    4,
+                    125,
+                    "not-hex",
+                    null,
+                    null,
+                    null,
+                    null,
+                    ssidEncoding = CaptureSsidEncoding.HEX,
+                )
+            }
+            writer.finish(150, CaptureDrops(0, 0, 0))
+        }
+        val scan =
+            Json.parseToJsonElement(File(directory(), "wifi_scan.jsonl").readLines().single())
+                .jsonObject
+        assertEquals("HEX", scan.getValue("ssid_encoding").jsonPrimitive.content)
+        assertEquals("5210", scan.getValue("center_freq0_mhz").jsonPrimitive.content)
+        assertEquals("6", scan.getValue("wifi_standard").jsonPrimitive.content)
     }
 
     @Test
