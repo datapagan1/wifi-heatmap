@@ -7,6 +7,7 @@ The authoritative build and review instructions are [CONTRIBUTING.md](https://gi
 | Check | What it establishes |
 | --- | --- |
 | ci/lint | ShellCheck for `ci/` and workflow scripts, workflow syntax, Kotlin formatting, Detekt, Ruff lint/format for Python, Biome lint for the portal, and clang-format for our own C++. |
+| ci/tidy | clang-tidy on our own C++, with the build flags of the pinned NDK. Runs in the `android` job. |
 | ci/test-host | Native wall geometry with undefined-behavior checks, Argon2 vectors and failure paths with address and undefined-behavior checks, vendored-file checksums, and offline Python tests. |
 | ci/quality | Runs both lint and host tests above. |
 | Android CI | Gradle debug build, lint, JVM/Robolectric tests, screenshot verification, coverage report, permission check and secret scanning. |

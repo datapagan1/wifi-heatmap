@@ -49,6 +49,8 @@ jobs:
       - uses: ./.github/actions/android
       - name: Build, lint, simulate surveys and verify screenshots
         run: ci/check ./gradlew --continue assembleDebug assembleDebugAndroidTest lintDebug createDebugUnitTestCoverageReport
+      - name: Static analysis of C++
+        run: ci/tidy
       - name: Check merged APK permissions
         run: ci/permissions
       - name: Rehearse repeatable test signing with an ephemeral key
