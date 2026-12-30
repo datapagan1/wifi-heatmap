@@ -220,9 +220,41 @@ void shapes() {
     for (size_t j = 0; j+4 <= w.size(); j += 4) assert(away(door,{{w[j],w[j+1]},{w[j+2],w[j+3]}}) > .3f);
 }
 
+// A straight wall 4 m long at x = -1 m. Every second cell is only passed through if [holes].
+std::vector<float> wall(bool holes) {
+    std::vector<float> out;
+    for (int z = 0; z < 80; ++z) {
+        const bool open = holes && z%2;
+        out.insert(out.end(),{-20,float(z)});
+        out.insert(out.end(),8,open ? 0.f : 1.f);
+        out.push_back(open ? 20.f : 0.f);
+    }
+    return out;
+}
+bool crossed(const std::vector<float>& route) {
+    const auto w = extractEvidence(wall(false),route);
+    assert(!w.empty()); // only the part that was walked through goes
+    for (size_t j = 0; j+4 <= w.size(); j += 4)
+        for (size_t i = 3; i+3 <= route.size(); i += 3)
+            if (cuts({{w[j],w[j+1]},{w[j+2],w[j+3]}},{{route[i-2],route[i-1]},{route[i+1],route[i+2]}})) return true;
+    return false;
+}
+void walkedPath() {
+    assert(extractEvidence(wall(false),{}).size() == 4);
+    assert(!crossed({0,1,1, 0,-2,1}));
+    assert(!crossed({0,-.8f,.4f, 0,-3.8f,3.5f})); // at a slant, far from the middle of the step
+    assert(crossed({0,1,1, 1,-2,1}));             // nothing is known about a tracking gap
+    const auto along = extractEvidence(wall(false),{0,-.975f,1, 0,-.975f,3});
+    for (size_t j = 0; j+4 <= along.size(); j += 4) assert(std::max(along[j+1],along[j+3]) < 1 || std::min(along[j+1],along[j+3]) > 3);
+    const auto stood = extractEvidence(wall(false),{0,-.975f,2}); // one position
+    for (size_t j = 0; j+4 <= stood.size(); j += 4) assert(std::max(stood[j+1],stood[j+3]) < 2 || std::min(stood[j+1],stood[j+3]) > 2);
+}
+
 int main(int argc, char** argv) {
     const unsigned from = argc > 1 ? unsigned(std::atoi(argv[1])) : 500, count = argc > 2 ? unsigned(std::atoi(argv[2])) : 4;
     shapes();
+    walkedPath();
+    assert(extractEvidence(wall(true),{}).empty());
     assert(extractEvidence({},{}).empty() && extractEvidence({NAN,0,1,1,1,1,1,1,1,1,1},{0,0,0}).empty());
     const Setup setups[] = {{0,.03f,.3f,0,"empty"}, {15,.03f,.3f,0,"furnished"}, {15,.06f,.3f,0,"noisy"},
                             {15,.03f,.7f,0,"sparse"}, {15,.03f,.3f,1,"drift"}};

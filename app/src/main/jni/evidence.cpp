@@ -60,13 +60,19 @@ void runs(const std::vector<Cell>& cells, const Path& path, float angle, float d
         for (size_t i = 0; i < bins.size(); ++i)
             full[i] = __builtin_popcount(bins[i].bands) >= 3 && (bins[i].bands >> 5) &&
                 solid(bins[i].hit, bins[i].pass) > .45f;
-        // Nobody walks through a wall.
+        // Nobody walks through a wall. The part of each step inside the wall's support, plus two bins
+        // on both sides, is more than a run may bridge, so no wall can cross the path.
         for (const auto& [p,q] : path) {
-            const float s = dot(p,v)-off, t = dot(q,v)-off;
-            if (s*t > 0) continue;
-            const float at = ((dot(p,u)+dot(q,u))/2-lo)/kBin;
-            for (int i = int(std::floor(at))-2; i <= int(std::floor(at))+2; ++i)
-                if (i >= 0 && size_t(i) < full.size()) full[size_t(i)] = 0;
+            const float s = dot(p,v)-off, d = dot(q,v)-off-s;
+            float from = 0, to = 1;
+            if (std::abs(d) > 1e-6f) {
+                const float a = (-kAcross-s)/d, b = (kAcross-s)/d;
+                from = std::max(from, std::min(a,b)); to = std::min(to, std::max(a,b));
+            } else if (std::abs(s) > kAcross) continue;
+            if (from > to) continue;
+            const float g = dot(p,u)-lo, e = dot(q-p,u);
+            const int i = int(std::floor((g+from*e)/kBin)), j = int(std::floor((g+to*e)/kBin));
+            for (int k = std::max(0,std::min(i,j)-2); k <= std::max(i,j)+2 && size_t(k) < full.size(); ++k) full[size_t(k)] = 0;
         }
         for (size_t i = 0; i < full.size(); ++i) {
             if (!full[i]) continue;
@@ -95,12 +101,14 @@ std::vector<float> extractEvidence(const std::vector<float>& data, const std::ve
         }
         if (!good) continue;
         passes[{int(data[i]), int(data[i+1])}] = c.pass;
-        if (c.hit > 0) cells.push_back(c);
+        cells.push_back(c); // a cell that rays only passed through counts against a wall
     }
     Path path;
-    for (size_t i = 3; i+3 <= route.size(); i += 3) {
-        const Vec p{route[i-2], route[i-1]}, q{route[i+1], route[i+2]};
-        if (route[i] == route[i-3] && length(q-p) < 5) path.push_back({p, q});
+    for (size_t i = 0; i+3 <= route.size(); i += 3) {
+        const Vec q{route[i+1], route[i+2]};
+        if (!(std::abs(q.x) < 1000 && std::abs(q.z) < 1000)) continue;
+        const Vec p = i > 0 && route[i] == route[i-3] ? Vec{route[i-2], route[i-1]} : q;
+        path.push_back({length(q-p) < 5 ? p : q, q});
     }
 
     // The home's main direction, and the one square to it, gather hits into the fewest lines.
@@ -109,7 +117,7 @@ std::vector<float> extractEvidence(const std::vector<float>& data, const std::ve
         float score = 0;
         for (const Vec v : {Vec{-std::sin(angle),std::cos(angle)}, Vec{std::cos(angle),std::sin(angle)}}) {
             std::map<int, float> lines;
-            for (const auto& c : cells) lines[int(std::floor(dot({c.x,c.z},v)/kCell))] += std::min(c.hit,2.f)*solid(c.hit,c.pass);
+            for (const auto& c : cells) if (c.hit > 0) lines[int(std::floor(dot({c.x,c.z},v)/kCell))] += std::min(c.hit,2.f)*solid(c.hit,c.pass);
             for (const auto& [_,w] : lines) score += w*w;
         }
         if (score > best) { best = score; main = angle; }
