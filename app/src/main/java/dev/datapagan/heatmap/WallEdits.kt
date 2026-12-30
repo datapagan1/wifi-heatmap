@@ -39,16 +39,23 @@ private class Piece(val index: Int, val wall: Wall, val flipped: Boolean) {
 
 /** Without estimated walls and the doors that only they held. */
 internal fun List<Wall>.withoutEstimates(): List<Wall> {
-    val kept = filterNot { it.estimated }
-    val (free, before) =
-        listOf(kept, this).map { walls ->
-            Run.of(walls)
-                .map { run -> run.indices.map(walls::get) }
-                .filter { it.all(Wall::door) }
-                .flatten()
-                .toSet()
+    // Doors in line with a wall and touching it, or touching another such door.
+    fun held(walls: List<Wall>): Set<Wall> {
+        var found = walls.filterNot { it.door }.toSet()
+        while (true) {
+            val more = walls.filter { door ->
+                door !in found &&
+                    found.any {
+                        abs(it.direction().dot(door.direction())) > STRAIGHT_COSINE &&
+                            listOf(it.a, it.b).any { p -> p meets door.a || p meets door.b }
+                    }
+            }
+            if (more.isEmpty()) return found
+            found = found + more
         }
-    return kept - (free - before)
+    }
+    val kept = filterNot { it.estimated }
+    return kept - (held(this) - held(kept))
 }
 
 /** One straight wall as the person sees it: its pieces and the doors between them. */
