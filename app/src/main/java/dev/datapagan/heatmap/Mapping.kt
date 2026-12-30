@@ -254,8 +254,22 @@ object DepthWalls {
             xyz[i * 3 + 1] = point.p.y
             xyz[i * 3 + 2] = point.z
         }
-        return fit(xyz).asList().chunked(4).map { (x, y, u, v) ->
+        return walls(fit(xyz))
+    }
+
+    private external fun fitEvidence(cells: FloatArray, path: FloatArray): FloatArray
+
+    /**
+     * Fits estimated walls to depth evidence seen from above, in metres in the AR world's x and z.
+     *
+     * [cells] has 11 numbers for each 5 cm cell: its x and z index, the hit weight in each 25 cm
+     * band from 0 to 2 m above the floor, and the weight of the rays that passed through it. [path]
+     * has 3 for each walked position: a number that changes after a tracking gap, x and z.
+     */
+    fun extract(cells: FloatArray, path: FloatArray): List<Wall> = walls(fitEvidence(cells, path))
+
+    private fun walls(ends: FloatArray) =
+        ends.asList().chunked(4).map { (x, y, u, v) ->
             Wall(Pt(x, y), Pt(u, v), estimated = true)
         }
-    }
 }

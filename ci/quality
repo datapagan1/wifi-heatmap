@@ -6,6 +6,7 @@ ci/tool ktfmt --kotlinlang-style --dry-run --set-exit-if-changed "${files[@]}"
 ci/tool detekt --input app/src --build-upon-default-config --baseline ci/detekt-baseline.xml
 mkdir -p app/build/host
 g++ -std=c++17 -Wall -Wextra -Werror -fsanitize=undefined,float-cast-overflow -fno-sanitize-recover=all app/src/main/jni/walls.cpp app/src/test/cpp/walls_test.cpp -o app/build/host/walls-test
+g++ -O2 -std=c++17 -Wall -Wextra -Werror -fsanitize=undefined,float-cast-overflow -fno-sanitize-recover=all app/src/main/jni/evidence.cpp app/src/test/cpp/evidence_test.cpp -o app/build/host/evidence-test
 (cd app/src/main/jni/argon2 && sha256sum --check --quiet --strict SHA256SUMS)
 src=app/src/main/jni/argon2/src
 # The vendored code is unmodified, hence -Wno-type-limits.
@@ -14,5 +15,6 @@ gcc -Wall -Wextra -Werror -Wno-type-limits -O2 -fsanitize=address,undefined -fno
     -DARGON2_NO_THREADS -Wl,--wrap=malloc -lstdc++ -o app/build/host/argon2-test
 app/build/host/argon2-test
 app/build/host/walls-test
+app/build/host/evidence-test
 
 python3 -m unittest discover -s tools
