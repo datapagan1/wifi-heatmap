@@ -161,6 +161,7 @@ internal object WalkConfig : GLSurfaceView.EGLConfigChooser {
 class Walk(
     private val activity: Activity,
     val light: Boolean = false,
+    internal val estimateWalls: Boolean = true,
     val notify: (Tracking) -> Unit,
 ) : GLSurfaceView(activity), GLSurfaceView.Renderer {
     private val imu = imuProbe(activity)
@@ -210,12 +211,18 @@ class Walk(
     @Volatile private var generation = 0L
     private var requested = false
     val cloud = Voxels()
+    internal val depthEvidence = DepthEvidence()
+    internal val evidencePath = EvidencePath()
+    internal val rawDepthInput = RawDepthInput(depthEvidence)
     @Volatile
     var collecting = true
         set(value) {
             val changed = field != value
             field = value
-            if (changed) floorOverlay.invalidate()
+            if (changed) {
+                evidencePath.gap()
+                floorOverlay.invalidate()
+            }
         }
 
     init {
@@ -231,6 +238,8 @@ class Walk(
         health.resume(SystemClock.elapsedRealtime())
         timing.resume()
         cameraStates.resume()
+        rawDepthInput.resume()
+        evidencePath.gap()
         if (thermalAtStart == null) thermalAtStart = thermalStatus(activity)
         lastCameraTimestamp = 0L
         lastCameraArrival = 0L
@@ -307,11 +316,13 @@ class Walk(
             session?.pause()
         } finally {
             imu.stop()
+            evidencePath.gap()
         }
     }
 
     fun release() {
         stop()
+        rawDepthInput.release()
         floorOverlay.release()
         signalOverlay.release()
         val old = session
@@ -378,6 +389,7 @@ class Walk(
             returned = SystemClock.elapsedRealtimeNanos()
             timestamp = frame.timestamp
             if (timestamp == 0L) {
+                evidencePath.gap()
                 floorOverlay.invalidate()
                 if (latestTracking.position != null) {
                     health.observe("INTERRUPTED", "NO_CAMERA_FRAME", SystemClock.elapsedRealtime())
@@ -400,10 +412,12 @@ class Walk(
                 if (health.observe("INTERRUPTED", "FROZEN_FRAME", SystemClock.elapsedRealtime())) {
                     postTracking(epoch, unavailable("Waiting for a new camera frame"))
                 }
+                evidencePath.gap()
                 floorOverlay.invalidate()
                 return
             }
             cameraPaused = tracking != TrackingState.TRACKING
+            if (cameraPaused || !collecting) evidencePath.gap()
             if (cameraPaused && health.observe(tracking.name, reason, now)) {
                 postTracking(epoch, unavailable(health.message(tracking.name, reason)))
             }
@@ -432,7 +446,7 @@ class Walk(
                                 it.extentX * it.extentZ > .35f
                         }
                         .minOfOrNull { it.centerPose.ty() }
-                if (ground != null) floor = min(floor ?: ground, ground)
+                floor = updatedFloor(floor, ground, rawDepthInput.takeIf { estimateWalls })
                 val lines =
                     planes
                         .filter { it.type == Plane.Type.VERTICAL && it.extentZ >= .5f }
@@ -444,6 +458,7 @@ class Walk(
                             Wall(p - offset, p + offset, estimated = true)
                         }
                 if (lines.isNotEmpty()) walls = mergeWalls(lines)
+                if (depth && estimateWalls) rawDepthInput.capture(frame, camera, pose, now)
                 if (depth && now - lastDepth > 350) {
                     lastDepth = now
                     capture(frame, camera, pose)
@@ -455,6 +470,7 @@ class Walk(
                 else null
             // A successful, fresh pose is the recovery boundary, not a camera state observed
             // before a possibly failing frame. Throttled frames cannot fake recovery either.
+            if (collecting && !light && estimateWalls) evidencePath.add(pose.tx(), pose.tz(), now)
             health.observe("TRACKING", "NONE", SystemClock.elapsedRealtime())
             lastFrameTimestamp = frame.timestamp
             val status =
@@ -472,6 +488,7 @@ class Walk(
             postTracking(epoch, status)
         } catch (_: Exception) {
             error = true
+            evidencePath.gap()
             floorOverlay.invalidate()
             val reason = stage
             if (
@@ -522,6 +539,13 @@ class Walk(
     }
 }
 
+private fun updatedFloor(old: Float?, ground: Float?, input: RawDepthInput?): Float? {
+    if (ground == null) return old
+    val next = min(old ?: ground, ground)
+    input?.observeFloor(ground)
+    return next
+}
+
 // The same camera and image size at 30 frames a second, if the phone would use more.
 private fun Session.limitFrameRate() {
     val current = cameraConfig
@@ -564,6 +588,12 @@ internal fun Walk.trackingReport(context: Context): String =
         "\n" +
         cameraStates.summary() +
         "\n$imuSummary" +
+        (if (depth && estimateWalls)
+            "\n${depthEvidence.report} · ${rawDepthInput.busySkips} busy skips"
+        else "") +
+        (if (cloud.saturated) "\nSurvey depth cloud partial (point budget reached)" else "") +
+        (if (evidencePath.saturated) "\nWalk path budget reached; evidence walls disabled"
+        else "") +
         "\nARCore: ${arCoreVersion(context)}\n" +
         cameraTimingInfo +
         (if (light) "\nPlanes: horizontal" else "\nPlanes: horizontal + vertical") +

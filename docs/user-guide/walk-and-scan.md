@@ -13,7 +13,7 @@ Stand-alone Walk & Scan estimates wall lines in the AR frame and samples the con
 ## During a walk
 
 - Move slowly, look toward textured surfaces, and revisit areas that appear incomplete. The live preview shows detected planes; rings flag unmatched wall ends on standalone walks only. These may be doorways, not missing walls that must be closed.
-- The final fitted and tidied wall estimates can differ from the live planes. Depth capture is optional and hardware-dependent; depth can yield more wall evidence, and furniture (especially tall obstacles) may be mistaken for walls.
+- The final wall estimates can differ from the live planes. On a new depth-capable floor, the extractor uses confident raw depth and free-space evidence from the walk; it does not fill unobserved walls from the camera's plane estimates. Blank walls may lack enough depth evidence. An incomplete map is preferable to false walls. Phones without Depth use the plane fallback. Review and correct the plan manually.
 - Readings pause when tracking is lost or stale. Reacquire tracking by facing a textured area and moving slowly. If tracking was interrupted before alignment is complete, mark A again, then B, with a fresh pose.
 - If tracking is lost often, open **Tracking report** to see how often, for how long and why. Camera walks request motion listeners to help keep AR tracking stable; the report includes their registration and event rates. The tracking listeners do not save sensor readings (research recording below is separate). A phone with unavailable listeners can still attempt a walk. To check whether the app's own work is the cause, turn on **Light camera walk** in Settings and repeat the same route. A light walk measures signal only: it maps no walls or depth, draws no dots or field, does not ping and cannot record. It is a test, so turn it off again to map a floor.
 - If the connection changes to another known SSID, sampling pauses. Roaming between APs on the same SSID is supported, though AP identity may be unavailable.
@@ -44,6 +44,6 @@ Tap **Finish** to save. Inspect the orange estimated walls in Edit, compare actu
 
 *Simulated example: inspect the proposed gap before deciding; the app never silently closes it.*
 
-Recovery keeps readings and available plan estimates through the last successful checkpoint, not a live AR session or unsaved depth data. See [storage and recovery](privacy-and-recovery.md).
+Recovery keeps readings through the last successful checkpoint, and plane-only estimates where Depth is unavailable. Raw-depth wall evidence is in memory until the walk finishes; an interrupted depth walk cannot restore that evidence or unsaved point clouds. See [storage and recovery](privacy-and-recovery.md).
 
 For physical accuracy, use the [tape-measured trial protocol](../walk-validation.md). Simulated tests are not physical-phone measurements.
