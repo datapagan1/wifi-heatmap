@@ -211,6 +211,9 @@ class Walk(
         private set
 
     @Volatile private var generation = 0L
+    internal val trackingGeneration: Long
+        get() = generation
+
     private var requested = false
     val cloud = Voxels()
     internal val evidencePath = EvidencePath()

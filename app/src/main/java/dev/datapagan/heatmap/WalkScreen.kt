@@ -47,6 +47,7 @@ fun WalkScreen(
     var confirm by remember { mutableStateOf(false) }
     var choosing by remember { mutableStateOf(false) }
     var trackingReport by remember { mutableStateOf<String?>(null) }
+    var loopCheck by remember { mutableStateOf(LoopCheck()) }
     var saved by remember { mutableStateOf<String?>(null) }
     var landmarkProgress by remember { mutableStateOf(LandmarkProgress()) }
     var alignmentFrame by remember { mutableStateOf<Long?>(null) }
@@ -77,6 +78,7 @@ fun WalkScreen(
         walk.floorOverlay.enabled = showField && transform != null
         walk.alignment = transform.takeIf { landmarks != null }
     }
+    fun report() = walk.trackingReport(context) + (loopCheck.report?.let { "\n$it" } ?: "")
     fun resetAlignment() {
         landmarkProgress = landmarkProgress.interrupted()
         alignmentFrame = null
@@ -118,6 +120,7 @@ fun WalkScreen(
                 }
                 Lifecycle.Event.ON_PAUSE -> {
                     checkpoint(force = true)
+                    loopCheck = loopCheck.cancel("camera paused")
                     active = false
                     walk.keepScreenOn = false
                     walk.stop()
@@ -136,6 +139,7 @@ fun WalkScreen(
     }
     LaunchedEffect(state, ready) {
         val current = walk.latestTracking
+        loopCheck = loopCheck.observe(current, walk.trackingGeneration)
         val at = current.freshPosition(SystemClock.elapsedRealtime())
         if (transform == null) {
             if (
@@ -223,6 +227,7 @@ fun WalkScreen(
         val latest = lastGood
         val ground = latest.floor
         saving = true
+        loopCheck = loopCheck.cancel("walk ended before the return was marked")
         walk.stop()
         walk.keepScreenOn = false
         scope.launch {
@@ -251,7 +256,7 @@ fun WalkScreen(
                                     " No walls were found. Add them in Edit, Draw."
                                 else -> " Check orange wall estimates in Edit."
                             }
-                    trackingReport = walk.trackingReport(context)
+                    trackingReport = report()
                 } else {
                     saving = false
                     if (active) {
@@ -305,11 +310,18 @@ fun WalkScreen(
                 Text(state.health.summary(), style = MaterialTheme.typography.bodySmall)
                 TextButton(
                     {
-                        trackingReport = walk.trackingReport(context)
+                        trackingReport = report()
                     },
                     enabled = !saving,
                 ) {
                     Text("Tracking report")
+                }
+                LoopCheckControls(
+                    loopCheck,
+                    walk,
+                    active && !paused && !saving && state.position != null,
+                ) {
+                    loopCheck = it
                 }
                 Text(base.networkLabel(), style = MaterialTheme.typography.bodySmall)
                 if (transform != null && walk.signalOverlay.renderFailed)
@@ -466,7 +478,10 @@ fun WalkScreen(
                             )
                         FilledTonalButton(
                             {
-                                if (!paused) checkpoint(force = true)
+                                if (!paused) {
+                                    checkpoint(force = true)
+                                    loopCheck = loopCheck.cancel("walk paused")
+                                }
                                 paused = !paused
                             },
                             enabled = !saving,

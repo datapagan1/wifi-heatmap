@@ -50,6 +50,18 @@ The evaluator reads only the automatic sample flag, timestamp and horizontal met
 
 For standalone scans, the first two stops supply translation and a **unit rotation**, without scaling. This puts the arbitrary AR frame into the tape-measured frame without hiding scale error. The first two stops are excluded from the error aggregate. Subsequent stops, including the return to A, are held out. The evaluator reports the absolute anchor-distance error, median and worst Euclidean horizontal error, and loop drift (distance between the first and last observed positions, independent of registration). For imported scans the app has already aligned to the plan, so no additional fitting is allowed and all stops contribute to error. The tool outputs counts and aggregate metre errors only, never raw coordinate pairs or Wi-Fi metadata.
 
+For a quick scalar-only on-device check before the full tape-measured protocol,
+use **Mark loop start** and **Mark loop return** on the same physical mark at
+the same phone height. The report includes estimated horizontal, vertical,
+3D endpoint displacement and duration; no coordinates are persisted by this
+diagnostic. It requires fresh poses in one uninterrupted Walk generation and
+cancels the unfinished mark on observed tracking loss or camera/collection
+pause. A successful check is not independent physical ground truth: ARCore
+world coordinates can themselves adjust, and inaccurate placement on the
+physical mark changes the result. It is not a full ATE/RPE or wall accuracy
+test, and does not replace the longer repeatable protocol.
+
+
 ## Record the result
 
 For each run, share only a sanitized row like:
