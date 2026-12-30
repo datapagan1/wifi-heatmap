@@ -14,6 +14,11 @@ for line in (directory / "runtime.txt").read_text().splitlines():
 
 if not components:
     raise SystemExit("Empty runtime inventory")
+# Vendored in app/src/main/jni/argon2, so Maven does not list it.
+components.append({
+    "type": "library", "group": "P-H-C", "name": "phc-winner-argon2", "version": "20190702",
+    "purl": "pkg:github/P-H-C/phc-winner-argon2@20190702",
+})
 (directory / "runtime.cdx.json").write_text(json.dumps({
     "bomFormat": "CycloneDX", "specVersion": "1.5", "version": 1,
     "components": components,
