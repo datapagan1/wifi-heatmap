@@ -1,5 +1,8 @@
-package dev.datapagan.heatmap
+package dev.datapagan.heatmap.network
 
+import dev.datapagan.heatmap.PingOutcome
+import dev.datapagan.heatmap.Pt
+import dev.datapagan.heatmap.Sample
 import org.junit.Assert.*
 import org.junit.Test
 

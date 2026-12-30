@@ -27,7 +27,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.SystemClock
 import androidx.annotation.RequiresApi
-import dev.datapagan.heatmap.usableBssid
+import dev.datapagan.heatmap.network.usableBssid
 import java.io.File
 import java.util.UUID
 

@@ -12,7 +12,7 @@ In text: Compose screens collect state from Maps, the persistence-oriented ViewM
 | --- | --- | --- |
 | App navigation | MainActivity.kt, Workspace.kt | Create/open floor, settings, permission requests, editing, survey controls and lifecycle-sensitive UI. |
 | Model & interpolation | Model.kt, Field.kt, Connection.kt, RssiTracker.kt | Floor/survey/sample/wall data, SSID policy, freshness flags, metric layers and inverse-distance field. |
-| Measurement | Diagnostics.kt | Android Wi-Fi connection readings and network-bound ping/active throughput; reject changed connection results. |
+| Measurement | `network/Diagnostics.kt`, `network/Connection.kt`, `network/RssiTracker.kt` | Connected Wi-Fi readings, SSID/AP identity, stale-RSSI warnings and network-bound ping/throughput; reject changed connections. |
 | Camera mapping | WalkSupport.kt, Walk.kt, Tracking.kt, WalkScreen.kt | Optional ARCore compatibility, lifecycle and frame tracking, plane/depth capture, fresh pose gating and alignment. |
 | Geometry | Mapping.kt, RawDepthInput.kt, DepthEvidence.kt, EvidenceWalls.kt, WalkGaps.kt, WalkDraft.kt, native evidence.cpp | Separate survey cloud and evidence grid, wall fitting, path vetoes, conservative preview gaps, plan transform and drafts. |
 | Rendering | PlanCanvas.kt, Raster.kt | Compose plan canvas, accessibility controls and legend, off-main heat raster and export rendering. |

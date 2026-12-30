@@ -10,6 +10,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.ViewModelProvider
+import dev.datapagan.heatmap.network.bindSsid
 import java.io.StringWriter
 import java.text.DateFormat
 import java.util.Date

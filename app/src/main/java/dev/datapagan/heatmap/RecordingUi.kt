@@ -44,6 +44,7 @@ import dev.datapagan.heatmap.capture.CaptureWifi
 import dev.datapagan.heatmap.capture.RecordingOutcome
 import dev.datapagan.heatmap.capture.RecordingResult
 import dev.datapagan.heatmap.capture.sourceStates
+import dev.datapagan.heatmap.network.WifiReading
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext

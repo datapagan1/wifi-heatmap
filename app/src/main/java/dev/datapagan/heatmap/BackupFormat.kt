@@ -1,6 +1,7 @@
 package dev.datapagan.heatmap
 
 import android.graphics.BitmapFactory
+import dev.datapagan.heatmap.network.withIdentifiers
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.util.zip.ZipInputStream

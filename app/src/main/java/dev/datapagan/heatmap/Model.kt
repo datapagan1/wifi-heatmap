@@ -1,5 +1,6 @@
 package dev.datapagan.heatmap
 
+import dev.datapagan.heatmap.network.RSSI_STALE_AFTER_MS
 import java.util.UUID
 import kotlin.math.*
 import kotlinx.serialization.EncodeDefault

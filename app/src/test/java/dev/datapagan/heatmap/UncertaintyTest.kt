@@ -1,5 +1,6 @@
 package dev.datapagan.heatmap
 
+import dev.datapagan.heatmap.network.withIdentifiers
 import java.io.StringWriter
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals

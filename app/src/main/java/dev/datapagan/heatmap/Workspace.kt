@@ -20,6 +20,11 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import dev.datapagan.heatmap.network.Diagnostics
+import dev.datapagan.heatmap.network.bindSsid
+import dev.datapagan.heatmap.network.networkLabel
+import dev.datapagan.heatmap.network.observedApChanges
+import dev.datapagan.heatmap.network.withIdentifiers
 import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.*

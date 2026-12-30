@@ -7,6 +7,8 @@ import android.net.LinkProperties
 import android.net.NetworkCapabilities
 import android.net.NetworkInfo
 import android.net.wifi.WifiManager
+import dev.datapagan.heatmap.network.Diagnostics
+import dev.datapagan.heatmap.network.knownSsid
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.robolectric.Shadows.shadowOf
