@@ -93,19 +93,24 @@ def fragments(support, d, n, offset, min_length, max_gap, min_bands):
 
 
 def proposals(points, *, floor_y, low=.25, high=1.85, spacing=.08, band_height=.25,
-              tolerance=.09, min_length=.5, max_gap=.25, min_bands=3, trials=256, route=()):
+              tolerance=.09, min_length=.5, max_gap=.25, min_bands=3, trials=256, route=(), route_segments=()):
     if not (all(math.isfinite(x) for x in (floor_y,low,high,spacing,band_height,tolerance,min_length,max_gap))
             and 0 <= low < high and min(spacing,band_height,tolerance,min_length,max_gap)>0
             and min_bands >= 2 and trials >= 1):
         raise ValueError("Invalid wall proposal settings")
-    if any(len(p) != 2 or not all(math.isfinite(v) for v in p) for p in route):
+    if route and route_segments:
+        raise ValueError("Provide route points or explicit route segments, not both")
+    edges = list(route_segments) if route_segments else list(zip(route, route[1:]))
+    if (any(len(p) != 2 or not all(math.isfinite(v) for v in p) for p in route)
+            or any(len(edge) != 2 or any(len(p) != 2 or not all(math.isfinite(v) for v in p)
+                                        for p in edge) for edge in edges)):
         raise ValueError("Invalid observed route")
     pool = project_support(points,floor_y,low,high,spacing,band_height)
     count = len(pool)
     rng = random.Random(721)
     output = []
     rejected = 0
-    route_segments = [(a,b) for a,b in zip(route,route[1:]) if a!=b]
+    route_segments = [(a,b) for a,b in edges if a!=b]
     # Each iteration consumes distinct evidence; no artificial wall-count limit.
     while len(pool) >= 3:
         result = best_line(pool,rng,tolerance,min_length,trials)
