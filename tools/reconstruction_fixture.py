@@ -50,8 +50,27 @@ def walls():
     return surfaces
 
 
-def scene(furnished):
+def scene(furnished, partition_thickness=0):
+    if not math.isfinite(partition_thickness) or not 0 <= partition_thickness <= 1:
+        raise ValueError("Synthetic partition thickness must be in [0, 1] m")
     surfaces = walls()
+    if partition_thickness:
+        half = partition_thickness/2
+        result = []
+        for s in surfaces:
+            if s.label in (5, 6, 10):
+                for x in (-half, half):
+                    result.append(Surface(0, x, (x, s.lo[1], s.lo[2]),
+                                          (x, s.hi[1], s.hi[2]), s.color, s.label))
+            else:
+                result.append(s)
+        # Jambs and soffit make a physical opening through the partition.
+        for z, label in ((.4, 5), (1.4, 6)):
+            result.append(Surface(2, z, (-half, 0, z), (half, DOOR_HEIGHT, z),
+                                  (208, 201, 188), label))
+        result.append(Surface(1, DOOR_HEIGHT, (-half, DOOR_HEIGHT, .4),
+                              (half, DOOR_HEIGHT, 1.4), (208, 201, 188), 10))
+        surfaces = result
     if furnished:
         # A cabinet occludes a legitimate wall without changing its ground-truth label.
         lo, hi = (-2.85, 0, -2.2), (-1.9, 1.85, -.9)
@@ -101,10 +120,10 @@ def intrinsics(width, height):
     return dict(fx=width / 2, fy=width / 2, cx=(width - 1) / 2, cy=(height - 1) / 2)
 
 
-def render(position, yaw, width, height, furnished, textured, seed, *, pitch=0, flat=False):
+def render(position, yaw, width, height, furnished, textured, seed, *, pitch=0, flat=False, partition_thickness=0):
     calibration = intrinsics(width, height)
     columns, c2w, w2c = pose(position, yaw, pitch)
-    surfaces = scene(furnished)
+    surfaces = scene(furnished, partition_thickness)
     rng = random.Random(seed)
     frame_bias = rng.gauss(0, .035)
     rgb, depth, normals, labels, sparse, confidence = [], [], [], [], [], []
@@ -144,14 +163,15 @@ def render(position, yaw, width, height, furnished, textured, seed, *, pitch=0, 
                 sparse=sparse, confidence=bytes(confidence), frame_bias_m=frame_bias)
 
 
-def write_fixture(output, width=128, height=96, furnished=True, textured=False, flat=False):
+def write_fixture(output, width=128, height=96, furnished=True, textured=False, flat=False, partition_thickness=0):
     if not (8 <= width <= 1024 and 8 <= height <= 1024):
         raise ValueError("fixture dimensions must be in [8, 1024]")
+    scene(furnished, partition_thickness)  # Validate before creating output.
     output = Path(output)
     output.mkdir()
     manifest = dict(schema_version=1, synthetic=True, furnished=furnished,
                     textured=textured, flat=flat, width=width, height=height, wall_height_m=HEIGHT,
-                    door_height_m=DOOR_HEIGHT,
+                    door_height_m=DOOR_HEIGHT, partition_thickness_m=partition_thickness,
                     walls_xz_m=WALLS, doors_xz_m=DOORS, route_xyz_m=PATH,
                     axis_convention="anchor X/Z horizontal, Y up; camera OpenCV",
                     depth_encoding="uint16_le_axial_mm; zero invalid",
@@ -162,7 +182,7 @@ def write_fixture(output, width=128, height=96, furnished=True, textured=False, 
         for yaw, pitch in VIEWS:
             frame_id = len(manifest["frames"])
             f = render(position, yaw, width, height, furnished, textured, 1000 + frame_id,
-                       pitch=pitch, flat=flat)
+                       pitch=pitch, flat=flat, partition_thickness=partition_thickness)
             base = f"frame-{frame_id:03d}"
             files = {k: base + suffix for k, suffix in
                      [("rgb", ".ppm"), ("depth", ".depth"), ("normals", ".normal"),
@@ -192,8 +212,10 @@ def main():
     parser.add_argument("--empty", action="store_true")
     parser.add_argument("--textured", action="store_true")
     parser.add_argument("--flat", action="store_true", help="Disable directional shading")
+    parser.add_argument("--partition-thickness", type=float, default=0,
+                        help="Internal wall thickness in metres; zero is stress case")
     args = parser.parse_args()
-    info = write_fixture(args.output, args.width, args.height, not args.empty, args.textured, args.flat)
+    info = write_fixture(args.output, args.width, args.height, not args.empty, args.textured, args.flat, args.partition_thickness)
     print(f"Generated {len(info['frames'])} synthetic calibrated views.")
 
 

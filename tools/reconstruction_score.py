@@ -125,7 +125,7 @@ def report(directory, points, thresholds, sample_voxel=.05):
             or manifest["wall_height_m"] != HEIGHT or manifest["door_height_m"] != DOOR_HEIGHT):
         raise ValueError("Fixture geometry does not match this scoring revision")
     _, truth = visible_truth(directory, sample_voxel)
-    surfaces = scene(manifest["furnished"])
+    surfaces = scene(manifest["furnished"], manifest.get("partition_thickness_m", 0))
     sampled = representatives(points, sample_voxel)
     return dict(sample_voxel_m=sample_voxel, raw_vertices=len(points),
                 evaluated_vertices=len(sampled), thresholds=[

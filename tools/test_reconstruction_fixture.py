@@ -72,6 +72,18 @@ class FixtureTest(unittest.TestCase):
         self.assertGreater(abs(f["frame_bias_m"]), .01)
         self.assertAlmostEqual(statistics.stdev(errors), .02, delta=.004)
 
+    def test_partition_has_two_faces_but_open_door_and_jamb(self):
+        surfaces = scene(False, .2)
+        left = trace(surfaces, (-2, 1.5, 2), (1, 0, 0))
+        right = trace(surfaces, (2, 1.5, 2), (-1, 0, 0))
+        door = trace(surfaces, (-2, 1.5, .9), (1, 0, 0))
+        jamb = trace(surfaces, (0, 1.5, .9), (0, 0, 1))
+        self.assertAlmostEqual(left[0], 1.9)
+        self.assertAlmostEqual(right[0], 1.9)
+        self.assertEqual((door[0], door[-1].label), (6, 2))
+        self.assertAlmostEqual(jamb[0], .5)
+        self.assertEqual(jamb[-1].label, 6)
+
     def test_texture_does_not_change_truth_geometry(self):
         blank = render((-2, 1.5, 0), 0, 32, 24, True, False, 42)
         textured = render((-2, 1.5, 0), 0, 32, 24, True, True, 42)

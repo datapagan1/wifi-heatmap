@@ -118,3 +118,33 @@ opening interior, and the number of solid wall segments crossing or touching
 the known walked path (including collinear overlap). Endpoint margin excludes
 correct jambs from the opening interior test. Empty plans have zero recall
 rather than a perfect score. No alignment, scale fit or inferred topology.
+
+### Finite-thickness partition and duplicate-wall stress tests
+
+The default zero-thickness partition is an intentional stress case, not a
+physically faithful model of interior walls. Use `--partition-thickness .2`
+for a 20 cm wall with two observed faces, true jambs and soffit. The known
+wall centerline/door and walked path stay the same; the 3D surface scorer
+uses the recorded thickness, while the 2D scorer expects the centerline
+reference. Do not mix scores across distinct fixture settings.
+
+Controlled dense oracle diagnostic (same 64 × 48 / 24 views, voxel 10 cm,
+truncation 25 cm, minimum weight .7, evaluation tolerance 10 cm):
+
+| Partition thickness | Visible coverage (all surfaces) | Visible coverage (partition label 5) |
+|---|---:|---:|
+| 0 cm | 92.4% | 26.7% |
+| 10 cm | 93.3% | 66.9% |
+| 20 cm | 97.8% | 92.5% |
+| 30 cm | 99.7% | 100% |
+
+This controlled diagnostic supports two-sided signed cancellation as a
+significant cause of the thin-wall failure; it is not evidence that real
+walls are adequately reconstructed. Keep both stress and finite-thickness
+variants, and compare measured-input variants separately.
+
+The plan score also reports predicted-to-truth total wall-length ratio
+and excess wall length. Five closely spaced copies of each true wall can
+have perfect tolerance-based precision and recall yet a fivefold length
+ratio. Always report those values together with declared door precision/
+recall, obstruction and route crossings, not wall ratios alone.
