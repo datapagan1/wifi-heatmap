@@ -93,6 +93,8 @@ are measured from monotonic state transitions. Intentional lifecycle gaps are ex
 split loss time without counting a changed reason as a new loss. A report during an open loss
 includes elapsed time so far. These are observed app states, not proof of unseen hardware tracking.
 
+- **Frames tracked, not tracked and drops** count every new camera frame. The loss figures above them
+  come from survey samples about 150 ms apart, so a pause of one frame can look longer there.
 - Total callback, `Session.update` (which can wait for the camera), and app work after the update
   are separate elapsed wall-time measurements. Mean, maximum and count over 50 ms are shown for
   each; none is GPU completion time or ARCore visual-inertial odometry compute time.

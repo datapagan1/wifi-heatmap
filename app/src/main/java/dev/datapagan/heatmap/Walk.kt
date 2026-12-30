@@ -188,6 +188,10 @@ class Walk(
     internal var latestTracking = Tracking("Starting camera…")
         private set
 
+    // What the session was last given. A Walk has one session. GL thread only.
+    private var sessionGeometry: Triple<Int, Int, Int>? = null
+    private var sessionTexture = 0
+    internal val cameraStates = CameraStates()
     private var last = 0L
     private var lastFrameTimestamp = 0L
     private var lastCameraTimestamp = 0L
@@ -305,6 +309,7 @@ class Walk(
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         preview.create()
+        sessionTexture = 0 // A new surface may reuse the old name.
         signalOverlay.create()
         floorOverlay.create()
     }
@@ -346,8 +351,16 @@ class Walk(
         var stage = "SESSION_UPDATE"
         var cameraPaused = false
         try {
-            ar.setDisplayGeometry(display?.rotation ?: 0, width, height)
-            ar.setCameraTextureName(preview.texture)
+            // ARCore wants these only when they change, not on every frame.
+            val geometry = Triple(display?.rotation ?: 0, width, height)
+            if (geometry != sessionGeometry) {
+                ar.setDisplayGeometry(geometry.first, width, height)
+                sessionGeometry = geometry
+            }
+            if (preview.texture != sessionTexture) {
+                ar.setCameraTextureName(preview.texture)
+                sessionTexture = preview.texture
+            }
             updateStarted = SystemClock.elapsedRealtimeNanos()
             val frame = ar.update()
             returned = SystemClock.elapsedRealtimeNanos()
@@ -367,6 +380,7 @@ class Walk(
             if (isNewPoseFrame(frame.timestamp, lastCameraTimestamp)) {
                 lastCameraTimestamp = frame.timestamp
                 lastCameraArrival = now
+                cameraStates.add(tracking == TrackingState.TRACKING)
             }
             if (
                 tracking == TrackingState.TRACKING && now - lastCameraArrival > MAX_TRACKING_AGE_MS
@@ -511,6 +525,10 @@ private fun Session.limitFrameRate() {
         ?.let { cameraConfig = it }
 }
 
+private fun arCoreVersion(context: Context): String =
+    runCatching { context.packageManager.getPackageInfo("com.google.ar.core", 0).versionName }
+        .getOrNull() ?: "Unavailable"
+
 private fun thermalStatus(context: Context): String =
     when (
         runCatching { context.getSystemService(PowerManager::class.java)?.currentThermalStatus }
@@ -532,6 +550,8 @@ internal fun Walk.trackingReport(context: Context): String =
         "\n" +
         trackingDurations +
         "\n" +
+        cameraStates.summary() +
+        "\nARCore: ${arCoreVersion(context)}\n" +
         cameraTimingInfo +
         (if (light) "\nPlanes: horizontal" else "\nPlanes: horizontal + vertical") +
         "\n" +
