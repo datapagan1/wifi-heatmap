@@ -606,9 +606,8 @@ private fun Create(
     finish: (Floor, String) -> Unit,
 ) {
     var house by rememberSaveable { mutableStateOf(floors.lastOrNull()?.property ?: "Home") }
-    var name by rememberSaveable {
-        mutableStateOf("Floor ${floors.count { it.property==house }+1}")
-    }
+    var typedName by rememberSaveable { mutableStateOf<String?>(null) }
+    val name = typedName ?: floors.freeFloorName(house.trim())
     var chosenMode by rememberSaveable { mutableStateOf<String?>(null) }
     val walkSupport by produceState(WalkSupport.Checking) { value = checkWalkSupport(vm.app) }
     val mode = surveyStartMode(walkSupport, chosenMode)
@@ -644,7 +643,7 @@ private fun Create(
         Choices(floors.map { it.property }.distinct(), house) { house = it }
         OutlinedTextField(
             name,
-            { name = it.take(60) },
+            { typedName = it.take(60) },
             Modifier.fillMaxWidth(),
             label = { Text("Floor") },
             singleLine = true,
