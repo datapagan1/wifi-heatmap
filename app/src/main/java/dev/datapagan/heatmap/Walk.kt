@@ -213,9 +213,8 @@ class Walk(
     @Volatile private var generation = 0L
     private var requested = false
     val cloud = Voxels()
-    internal val depthEvidence = DepthEvidence()
     internal val evidencePath = EvidencePath()
-    internal val rawDepthInput = RawDepthInput(depthEvidence)
+    internal val rawDepthInput = RawDepthInput()
     @Volatile
     var collecting = true
         set(value) {

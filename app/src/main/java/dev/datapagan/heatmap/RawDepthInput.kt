@@ -17,7 +17,6 @@ private const val PIXEL_CENTRE = .5f
 private const val AXES = 3
 private const val RAY_STRIDE = 4
 private const val NS_PER_MS = 1_000_000
-private const val PERCENT = 100
 
 /** One fresh depth image's sampled world-space endpoints. Never persisted; processing is local. */
 private class EvidenceFrame(
@@ -41,15 +40,16 @@ private class EvidenceFrame(
     }
 }
 
-/** What one kind of depth image contributed. The images of a frame are tried independently. */
+/**
+ * One kind of depth image, with its own evidence. The images of a frame are tried independently.
+ */
 internal class DepthSource(private val name: String) {
+    val evidence = DepthEvidence()
     private var last = 0L
-    @Volatile private var images = 0L
+    @Volatile private var used = 0L
     @Volatile private var old = 0L
     @Volatile private var unavailable = 0L
     @Volatile private var lagNs = 0L
-    @Volatile private var usable = 0L
-    @Volatile private var sampled = 0L
 
     fun fresh(timestamp: Long) = freshDepth(timestamp, last).also { if (!it) old++ }
 
@@ -58,27 +58,24 @@ internal class DepthSource(private val name: String) {
     }
 
     /** Only now is the image used; until then it is tried again with the next frame. */
-    fun used(timestamp: Long, frameTimestamp: Long, usablePixels: Int, pixels: Int) {
+    fun used(timestamp: Long, frameTimestamp: Long) {
         last = timestamp
         lagNs += frameTimestamp - timestamp
-        usable += usablePixels
-        sampled += pixels
-        images++
+        used++
     }
 
     override fun toString() =
-        "$name: $images images, ${usable * PERCENT / sampled.coerceAtLeast(1)}% of pixels usable, " +
-            "$old old, $unavailable unavailable, " +
-            "${lagNs / images.coerceAtLeast(1) / NS_PER_MS} ms behind camera"
+        "$name ${evidence.report} · $old old/reprojected images · $unavailable unavailable · " +
+            "${lagNs / used.coerceAtLeast(1) / NS_PER_MS} ms behind camera"
 }
 
 /**
  * Reads depth images at the fresh pose on the GL thread. Raw depth is accurate but leaves blank
- * walls empty, so smoothed depth, which fills them, is added as a second and weaker source. The ray
+ * walls empty, so smoothed depth, which fills them, is a second and weaker source. The ray
  * traversal is on a single worker, with at most one frame in flight, so dense depth cannot stall
  * the camera callback.
  */
-internal class RawDepthInput(private val evidence: DepthEvidence) {
+internal class RawDepthInput {
     private val worker = EvidenceWorker()
     private val raw = DepthSource("Raw")
     private val smoothed = DepthSource("Smoothed")
@@ -88,7 +85,7 @@ internal class RawDepthInput(private val evidence: DepthEvidence) {
     @Volatile private var busySkips = 0L
 
     val report
-        get() = "${evidence.report} · $busySkips busy skips\n$raw\n$smoothed"
+        get() = "$raw\n$smoothed\nDepth worker: $busySkips busy skips"
 
     fun resume() {
         lastCapture = 0
@@ -110,17 +107,14 @@ internal class RawDepthInput(private val evidence: DepthEvidence) {
         if (inputs.isEmpty()) return
         phase++ // once for both images, or each would only ever see half of the lattice
         val accepted = worker.offer {
-            for ((_, _, input) in inputs) try {
-                input.integrate(evidence)
+            for ((source, _, input) in inputs) try {
+                input.integrate(source.evidence)
             } catch (_: Exception) {
-                evidence.discardFrame()
+                source.evidence.discardFrame()
             }
         }
         if (accepted) {
-            for ((source, stamp, input) in inputs) {
-                val usable = input.used / RAY_STRIDE
-                source.used(stamp, frame.timestamp, usable, usable + input.rejected)
-            }
+            for ((source, stamp, _) in inputs) source.used(stamp, frame.timestamp)
             lastCapture = now
         } else busySkips++
     }
@@ -139,7 +133,7 @@ internal class RawDepthInput(private val evidence: DepthEvidence) {
             source.missing()
             null
         } catch (_: Exception) {
-            evidence.discardFrame()
+            source.evidence.discardFrame()
             null
         }
 
@@ -158,8 +152,8 @@ internal class RawDepthInput(private val evidence: DepthEvidence) {
         worker.awaitIdle()
     }
 
-    /** Call after awaitIdle, while the GL thread is paused. */
-    fun snapshot() = evidence.snapshot(ground)
+    /** The raw and the smoothed cells. Call after awaitIdle, while the GL thread is paused. */
+    fun snapshots() = raw.evidence.snapshot(ground) to smoothed.evidence.snapshot(ground)
 
     fun release() {
         worker.release()

@@ -20,16 +20,32 @@ private const val MAX_ROUTE_STEP = 5f
 internal fun Walk.estimatedWalls(planes: List<Wall>?): List<Wall> {
     if (planes == null || evidencePath.saturated) return emptyList()
     val route = evidencePath.snapshot()
-    val cells = if (depth) rawDepthInput.snapshot() else FloatArray(0)
-    val fromDepth =
-        if (cells.isEmpty()) emptyList()
-        else tidyWalls(DepthWalls.extract(cells, route)).clearOfPath(route)
+    val (raw, smoothed) = if (depth) rawDepthInput.snapshots() else FloatArray(0) to FloatArray(0)
+    fun fit(cells: FloatArray) =
+        if (cells.isEmpty()) emptyList() else DepthWalls.extract(cells, route)
+    val fromRaw = fit(raw)
+    val fromDepth = depthWalls(fromRaw, fit(raw + smoothed), raw, route)
     val fromPlanes =
-        if (fromDepth.isEmpty()) tidyWalls(planes).clearOfPath(route).clearOfSpace(cells)
+        if (fromDepth.isEmpty()) tidyWalls(planes).clearOfPath(route).clearOfSpace(raw)
         else emptyList()
-    wallSummary = "\nWalls: ${fromDepth.size} from depth · ${fromPlanes.size} from surfaces"
+    val sure = fromDepth.count { wall -> fromRaw.any(wall::runsAlong) }
+    wallSummary =
+        "\nWalls: $sure from raw depth · ${fromDepth.size - sure} from smoothed depth only · " +
+            "${fromPlanes.size} from surfaces"
     return fromDepth + fromPlanes
 }
+
+/**
+ * The walls that raw depth gives alone are kept whatever smoothed depth says. The empty space that
+ * smoothed depth sees thus only counts against walls that need smoothed depth. Space that raw depth
+ * saw through and the walked path count against every wall.
+ */
+internal fun depthWalls(
+    fromRaw: List<Wall>,
+    fromBoth: List<Wall>,
+    raw: FloatArray,
+    route: FloatArray,
+) = tidyWalls(mergeWalls(fromBoth + fromRaw)).clearOfSpace(raw).clearOfPath(route)
 
 /**
  * Splits walls at openings, and drops those that lie mostly in the open. A cell is open if rays

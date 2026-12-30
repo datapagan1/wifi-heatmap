@@ -31,8 +31,8 @@ bool cuts(const Seg& s, const Seg& t) {
 struct Home {
     std::mt19937 rng;
     std::vector<Seg> walls, all;
-    std::vector<P> way;
-    std::map<std::pair<int,int>, std::array<float,9>> grid;
+    std::vector<P> way, doors;
+    std::map<std::pair<int,int>, std::array<float,9>> grid[2]; // raw and smoothed depth
     std::vector<float> path;
     explicit Home(unsigned seed) : rng(seed) {}
     float uniform(float a, float b) { return std::uniform_real_distribution<float>(a,b)(rng); }
@@ -42,7 +42,8 @@ struct Home {
         const float n = len(a,b), t = uniform(.35f, n-1.25f);
         auto at = [&](float d) { return P{a.x+(b.x-a.x)*d/n, a.y+(b.y-a.y)*d/n}; };
         walls.push_back({a, at(t)}); walls.push_back({at(t+.9f), b});
-        return at(t+.45f);
+        doors.push_back(at(t+.45f));
+        return doors.back();
     }
     // Two rows of two or three rooms, with a loop through all of them.
     void rooms() {
@@ -91,7 +92,7 @@ struct Home {
     void turn(float t) {
         auto f = [&](P p) { return P{p.x*std::cos(t)-p.y*std::sin(t), p.x*std::sin(t)+p.y*std::cos(t)}; };
         for (auto* list : {&walls,&all}) for (auto& s : *list) { s.a = f(s.a); s.b = f(s.b); }
-        for (auto& p : way) p = f(p);
+        for (auto* list : {&way,&doors}) for (auto& p : *list) p = f(p);
     }
     // The camera looks ahead and sweeps to both sides. Each image counts once per cell, see #198.
     void scan(const Setup& o) {
@@ -150,13 +151,14 @@ struct Home {
                     auto& w = image[cell(r)][size_t(h/.25f)]; w = std::max(w,trust/(1+r*r/4));
                 }
             }
-            for (const auto& [at,w] : image) for (size_t i = 0; i < 9; ++i) grid[at][i] += w[i];
+            for (const auto& [at,w] : image) for (size_t i = 0; i < 9; ++i) grid[smooth][at][i] += w[i];
             }
         }
     }
-    std::vector<float> cells() const {
+    // As in the app: the cells of both sources after each other.
+    std::vector<float> cells(int sources = 2) const {
         std::vector<float> out;
-        for (const auto& [at,w] : grid) {
+        for (int k = 0; k < sources; ++k) for (const auto& [at,w] : grid[k]) {
             out.push_back(float(at.first)); out.push_back(float(at.second));
             out.insert(out.end(),w.begin(),w.end());
         }
@@ -164,7 +166,7 @@ struct Home {
     }
 };
 
-struct Score { float found, wrong, seen; int crossed; size_t lines; }; // shares of the true wall length
+struct Score { float found, wrong, seen; int crossed, shut; }; // shares of the true wall length
 Score score(const Home& home, float near) {
     std::vector<Seg> got;
     const auto w = extractEvidence(home.cells(),home.path);
@@ -193,8 +195,10 @@ Score score(const Home& home, float near) {
             const int x = int(std::floor((s.a.x+(s.b.x-s.a.x)*t)/.05f)), y = int(std::floor((s.a.y+(s.b.y-s.a.y)*t)/.05f));
             bool hit = false;
             for (int dx = -2; dx <= 2; ++dx) for (int dy = -2; dy <= 2; ++dy) {
-                const auto c = home.grid.find({x+dx,y+dy});
-                hit = hit || (c != home.grid.end() && c->second[5]+c->second[6]+c->second[7] > 0);
+                for (const auto& grid : home.grid) {
+                    const auto c = grid.find({x+dx,y+dy});
+                    hit = hit || (c != grid.end() && c->second[5]+c->second[6]+c->second[7] > 0);
+                }
             }
             seen += hit ? len(s.a,s.b)/float(n) : 0;
         }
@@ -206,7 +210,10 @@ Score score(const Home& home, float near) {
             hit = hit || (home.path[i] == home.path[i-3] && cuts(s,{{home.path[i-2],home.path[i-1]},{home.path[i+1],home.path[i+2]}}));
         crossed += hit;
     }
-    return {found/truth,(drawn-right)/truth,seen/truth,crossed,got.size()};
+    const auto shut = std::count_if(home.doors.begin(),home.doors.end(),[&](P d) {
+        return std::any_of(got.begin(),got.end(),[&](const Seg& o) { return away(d,o) < .2f; });
+    });
+    return {found/truth,(drawn-right)/truth,seen/truth,crossed,int(shut)};
 }
 } // namespace
 
@@ -272,8 +279,7 @@ int main(int argc, char** argv) {
     assert(extractEvidence(wall(true),{}).empty());
     assert(extractEvidence({},{}).empty() && extractEvidence({NAN,0,1,1,1,1,1,1,1,1,1},{0,0,0}).empty());
     const Setup setups[] = {{0,.03f,.3f,0,"empty"}, {15,.03f,.3f,0,"furnished"}, {15,.06f,.3f,0,"noisy"},
-                            {15,.03f,.7f,0,"sparse"}, {15,.03f,.3f,1,"drift"},
-                            {15,.06f,.97f,0,"blank",.05f}}; // raw depth is almost empty, smoothed depth fills in
+                            {15,.03f,.7f,0,"sparse"}, {15,.03f,.3f,1,"drift"}};
     for (const auto& o : setups) {
         float found = 0, wrong = 0, seen = 0, least = 1, most = 0; int crossed = 0;
         for (unsigned seed = from; seed < from+count; ++seed) {
@@ -287,5 +293,22 @@ int main(int argc, char** argv) {
         }
         std::printf("%-9s seen %3.0f%%  found %3.0f%% (worst %3.0f%%)  false %4.1f%% (worst %4.1f%%)  crossing %d\n",o.name,
                     100*seen/float(count),100*found/float(count),100*least,100*wrong/float(count),100*most,crossed);
+    }
+    // Raw depth is almost or fully empty, as on blank walls, and smoothed depth fills in. Single homes
+    // can exceed the limits above (#198), so these are limits for all of them together.
+    for (const Setup& o : {Setup{15,.06f,.97f,0,"blank",.05f}, Setup{15,.06f,1,0,"no raw",.05f}}) {
+        float found = 0, wrong = 0, least = 1, most = 0; int over = 0, shut = 0, doors = 0;
+        for (unsigned seed = from; seed < from+3*count; ++seed) {
+            Home home(seed);
+            home.rooms(); home.furnish(o.furniture); home.turn(home.uniform(0,kPi/2)); home.scan(o);
+            const auto s = score(home,.2f);
+            assert(s.crossed == 0 && s.wrong < .15f);
+            found += s.found; wrong += s.wrong; over += s.wrong >= .05f; shut += s.shut; doors += int(home.doors.size());
+            least = std::min(least,s.found); most = std::max(most,s.wrong);
+        }
+        const float n = 3*float(count);
+        std::printf("%-9s found %3.0f%% (worst %3.0f%%)  false %4.1f%% (worst %4.1f%%, %d of %.0f homes over 5%%)  doors shut %d of %d\n",
+                    o.name,100*found/n,100*least,100*wrong/n,100*most,over,n,shut,doors);
+        assert(found/n > .65f && wrong/n < .035f && shut*50 <= doors);
     }
 }

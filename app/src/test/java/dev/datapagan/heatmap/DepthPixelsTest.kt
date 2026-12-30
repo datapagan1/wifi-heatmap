@@ -37,13 +37,13 @@ class DepthPixelsTest {
             for (frame in 3L..32L) {
                 val depth = frame / 3 * 3 - late
                 if (source.fresh(depth)) {
-                    source.used(depth, frame, 1, 4)
+                    source.used(depth, frame)
                     used++
                 }
             }
             assertEquals(10, used)
             assertEquals(
-                "Raw: 10 images, 25% of pixels usable, 20 old, 0 unavailable, 0 ms behind camera",
+                "Raw depth evidence: no fresh images · 20 old/reprojected images · 0 unavailable · 0 ms behind camera",
                 source.toString(),
             )
         }

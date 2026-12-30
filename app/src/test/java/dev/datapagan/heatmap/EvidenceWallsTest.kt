@@ -18,6 +18,34 @@ class EvidenceWallsTest {
     }
 
     @Test
+    fun rawWallsStayAndRawFreeSpaceAndThePathCountAgainstAllWalls() {
+        fun wall(x: Float, from: Float, to: Float) = Wall(Pt(x, from), Pt(x, to), estimated = true)
+        fun result(raw: List<Wall>, both: List<Wall>, cells: FloatArray, route: FloatArray) =
+            depthWalls(raw, both, cells, route).map {
+                minOf(it.a.y, it.b.y) to maxOf(it.a.y, it.b.y)
+            }
+        val none = FloatArray(0)
+        val raw = listOf(wall(0f, 0f, 3f))
+        assertEquals(listOf(0f to 3f), result(raw, emptyList(), none, none)) // smoothed saw through
+        assertEquals(listOf(0f to 3f), result(emptyList(), raw, none, none)) // no raw depth at all
+        assertEquals(listOf(0f to 4f), result(raw, listOf(wall(.05f, 1f, 4f)), none, none))
+        // Raw depth saw through the last two metres, whichever source the wall came from.
+        val open =
+            (40..80).flatMap { listOf(0f, it.toFloat()) + List(8) { 0f } + 5f }.toFloatArray()
+        for (walls in
+            listOf(
+                raw to emptyList(),
+                emptyList<Wall>() to listOf(wall(.02f, 0f, 4f)),
+            )) assertEquals(
+            1.95f,
+            result(walls.first, walls.second, open, none).single().second,
+            .06f,
+        )
+        val across = floatArrayOf(0f, -1f, 1f, 0f, 1f, 1f)
+        assertTrue(result(raw, raw, none, across).isEmpty())
+    }
+
+    @Test
     fun surfacesMayNotCrossSpaceThatDepthSawThrough() {
         // Cells along x = 0 for z from 0 to 4 m: open ones, else solid above the lowest band.
         fun cells(solid: Float = 1f, open: (Int) -> Boolean) =
