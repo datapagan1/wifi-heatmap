@@ -5,11 +5,6 @@ private const val QUARTER_TURN = 90
 private const val SHORT_START = 3
 private const val LONG_START = 4
 
-internal const val VIDEO_CLIP_HEADER =
-    "id,elapsed_ns,segment,codec,width,height,rotation_degrees,offset,bytes\n"
-internal const val VIDEO_HEADER =
-    "id,clip_id,elapsed_ns,frame_ns,segment,pose_id,pts_us,key_frame,fx,fy,cx,cy,offset,bytes\n"
-
 internal enum class CaptureVideoCodec {
     H264,
     H265,

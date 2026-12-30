@@ -84,6 +84,7 @@ class CandidatePlanTest {
         assertEquals(-2.0, result.plan.walls.single().from.z, .00001)
         assertTrue(original.contentEquals(File(root, "plan.json").readBytes()))
         assertEquals("recorded", result.manifest.result.poseBasis)
+        assertEquals(CandidateSourceIndex.MATCHED_COMPLETE_INDEX, result.sourceIndex)
     }
 
     @Test

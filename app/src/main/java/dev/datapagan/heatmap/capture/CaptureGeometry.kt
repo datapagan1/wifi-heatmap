@@ -13,11 +13,6 @@ private const val TRANSFORM_VALUES = 7
 private const val GEOMETRY_BATCH = 4096
 
 internal val GEOMETRY_STREAMS = setOf(CaptureStream.FEATURE_POINTS, CaptureStream.PLANES)
-internal const val GEOMETRY_PREFIX = "id,elapsed_ns,frame_ns,segment,pose_id,"
-internal const val POINT_HEADER = GEOMETRY_PREFIX + "point_ns,count,offset\n"
-internal const val PLANE_HEADER =
-    GEOMETRY_PREFIX +
-        "plane_id,type,tracking,subsumed_by,x,y,z,qx,qy,qz,qw,extent_x,extent_z,count,offset\n"
 
 /** AR acquisition frame. A missing pose does not prevent preserving what ARCore returned. */
 internal data class GeometryFrame(
