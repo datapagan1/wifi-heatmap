@@ -38,6 +38,8 @@ private constructor(
     private var depthCount = 0L
     private val auxCounts = AUXILIARY_STREAMS.associateWith { 0L }.toMutableMap()
     private var depthOffset = 0L
+    private val geometryCounts = GEOMETRY_STREAMS.associateWith { 0L }.toMutableMap()
+    private val geometryOffsets = GEOMETRY_STREAMS.associateWith { 0L }.toMutableMap()
     private var latestElapsedNs = info.startElapsedNs
     private val poseLinks = arrayOfNulls<PoseLink>(RECENT_POSE_LINKS)
     private var closed = false
@@ -56,7 +58,9 @@ private constructor(
                 metadata.size.toLong() +
                     POSE_HEADER.length +
                     WIFI_HEADER.length +
-                    DEPTH_HEADER.length
+                    DEPTH_HEADER.length +
+                    POINT_HEADER.length +
+                    PLANE_HEADER.length
             require((directory.parentFile?.usableSpace ?: 0L) >= initial + COMPLETION_RESERVE) {
                 "Insufficient space to create capture"
             }
@@ -67,6 +71,14 @@ private constructor(
                 sinks.poses.write(POSE_HEADER.encodeToByteArray())
                 sinks.wifi.write(WIFI_HEADER.encodeToByteArray())
                 sinks.depthIndex.write(DEPTH_HEADER.encodeToByteArray())
+                sinks.geometry
+                    .getValue(CaptureStream.FEATURE_POINTS)
+                    .index
+                    .write(POINT_HEADER.encodeToByteArray())
+                sinks.geometry
+                    .getValue(CaptureStream.PLANES)
+                    .index
+                    .write(PLANE_HEADER.encodeToByteArray())
                 FileOutputStream(File(directory, "manifest.json")).use {
                     it.write(metadata)
                     it.fd.sync()
@@ -94,7 +106,8 @@ private constructor(
                     event.planAlignment?.cosine,
                     event.planAlignment?.sine,
                 )
-        append(fields, sinks.poses)
+        val row = csv(fields)
+        writing(row.size.toLong()) { sinks.poses.write(row) }
         poseLinks[poseSlot(poseCount)] =
             PoseLink(poseCount, event.elapsedNs, event.frameNs, event.segment, event.camera != null)
         latestElapsedNs = maxOf(latestElapsedNs, event.elapsedNs)
@@ -110,7 +123,8 @@ private constructor(
                 require(event.elapsedNs >= pose.elapsedNs) { "Wi-Fi event predates its pose" }
                 event.elapsedNs - pose.elapsedNs
             }
-        append(wifiFields(wifiCount, event, age), sinks.wifi)
+        val row = csv(wifiFields(wifiCount, event, age))
+        writing(row.size.toLong()) { sinks.wifi.write(row) }
         latestElapsedNs =
             maxOf(latestElapsedNs, event.elapsedNs, event.pingEndNs ?: 0, event.speedEndNs ?: 0)
         return wifiCount++
@@ -161,6 +175,35 @@ private constructor(
         return id
     }
 
+    /** Payload first, then its frame index; interruption keeps the preceding whole records. */
+    fun geometry(event: CaptureGeometry): Long {
+        val key = event.stream
+        val frame = event.frame
+        info.requireEnabled(key)
+        require(frame.elapsedNs >= info.startElapsedNs)
+        frame.poseId?.let {
+            val pose = requireTrackedPose(it)
+            require(pose.frameNs == frame.frameNs && pose.segment == frame.segment)
+        }
+        val id = geometryCounts.getValue(key)
+        val offset = geometryOffsets.getValue(key)
+        val row =
+            csv(
+                listOf(id, frame.elapsedNs, frame.frameNs, frame.segment, frame.poseId) +
+                    event.metadata() +
+                    listOf(event.count, offset)
+            )
+        writing(event.size + row.size) {
+            val sink = sinks.geometry.getValue(key)
+            event.writePayload(sink.payload)
+            sink.index.write(row)
+        }
+        geometryOffsets[key] = offset + event.size
+        geometryCounts[key] = id + 1
+        latestElapsedNs = maxOf(latestElapsedNs, frame.elapsedNs)
+        return id
+    }
+
     /** Flushes durable records in dependency order; actual scheduling belongs to the caller. */
     fun checkpoint() {
         writing(0) { sinks.sync() }
@@ -188,6 +231,8 @@ private constructor(
                     AUXILIARY_STREAMS.forEach { put(it.wire, auxCounts.getValue(it)) }
                 },
             )
+            put("geometry_counts", streamCounts(GEOMETRY_STREAMS, geometryCounts))
+            put("geometry_drops", streamCounts(GEOMETRY_STREAMS, drops.geometry))
             put(
                 "aux_drops",
                 buildJsonObject {
@@ -224,11 +269,6 @@ private constructor(
         return link
     }
 
-    private fun append(fields: List<Any?>, sink: FileOutputStream) {
-        val row = csv(fields)
-        writing(row.size.toLong()) { sink.write(row) }
-    }
-
     private inline fun writing(size: Long, final: Boolean = false, action: () -> Unit) {
         check(!closed && !failed)
         val reserve = if (final) 0 else COMPLETION_RESERVE
@@ -242,6 +282,11 @@ private constructor(
         }
     }
 }
+
+private fun streamCounts(keys: Set<CaptureStream>, counts: Map<CaptureStream, Long>) =
+    buildJsonObject {
+        keys.forEach { put(it.wire, counts[it] ?: 0L) }
+    }
 
 private fun CaptureInfo.requireEnabled(stream: CaptureStream) {
     require(streams[stream] == CaptureStreamState.ENABLED) {
@@ -335,6 +380,8 @@ private fun depthFields(id: Long, offset: Long, event: CaptureDepth) =
         event.confidence?.size ?: 0,
     )
 
+private data class IndexedSink(val payload: FileOutputStream, val index: FileOutputStream)
+
 private class CaptureSinks
 private constructor(
     val poses: FileOutputStream,
@@ -342,6 +389,7 @@ private constructor(
     val depth: FileOutputStream,
     val depthIndex: FileOutputStream,
     val auxiliary: Map<CaptureStream, FileOutputStream>,
+    val geometry: Map<CaptureStream, IndexedSink>,
 ) : Closeable {
     companion object {
         fun open(directory: File): CaptureSinks {
@@ -356,6 +404,9 @@ private constructor(
                         stream("depth.bin"),
                         stream("depth.csv"),
                         AUXILIARY_STREAMS.associateWith { stream("${it.wire}.jsonl") },
+                        GEOMETRY_STREAMS.associateWith {
+                            IndexedSink(stream("${it.wire}.bin"), stream("${it.wire}.csv"))
+                        },
                     )
                 opened = true
                 return sinks
@@ -365,12 +416,16 @@ private constructor(
         }
     }
 
-    fun sync() =
-        (listOf(poses, wifi, depth, depthIndex) + auxiliary.values).forEach { it.fd.sync() }
+    private fun files() =
+        listOf(poses, wifi, depth, depthIndex) +
+            auxiliary.values +
+            geometry.values.flatMap { listOf(it.payload, it.index) }
+
+    fun sync() = files().forEach { it.fd.sync() }
 
     override fun close() {
         // Attempt to close every descriptor even if one fails.
-        (listOf(poses, wifi, depth, depthIndex) + auxiliary.values).forEach {
+        files().forEach {
             runCatching { it.close() }
         }
     }

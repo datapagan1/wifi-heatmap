@@ -2,6 +2,8 @@ import csv
 import json
 from pathlib import Path
 import tempfile
+import shutil
+import struct
 import unittest
 
 from capture_reader import (
@@ -63,10 +65,57 @@ class CaptureReaderTest(unittest.TestCase):
         self.assertEqual((summary["pose_count"], summary["wifi_count"], summary["depth_count"]), (2, 1, 1))
         self.assertEqual(summary["stream_status"]["accelerometer"]["count"], 1)
         self.assertEqual(summary["stream_status"]["wifi_scan"]["count"], 1)
+        self.assertEqual(summary["stream_status"]["feature_points"]["count"], 1)
+        self.assertEqual(summary["stream_status"]["planes"]["count"], 1)
         self.assertNotIn("α", json.dumps(summary, ensure_ascii=False))
         output = self.directory / "shared.ply"
         write_frame_ply(fixture, 0, output, "anchor")
         self.assertIn("-0.5 0.25 -1 255", output.read_text())
+
+    def test_geometry_recovery_and_strict_validation(self):
+        fixture = Path(__file__).parent / "fixtures" / "capture-v1"
+        target = self.directory / "geometry"
+        shutil.copytree(fixture, target)
+        points = target / "feature_points.bin"
+        good = points.read_bytes()
+        points.write_bytes(good + b"\x00")
+        with self.assertRaisesRegex(ValueError, "Unindexed geometry"):
+            read_capture(target)
+        (target / "complete.json").unlink()
+        result = read_capture(target)
+        self.assertEqual(result["stream_status"]["feature_points"]["count"], 1)
+        self.assertEqual(result["unindexed_geometry_bytes"]["feature_points"], 1)
+        points.write_bytes(good[:-1])
+        result = read_capture(target)
+        self.assertEqual(result["stream_status"]["feature_points"]["count"], 0)
+        self.assertEqual(result["stream_status"]["planes"]["count"], 1)
+        self.assertIn("feature_points", result["cut_short_streams"])
+        points.write_bytes(struct.pack("<4fi", 1, 2, 3, float("nan"), 7))
+        self.assertEqual(read_capture(target)["stream_status"]["feature_points"]["count"], 0)
+        points.write_bytes(good)
+        pose_file = target / "poses.csv"
+        pose_file.write_bytes(pose_file.read_bytes().splitlines(keepends=True)[0])
+        result = read_capture(target)
+        self.assertEqual(result["stream_status"]["feature_points"]["count"], 1)
+        self.assertEqual(result["stream_status"]["planes"]["count"], 1)
+        self.assertEqual(result["unresolved_pose_links"], {"wifi":1, "depth":1, "feature_points":1, "planes":1})
+
+    def test_geometry_wrong_pose_and_completion_counts(self):
+        fixture = Path(__file__).parent / "fixtures" / "capture-v1"
+        target = self.directory / "geometry"
+        shutil.copytree(fixture, target)
+        index = target / "feature_points.csv"
+        good = index.read_text()
+        index.write_text(good.replace(",50,0,0,", ",51,0,0,"))
+        with self.assertRaisesRegex(ValueError, "Wrong geometry pose"):
+            read_capture(target)
+        index.write_text(good)
+        marker = target / "complete.json"
+        final = json.loads(marker.read_text())
+        final["geometry_counts"]["planes"] = 0
+        marker.write_text(json.dumps(final))
+        with self.assertRaisesRegex(ValueError, "Geometry completion count mismatch"):
+            read_capture(target)
 
     def test_complete_reconstruction_and_counts(self):
         summary = read_capture(self.directory)
@@ -138,8 +187,12 @@ class CaptureReaderTest(unittest.TestCase):
         (d / "complete.json").unlink()
         result = read_capture(d)
         self.assertFalse(result["complete"])
-        self.assertEqual((result["pose_count"], result["wifi_count"], result["depth_count"]), (0, 0, 0))
-        self.assertEqual(result["unindexed_depth_bytes"], 10)
+        self.assertEqual((result["pose_count"], result["wifi_count"], result["depth_count"]), (0, 2, 2))
+        self.assertEqual(result["unindexed_depth_bytes"], 0)
+        self.assertEqual(result["unresolved_pose_links"], {"wifi": 1, "depth": 2})
+        write_frame_ply(d, 0, d / "camera.ply")
+        with self.assertRaisesRegex(ValueError, "no recoverable associated pose"):
+            write_frame_ply(d, 0, d / "world.ply", "world")
 
     def test_reject_invalid_reference_and_bad_completion(self):
         d = self.directory

@@ -1,6 +1,6 @@
 # Experimental multimodal capture format v1
 
-This is the recording foundation for [#151](https://github.com/datapagan1/wifi-heatmap/issues/151), not a live capture UI or physical-device validation. A normal survey still stores its existing readings and bounded derived geometry. A capture run is a separate, local acquisition dataset: Wi-Fi observations, recorded depth frames from which point clouds can be reconstructed, and observed localization poses. This version implements Wi-Fi, depth, poses, connected/scan metadata, motion, tracking, light and camera calibration. The manifest is extensible for separately defined video and geometry streams. No upload or background collection. An exported recording contains sensitive geometry, times, device metadata and potentially SSIDs/BSSIDs and is **not encrypted** by this format.
+This is the recording foundation for [#151](https://github.com/datapagan1/wifi-heatmap/issues/151), not a live capture UI or physical-device validation. A normal survey still stores its existing readings and bounded derived geometry. A capture run is a separate, local acquisition dataset: Wi-Fi observations, recorded depth frames from which point clouds can be reconstructed, and observed localization poses. This version implements Wi-Fi, depth, poses, connected/scan metadata, motion, tracking, light, camera calibration, native feature clouds and tracked planes. The manifest is extensible for a separate video stream. No upload or background collection. An exported recording contains sensitive geometry, times, device metadata and potentially SSIDs/BSSIDs and is **not encrypted** by this format.
 
 ## Run layout
 
@@ -13,6 +13,8 @@ A newly created directory contains the following files. The writer is called ser
 | `wifi.csv` | Sequential measurement records and optional pose association. |
 | `depth.bin` | Packed raw or smoothed depth payloads and optional raw confidence. |
 | `depth.csv` | Sequential index of depth payload offsets, lengths, calibration and corresponding pose. |
+| `feature_points.csv/.bin` | Native sparse feature-point frames, confidence and IDs. |
+| `planes.csv/.bin` | Plane observations and native polygon payloads. |
 | `complete.json` | Written only after successful finalization; end elapsed time, stop reason (STOPPED or STORAGE_FULL), exact stream counts and final dropped counts (separate raw/smoothed depth drops and their total). Missing means incomplete. |
 
 CSV uses UTF-8, comma separators, fixed headers and LF-terminated complete records. All values are finite decimal numbers, booleans or named enum values; blank is unavailable, not zero. IDs are zero-based, contiguous **within each stream**, and are not globally ordered across streams. Time uses nanoseconds (`elapsedRealtimeNanos`) and milliseconds (Unix epoch); AR native frame/image nanoseconds remain separate. The start elapsed/wall pair is a mapping reference, not a claim that AR's native clock shares its origin. Preserve source observation timestamps even when events arrive in a different order.
@@ -66,11 +68,24 @@ Both radio sources store `ssid_encoding`: TEXT (no extra wrapper quotes), HEX (h
 
 Native sensor/scan/frame time is kept alongside acquisition/delivery elapsed time; do not silently assume time synchronization. Android may throttle scans or redact identifiers; the live feed must preserve actual availability and mark permission denial, drops and empty results. These sources belong only to deliberate foreground capture, all supported sources default on with independent switches. No changes to ordinary surveys, no background capture or upload. Host summary prints counts/status only, never raw IDs, locations or readings.
 
+## Native feature points and planes
+
+These independent, optionally linked AR sources preserve native geometry rather than deriving it from the depth image:
+
+| Source | Index and payload |
+| --- | --- |
+| `feature_points` | `feature_points.csv`: id, acquisition elapsed nanoseconds, AR frame nanoseconds, segment, nullable matching pose ID, native point-cloud timestamp `point_ns`, point count and byte offset. `feature_points.bin`: per point, four little-endian float32 values X/Y/Z in observed AR world metres and confidence in [0,1], followed by native signed int32 point ID (20 bytes). An empty observation is a zero-count row. |
+| `planes` | `planes.csv`: same frame prefix, session/segment-local plane ID, native type and tracking state, nullable subsuming plane ID, nullable center pose (position metres and xyzw quaternion), nullable extents X/Z in metres, vertex count and byte offset. `planes.bin`: little-endian float32 X/Z pairs relative to that observed center pose (8 bytes per vertex), not world coordinates. |
+
+Record the native point timestamp independently; a cloud may have been produced before the acquisition frame. A pose link identifies the acquisition frame's observed coordinate system, not a simultaneous sensor reading. Preserve ARCore point IDs only within their reported session; plane IDs are assigned consistently by the live feed within each segment, including subsumption. Do not mix world coordinate frames across segment changes or apply an unrelated pose to the geometry. Tracking/pose switches are independent; when poses are unavailable, retain the native observations, but do not claim registered multi-frame geometry. Non-tracking plane rows preserve the observed state and available native values, not assumed current accurate geometry. No substitute polygon or plane is invented when data is unavailable.
+
+Each stream has an independent manifest status, initial default on where supported, and its own index and binary payload. Counts represent observations (one cloud frame or one plane observation respectively), not vertices. The final marker contains `geometry_counts` and `geometry_drops` by source. Older experimental v1 runs with neither source declared remain readable. The writer emits payload before its index, with bounded working buffers and no artificial point, polygon or run-length quota; the reader checks finite values, actual byte lengths, matching pose/frame references and the recovered prefix.
+
 ## Storage and interruption
 
 - The writer exclusively creates a new directory. No fixed total bytes, pose-count or pixel-count limits are imposed by the format. The writer checks available storage before each record and reserves filesystem space for its completion marker. On low space it refuses the next whole record before writing; live integration should finish the prefix with STORAGE_FULL and show the user why. If available space changes during a write, an I/O failure leaves an incomplete but recoverable prefix. Queue prioritization and dropped-event accounting belong to the live feed; never silently skip data. The reader checks actual payload lengths and uses a compact pose index and bounded reconstruction buffers, rather than assuming a maximum scan size.
-- Append payload first, then its index; checkpoint syncs pose/Wi-Fi files and depth payload before depth index. A write failure poisons the writer rather than letting it append again after an uncertain partial write. Closing without successful atomic final marker leaves an incomplete run. Process interruption may lose uncheckpointed writes; no power-loss guarantee.
-- The reader validates actual file lengths, bounded metadata and contiguous IDs, frame references/pose ages and final counts. In an incomplete run a torn last CSV row, final incomplete depth payload/index suffix, or first reference to a missing pose after a cross-file interruption ends the valid prefix of that stream. It reports remaining unindexed depth bytes and incomplete status, never invents missing frames or drop counts. A completed recording rejects torn rows, unmatched payload or inconsistent counts. This is format validation, not authenticated integrity; future transport/export should checksum actual files.
+- Append payload first, then its index; checkpoint syncs pose/Wi-Fi files and each binary payload before its index. A write failure poisons the writer rather than letting it append again after an uncertain partial write. Closing without successful atomic final marker leaves an incomplete run. Process interruption may lose uncheckpointed writes; no power-loss guarantee.
+- The reader validates actual file lengths, bounded metadata and contiguous IDs, frame references/pose ages and final counts. In an incomplete run a torn last CSV row or final incomplete payload/index suffix ends the valid prefix of that stream. When a pose reference lies beyond the recovered pose prefix in an interrupted recording with poses enabled, intact dependent observations are retained and explicitly counted in `unresolved_pose_links`; world/anchor reconstruction refuses those missing links. References to an existing but incompatible pose remain invalid. It reports remaining unindexed depth/geometry bytes and incomplete status, never invents missing frames or drop counts. A completed recording rejects torn rows, unmatched payload or inconsistent counts. This is format validation, not authenticated integrity; future transport/export should checksum actual files.
 - There is no existing floor mutation in this foundation. Live capture is opt-in; save/cancel/recovery and export privacy must be independently tested on real phones.
 
 ## Host reader
@@ -87,7 +102,7 @@ The first command reports counts only, and initial source statuses, without priv
 
 ```sh
 python3 -m unittest discover -s tools
-./gradlew testDebugUnitTest --tests '*CaptureWriterTest'
+./gradlew testDebugUnitTest --tests '*CaptureWriterTest' --tests '*CaptureGeometryTest'
 ```
 
 A synthetic fixture under `tools/fixtures/capture-v1` is compared byte-for-byte by the Kotlin writer test and reconstructed by the Python reader test. Tests cover tracking-loss and depth-free pose records, raw/smoothed lengths and offsets, optional RF metrics, incomplete runs, hostile dimensions, and actual PLY point reconstruction.
