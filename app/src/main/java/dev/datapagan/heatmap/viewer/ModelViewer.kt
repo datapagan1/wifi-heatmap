@@ -1,4 +1,4 @@
-package dev.datapagan.heatmap
+package dev.datapagan.heatmap.viewer
 
 import android.content.Context
 import android.graphics.Bitmap
@@ -48,6 +48,10 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import dev.datapagan.heatmap.Floor
+import dev.datapagan.heatmap.Legend
+import dev.datapagan.heatmap.Prefs
+import dev.datapagan.heatmap.Survey
 import java.io.File
 import kotlin.math.hypot
 import kotlin.math.max

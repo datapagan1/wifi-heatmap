@@ -1,5 +1,10 @@
-package dev.datapagan.heatmap
+package dev.datapagan.heatmap.viewer
 
+import dev.datapagan.heatmap.Floor
+import dev.datapagan.heatmap.Pt
+import dev.datapagan.heatmap.Survey
+import dev.datapagan.heatmap.Wall
+import dev.datapagan.heatmap.resolveOpenings
 import java.io.File
 import java.io.RandomAccessFile
 import kotlin.math.ceil
