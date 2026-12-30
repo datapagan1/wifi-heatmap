@@ -5,6 +5,22 @@ private const val ROUTE_CLEARANCE = .05f
 private const val MAX_ROUTE_STEP = 5f
 
 /**
+ * The walls of a finished walk in AR metres, or none without [planes], the walls that ARCore's
+ * surfaces gave. Those are rougher than walls from depth, but better than an empty plan.
+ */
+internal fun Walk.estimatedWalls(planes: List<Wall>?): List<Wall> {
+    if (planes == null || evidencePath.saturated) return emptyList()
+    val route = evidencePath.snapshot()
+    val fromDepth =
+        if (depth && depthEvidence.usable)
+            tidyWalls(DepthWalls.extract(rawDepthInput.snapshot(), route)).clearOfPath(route)
+        else emptyList()
+    val fromPlanes = if (fromDepth.isEmpty()) tidyWalls(planes).clearOfPath(route) else emptyList()
+    wallSummary = "\nWalls: ${fromDepth.size} from depth · ${fromPlanes.size} from surfaces"
+    return fromDepth + fromPlanes
+}
+
+/**
  * Recheck after wall joining/straightening. Unlike signal interpolation, endpoints and collinear
  * overlaps matter here: an observed walking position cannot be inside a proposed solid wall.
  */

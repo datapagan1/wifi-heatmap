@@ -16,6 +16,7 @@ private const val MM_PER_METRE = 1000f
 private const val PIXEL_CENTRE = .5f
 private const val AXES = 3
 private const val RAY_STRIDE = 4
+private const val NS_PER_MS = 1_000_000
 
 /** One fresh raw image's sampled world-space endpoints. Never persisted; processing is local. */
 private class EvidenceFrame(
@@ -53,6 +54,8 @@ internal class RawDepthInput(private val evidence: DepthEvidence) {
     var busySkips = 0L
         private set
 
+    @Volatile private var usedImages = 0L
+
     @Volatile
     var oldImages = 0L
         private set
@@ -61,8 +64,13 @@ internal class RawDepthInput(private val evidence: DepthEvidence) {
     var unavailableImages = 0L
         private set
 
+    @Volatile private var lagNs = 0L
+
+    /** How far the used images were behind their camera frames on average. */
+    val lagMs
+        get() = lagNs / usedImages.coerceAtLeast(1) / NS_PER_MS
+
     fun resume() {
-        lastTimestamp = 0
         lastCapture = 0
     }
 
@@ -75,14 +83,15 @@ internal class RawDepthInput(private val evidence: DepthEvidence) {
         try {
             val input =
                 frame.acquireRawDepthImage16Bits().use { raw ->
-                    if (!freshRawDepth(frame.timestamp, raw.timestamp, lastTimestamp)) {
+                    if (!freshRawDepth(raw.timestamp, lastTimestamp)) {
                         oldImages++
                         return
                     }
                     lastTimestamp = raw.timestamp
+                    lagNs += frame.timestamp - raw.timestamp
+                    usedImages++
                     frame.acquireRawDepthConfidenceImage().use { confidence ->
                         require(raw.width == confidence.width && raw.height == confidence.height)
-                        require(confidence.timestamp == raw.timestamp)
                         read(raw, confidence, camera, pose)
                     }
                 }

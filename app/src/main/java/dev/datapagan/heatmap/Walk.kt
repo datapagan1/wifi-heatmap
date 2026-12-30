@@ -175,6 +175,8 @@ class Walk(
     internal var depth = false
         private set
 
+    internal var wallSummary = ""
+
     /** The running data recording, if any. */
     internal var feed by mutableStateOf<ArFeed?>(null)
     @Volatile internal var alignment: Registration? = null
@@ -606,8 +608,11 @@ internal fun Walk.trackingReport(context: Context): String =
         "\n$imuSummary" +
         (if (depth && estimateWalls)
             "\n${depthEvidence.report} · ${rawDepthInput.busySkips} busy skips · " +
-                "${rawDepthInput.oldImages} old/reprojected images · ${rawDepthInput.unavailableImages} unavailable"
+                "${rawDepthInput.oldImages} old/reprojected images · " +
+                "${rawDepthInput.unavailableImages} unavailable · " +
+                "depth ${rawDepthInput.lagMs} ms behind camera"
         else "") +
+        wallSummary +
         (if (cloud.saturated) "\nSurvey depth cloud partial (point budget reached)" else "") +
         (if (evidencePath.saturated) "\nWalk path budget reached; evidence walls disabled"
         else "") +
