@@ -59,7 +59,9 @@ internal class Recording(
     private val drops = ConcurrentHashMap<CaptureStream, Long>()
     private val cleanup = mutableListOf<() -> Unit>()
     private val pending = mutableSetOf<PendingWifi>()
-    private var poses = emptyList<PoseRef>() // The last two, writer thread only.
+    private val poses = ArrayDeque<PoseRef>() // At most RECENT_POSE_LINKS, writer thread only.
+    private var clipId = -1L // Writer thread only.
+    private var drained = false
     private var ended = false // Whether the writer thread has taken [end].
 
     @Volatile
@@ -83,13 +85,15 @@ internal class Recording(
     /** A source could not deliver an observation. */
     @Synchronized
     fun fail(stream: CaptureStream) {
-        if (!stopped && on(stream)) drop(stream)
+        if (open(stream)) drop(stream)
     }
 
     fun pose(event: CapturePose) =
         offer(CaptureStream.POSES, RECORD_BYTES) {
             val id = it.pose(event)
-            poses = poses.takeLast(1) + PoseRef(id, event)
+            poses.addLast(PoseRef(id, event))
+            // Video comes out later than its pose; the writer cannot link further back than this.
+            if (poses.size > RECENT_POSE_LINKS) poses.removeFirst()
         }
 
     /** Links the frame to its pose if that was recorded; [event] carries no pose ID. */
@@ -117,11 +121,29 @@ internal class Recording(
             it.geometry(build(frame.copy(poseId = poseOf(frame.frameNs, frame.segment))))
         }
 
+    /**
+     * One encoded access unit, preceded by [clip] if it is the first of one. [bytes] is the size of
+     * both payloads. Returns false if it was not queued.
+     */
+    fun video(
+        clip: CaptureVideo.Clip?,
+        bytes: Int,
+        frameNs: Long,
+        segment: Int,
+        unit: (clipId: Long, poseId: Long?) -> CaptureVideo.AccessUnit,
+    ) =
+        offer(CaptureStream.VIDEO, bytes + RECORD_BYTES) {
+            if (clip != null) {
+                clipId = -1 // A clip that fails to write must not leave its units in the last one.
+                clipId = it.video(clip)
+            }
+            it.video(unit(clipId, poseOf(frameNs, segment)))
+        }
+
     // Writer thread only: the recorded pose of this very frame, if there is one.
     private fun poseOf(frameNs: Long, segment: Int) =
         poses
-            .lastOrNull()
-            ?.takeIf {
+            .lastOrNull {
                 it.event.frameNs == frameNs &&
                     it.event.segment == segment &&
                     it.event.camera != null
@@ -179,6 +201,7 @@ internal class Recording(
         cleanup.asReversed().forEach { runCatching(it) }
         synchronized(this) {
             pending.toList().forEach { complete(it) }
+            drained = true
             queue.add(end)
         }
     }
@@ -187,9 +210,14 @@ internal class Recording(
     fun await() = writer.join()
 
     @Synchronized
-    private fun offer(stream: CaptureStream, bytes: Long, write: (CaptureWriter) -> Unit) {
-        if (!stopped && on(stream) && reserve(stream, bytes)) queue.add(Job(stream, bytes, write))
-    }
+    private fun offer(stream: CaptureStream, bytes: Long, write: (CaptureWriter) -> Unit) =
+        (open(stream) && reserve(stream, bytes)).also {
+            if (it) queue.add(Job(stream, bytes, write))
+        }
+
+    // The encoder hands over the last frames from before the stop while the sources clean up.
+    private fun open(stream: CaptureStream) =
+        on(stream) && (!stopped || stream == CaptureStream.VIDEO && !drained)
 
     /** Takes [bytes] of the queue, or counts a drop. Call with the monitor held. */
     private fun reserve(stream: CaptureStream, bytes: Long): Boolean {
@@ -268,6 +296,7 @@ internal class Recording(
             drops[CaptureStream.SMOOTHED_DEPTH] ?: 0,
             drops.filterKeys { it in AUXILIARY_STREAMS },
             drops.filterKeys { it in GEOMETRY_STREAMS },
+            drops[CaptureStream.VIDEO] ?: 0,
         )
 }
 

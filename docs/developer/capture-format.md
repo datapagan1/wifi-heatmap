@@ -87,8 +87,6 @@ Each stream has an independent manifest status, initial default on where support
 
 ## Camera-only video
 
-The app does not record video yet: its manifests list `video` as `UNAVAILABLE`.
-
 The `video` source records only the AR camera texture encoded by the live feed: no audio,
 additional sensor tracks, identifiers, location or bundled ARCore recording/replay data.
 It has an independent setting and initial source status. The native recorder must honor this
@@ -124,6 +122,18 @@ source opt-outs. It is not part of this format.
   ends the dependent video prefix. The reader validates framing/offsets/metadata only,
   not H.264/H.265 decode fidelity. Older experimental runs lacking the video source remain
   readable. The shared synthetic fixture checks byte layout, not actual playable video.
+
+The app encodes the camera texture with MediaCodec through its input surface: H.265 if there is
+a hardware encoder, else H.264, at the texture size or the largest supported size of the same
+shape, without B-frames (`KEY_MAX_B_FRAMES` 0: decode order is presentation order, so
+`pts_us` never goes backwards within a clip), with a keyframe about every second and a target of 0.2 bits per pixel
+at 30 frames per second (about 12 Mbit/s at 1920x1080), kept within the encoder's bitrate
+range. `VideoDeviceTest` checks that the top of the encoder surface is coded row 0, and the app draws
+texture `v = 0` there. That this is row 0 of the texture intrinsics, and the orientation of
+ARCore's own texture, still need a phone. Frames are left out,
+and counted, if 16 are already waiting in the encoder. After any loss, units are discarded and
+counted up to the next keyframe. A new segment or rotation starts a new clip. Without a usable
+encoder `video` is `UNAVAILABLE`.
 
 ## Storage and interruption
 

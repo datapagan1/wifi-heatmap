@@ -24,13 +24,13 @@ The optional [live AR signal view](../ar-overlay.md) overlays color-coded measur
 
 **Record data** on the walk screen saves what the phone observes for later analysis. It is separate from your survey and starts only when you tap **Start recording**.
 
-It saves camera positions, depth, feature points, detected surfaces, motion and pressure sensors, light, camera calibration, Wi-Fi readings, and the names and IDs of your network and of nearby ones. It saves no photos or video. Each source has its own switch and is on unless your phone lacks it. Network names and nearby networks need precise location, with location turned on in Android; without it the rest is still recorded. If the camera cannot start, only Wi-Fi and phone sensors are recorded. Without camera positions, depth cannot be joined into one 3D map.
+It saves **video of your home** as the camera sees it (no sound), camera positions, depth, feature points, detected surfaces, motion and pressure sensors, light, camera calibration, Wi-Fi readings, and the names and IDs of your network and of nearby ones. Each source has its own switch and is on unless your phone lacks it; switch off **Camera video** to record without video. Video stays on the phone unless you export the recording. Network names and nearby networks need precise location, with location turned on in Android; without it the rest is still recorded. If the camera cannot start, only Wi-Fi and phone sensors are recorded. Without camera positions, depth cannot be joined into one 3D map.
 
 The recording stops when you tap **Stop recording**, leave or finish the walk, or leave the app. Pausing the walk does not stop it. If the phone runs out of storage, it stops and keeps what it has. A message then tells you how it ended and whether any data was missed.
 
 Recordings stay in the app, unencrypted, until you delete them. Find them under **Settings, Recordings**, with their date, length, size and whether they are complete.
 
-- **Export** saves one recording as a ZIP file where you choose. The file is not encrypted: it holds the shape of your home, network names and IDs, times and phone details, and anyone who has it can read it. A cancelled or failed export removes the partial file, or tells you to.
+- **Export** saves one recording as a ZIP file where you choose. The file is not encrypted: it holds video of your home, its shape, network names and IDs, times and phone details, and anyone who has it can read it. A cancelled or failed export removes the partial file, or tells you to.
 - **Delete** removes one recording for good. It cannot be undone.
 
 A recording still being saved can be neither exported nor deleted. Clearing the app's storage or uninstalling removes all recordings, along with your surveys.

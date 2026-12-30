@@ -703,7 +703,7 @@ private fun Create(
         if (mode == "Walk & Scan")
             Text(
                 "Requires Google Play Services for AR (ARCore) and camera access. " +
-                    "Depth capture depends on your phone. WiFi Heatmap does not save raw camera footage. " +
+                    "Depth capture depends on your phone. Camera video is saved only when you record data. " +
                     "Privacy details appear before the first camera walk."
             )
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)

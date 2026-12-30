@@ -87,7 +87,8 @@ private class PlaneShape(
 
 /** Records every new AR frame. GL thread only; images are copied and closed there. */
 @Suppress("TooManyFunctions") // One function per source.
-internal class ArFeed(val recording: Recording) {
+internal class ArFeed(val recording: Recording, encoder: VideoEncoderFactory = ::CodecEncoder) {
+    private val video = VideoFeed(recording, encoder)
     private var lastFrameNs = 0L
     private val lastDepthNs = mutableMapOf<CaptureDepthKind, Long>()
     private var anchor: Anchor? = null
@@ -102,7 +103,14 @@ internal class ArFeed(val recording: Recording) {
         anchor = null
     }
 
-    fun frame(session: Session, frame: Frame, groundY: Float?, alignment: Registration?) {
+    /** [paint] draws the camera image alone, for the video. */
+    fun frame(
+        session: Session,
+        frame: Frame,
+        groundY: Float?,
+        alignment: Registration?,
+        paint: () -> Unit = {},
+    ) {
         if (recording.stopped || frame.timestamp <= lastFrameNs) return
         lastFrameNs = frame.timestamp
         val now = SystemClock.elapsedRealtimeNanos()
@@ -121,6 +129,8 @@ internal class ArFeed(val recording: Recording) {
         record(CaptureStream.SMOOTHED_DEPTH) {
             depth(f, CaptureDepthKind.SMOOTHED) { frame.acquireDepthImage16Bits() }
         }
+        // Not with the monitor held, see VideoFeed.
+        record(CaptureStream.VIDEO) { video.frame(frame, f.camera, now, f.segment, paint) }
     }
 
     private inline fun record(stream: CaptureStream, action: () -> Unit) {
