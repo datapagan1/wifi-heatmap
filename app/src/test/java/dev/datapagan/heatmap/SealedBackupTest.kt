@@ -27,7 +27,7 @@ private const val DECOMPOSED = "Ka\u0308ytta\u0308ja\u0308n a\u030angstro\u0308m
 
 // NOT a key derivation. The host JVM cannot load the library, so Robolectric swaps the native
 // method
-// for this. The real one is checked in argon2_test.cpp and SealedBackupDeviceTest.
+// for this. The real one is checked in argon2_test.cpp and BackupDeviceTest.
 @Implements(className = "dev.datapagan.heatmap.Argon2")
 class FakeArgon2 {
     @Implementation

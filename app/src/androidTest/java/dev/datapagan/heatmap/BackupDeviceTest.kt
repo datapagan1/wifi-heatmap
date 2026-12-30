@@ -17,7 +17,10 @@ private fun hex(text: String) = text.chunked(2).map { it.toInt(16).toByte() }.to
 //   k = Argon2id(salt=h[8:24], length=32, iterations=3, lanes=4, memory_cost=262144).derive(p)
 //   fixture = h + AESGCM(k).encrypt(h[24:], b'floor backup\x00\x01\xff', h)
 // golang.org/x/crypto/argon2 0.62.0 gives the same key.
-class SealedBackupDeviceTest {
+//
+// Named to run first: it opens no activity, and on API 37 the emulator can crash the system about a
+// second after another test closes one (#65).
+class BackupDeviceTest {
     private val fixture =
         hex(
             "57494649484d4201000102030405060708090a0b0c0d0e0f1011121314151617" +
