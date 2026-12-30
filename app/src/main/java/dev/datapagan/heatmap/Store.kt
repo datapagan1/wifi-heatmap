@@ -261,6 +261,8 @@ class Maps @Inject constructor(val app: Application) : ViewModel() {
     val walkSaving = _walkSaving.asStateFlow()
     /** A backup or restore is running. */
     internal val archiving = MutableStateFlow(false)
+    /** A restore waiting for its passphrase. In memory only. */
+    internal val locked = MutableStateFlow<Locked?>(null)
     val prefs =
         app.settings.data
             .map {

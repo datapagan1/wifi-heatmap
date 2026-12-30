@@ -34,6 +34,7 @@ class FakeArgon2 {
     fun derive(passphrase: ByteArray, salt: ByteArray, key: ByteArray): Int {
         check(mayDerive) { "Derived a key for a refused input" }
         assertTrue(Thread.holdsLock(Argon2))
+        derived++
         if (result == 1) throw OutOfMemoryError()
         if (result == 0)
             MessageDigest.getInstance("SHA-256").digest(salt + passphrase).copyInto(key)
@@ -43,6 +44,7 @@ class FakeArgon2 {
     companion object {
         var mayDerive = true
         var result = 0
+        var derived = 0
     }
 }
 

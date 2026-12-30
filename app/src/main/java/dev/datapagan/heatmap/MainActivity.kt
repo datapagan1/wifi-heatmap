@@ -139,6 +139,7 @@ enum class Page {
     Map,
     Walk,
     Report,
+    Backup,
 }
 
 private val pageSaver =
@@ -154,6 +155,7 @@ fun App(vm: Maps, prefs: Prefs) {
     val unreadable by vm.unreadable.collectAsStateWithLifecycle()
     val loadFailed by vm.loadFailed.collectAsStateWithLifecycle()
     val walkSaving by vm.walkSaving.collectAsStateWithLifecycle()
+    val locked by vm.locked.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var page by rememberSaveable(stateSaver = pageSaver) { mutableStateOf(Page.Home) }
@@ -193,7 +195,8 @@ fun App(vm: Maps, prefs: Prefs) {
             Page.Notices,
             Page.Report -> page = Page.Settings
             Page.Settings -> page = settingsBack
-            Page.Walk -> page = Page.Map
+            Page.Walk,
+            Page.Backup -> page = Page.Map
             else -> home()
         }
     }
@@ -201,7 +204,7 @@ fun App(vm: Maps, prefs: Prefs) {
     // A deleted floor has no page to show. Ask the view model: `floors` can lag behind a new floor.
     LaunchedEffect(floors, page) {
         val gone = vm.floors.value?.none { it.id == id } == true
-        if (gone && page in listOf(Page.Map, Page.Walk)) home()
+        if (gone && page in listOf(Page.Map, Page.Walk, Page.Backup)) home()
     }
     var afterPermission by remember { mutableStateOf<(() -> Unit)?>(null) }
     val permissions =
@@ -303,57 +306,64 @@ fun App(vm: Maps, prefs: Prefs) {
                     )
             } else if (floors == null || (walkSaving && page != Page.Walk))
                 CircularProgressIndicator()
-            else if (pendingDraft == null)
-                when (page) {
-                    Page.Home ->
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Box(Modifier.weight(1f)) {
-                                Home(
-                                    floors!!,
-                                    { page = Page.Create },
-                                    ::settings,
-                                    {
-                                        id = it.id
-                                        draw = false
-                                        page = Page.Map
-                                    },
-                                    unreadable,
-                                )
+            else if (pendingDraft == null) {
+                val chosen = locked
+                if (chosen != null) UnlockPage(vm, chosen)
+                else
+                    when (page) {
+                        Page.Home ->
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Box(Modifier.weight(1f)) {
+                                    Home(
+                                        floors!!,
+                                        { page = Page.Create },
+                                        ::settings,
+                                        {
+                                            id = it.id
+                                            draw = false
+                                            page = Page.Map
+                                        },
+                                        unreadable,
+                                    )
+                                }
+                                RestoreButton(vm)
                             }
-                            RestoreButton(vm)
-                        }
-                    Page.Create ->
-                        Create(vm, floors!!, ::back) { floor, mode ->
-                            vm.save(floor)
-                            id = floor.id
-                            draw = mode == "Draw"
-                            page = Page.Map
-                            if (mode == "Walk & Scan") scan(null)
-                        }
-                    Page.Settings ->
-                        Settings(prefs, vm::settings, ::back, { page = Page.Notices }) {
-                            page = Page.Report
-                        }
-                    Page.Notices -> NoticesPage(::back)
-                    Page.Report -> BugReportPage(report, { report = it }, ::back)
-                    Page.Map ->
-                        if (f != null)
-                            Workspace(
-                                vm,
-                                f,
-                                prefs,
-                                diag,
-                                draw,
-                                ::home,
-                                ::settings,
-                                ::message,
-                                ::scan,
-                                { request(false, it) },
-                                snackbar,
-                            )
-                    Page.Walk ->
-                        if (f != null) WalkScreen(vm, f, prefs, diag, landmarks, ::back, ::message)
-                }
+                        Page.Create ->
+                            Create(vm, floors!!, ::back) { floor, mode ->
+                                vm.save(floor)
+                                id = floor.id
+                                draw = mode == "Draw"
+                                page = Page.Map
+                                if (mode == "Walk & Scan") scan(null)
+                            }
+                        Page.Settings ->
+                            Settings(prefs, vm::settings, ::back, { page = Page.Notices }) {
+                                page = Page.Report
+                            }
+                        Page.Notices -> NoticesPage(::back)
+                        Page.Report -> BugReportPage(report, { report = it }, ::back)
+                        Page.Map ->
+                            if (f != null)
+                                Workspace(
+                                    vm,
+                                    f,
+                                    prefs,
+                                    diag,
+                                    draw,
+                                    ::home,
+                                    ::settings,
+                                    ::message,
+                                    ::scan,
+                                    { request(false, it) },
+                                    snackbar,
+                                    { page = Page.Backup },
+                                )
+                        Page.Walk ->
+                            if (f != null)
+                                WalkScreen(vm, f, prefs, diag, landmarks, ::back, ::message)
+                        Page.Backup -> if (f != null) BackupPage(vm, f, ::back)
+                    }
+            }
         }
     }
     pendingScan?.let { start ->

@@ -20,6 +20,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -32,7 +33,12 @@ import org.robolectric.annotation.Config
 
 @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "w412dp-h892dp")
+@Config(
+    sdk = [35],
+    qualifiers = "w412dp-h892dp",
+    shadows = [FakeArgon2::class],
+    instrumentedPackages = ["dev.datapagan.heatmap.Argon2"],
+)
 class InterfaceTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
 
@@ -208,7 +214,7 @@ class InterfaceTest {
         // A fresh install offers restore before there is any floor.
         ui.onNodeWithText("Restore floor from backup").assertIsDisplayed().assertIsEnabled()
         ui.runOnIdle { vm.save(Floor("Test home", "Ground")) }
-        val uri = Uri.fromFile(java.io.File(ui.activity.cacheDir, "floor.zip"))
+        val uri = Uri.fromFile(java.io.File(ui.activity.cacheDir, "floor.whbackup"))
         // The picker answers an activity that was recreated behind it.
         fun picked() {
             val request = shadowOf(ui.activity).nextStartedActivityForResult.intent
@@ -222,9 +228,17 @@ class InterfaceTest {
         ui.onNodeWithText("Ground").performScrollTo().performClick()
         ui.onNodeWithText("Details").performClick()
         ui.onNodeWithText("Back up floor").performScrollTo().performClick()
-        ui.onNodeWithText("The file is not encrypted.", substring = true).assertIsDisplayed()
-        ui.onNodeWithText("Choose location").performClick()
+        ui.onNodeWithText("I have saved this passphrase").performScrollTo().performClick()
+        val first = ui.generated()
+        ui.onNodeWithText("Choose location").performScrollTo().performClick()
+        // The recreated screen has forgotten the passphrase, so it asks again.
         picked()
+        ui.onNodeWithText("cleared the passphrase", substring = true).assertExists()
+        val passphrase = ui.generated()
+        assertNotEquals(first, passphrase)
+        ui.onNodeWithText("Save backup").performScrollTo().assertIsNotEnabled()
+        ui.onNodeWithText("I have saved this passphrase").performScrollTo().performClick()
+        ui.onNodeWithText("Save backup").performScrollTo().performClick()
         shown("Backup saved.")
         ui.onNodeWithContentDescription("Back").performClick()
         // The message covers the bottom of the screen until it goes.
@@ -233,6 +247,19 @@ class InterfaceTest {
         }
         ui.onNodeWithText("Restore floor from backup").performClick()
         picked()
+        shown("This backup is encrypted. Enter its passphrase.")
+        val field = ui.onNode(hasSetTextAction())
+        field.performTextInput("not the passphrase")
+        ui.onNodeWithText("Restore").performScrollTo().performClick()
+        ui.waitUntil(15000) {
+            ui.onAllNodesWithText("Wrong passphrase", substring = true)
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+        assertEquals(1, vm.floors.value!!.size)
+        field.performTextClearance()
+        field.performTextInput(passphrase.lowercase().replace("-", ""))
+        ui.onNodeWithText("Restore").performScrollTo().performClick()
         shown("Restored Ground (restored).")
         ui.onNodeWithText("Ground (restored)").performScrollTo().assertIsDisplayed()
     }

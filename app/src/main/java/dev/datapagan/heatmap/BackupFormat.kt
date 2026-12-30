@@ -42,7 +42,7 @@ private val expectedName = Regex("""floor\.json|plan\.png|geometry-\d{1,4}\.xyz"
 private val headerJson = Json { ignoreUnknownKeys = true }
 
 /** A reason that can be shown to the person. */
-internal class Rejected(message: String) : Exception(message)
+internal open class Rejected(message: String) : Exception(message)
 
 internal fun accept(valid: Boolean, reason: String = "This is not a valid floor backup.") {
     if (!valid) throw Rejected(reason)
@@ -56,7 +56,7 @@ internal fun limit(name: String) =
     }
 
 // Counts the bytes actually produced. Sizes declared in the archive are never trusted.
-private fun InputStream.readAtMost(limit: Int, keep: Boolean): Pair<Int, ByteArray> {
+internal fun InputStream.readAtMost(limit: Int, keep: Boolean): Pair<Int, ByteArray> {
     val out = ByteArrayOutputStream()
     val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
     var size = 0

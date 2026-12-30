@@ -1,9 +1,12 @@
 package dev.datapagan.heatmap
 
 import android.app.Application
+import android.content.ContentProvider
+import android.content.ContentValues
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
+import android.os.Bundle
 import android.os.Looper
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -13,6 +16,7 @@ import java.io.File
 import java.io.IOException
 import java.io.OutputStream
 import java.io.RandomAccessFile
+import java.time.LocalDate
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
@@ -32,18 +36,49 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
+// Records the documents it is asked to delete.
+class Documents : ContentProvider() {
+    override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
+        if (method == "android:deleteDocument")
+            deleted += extras!!.getParcelable("uri", Uri::class.java)!!
+        return Bundle()
+    }
+
+    override fun onCreate() = true.also { deleted.clear() }
+
+    override fun query(u: Uri, p: Array<String>?, s: String?, a: Array<String>?, o: String?) = null
+
+    override fun getType(uri: Uri) = null
+
+    override fun insert(uri: Uri, values: ContentValues?) = null
+
+    override fun delete(uri: Uri, s: String?, a: Array<String>?) = 0
+
+    override fun update(uri: Uri, v: ContentValues?, s: String?, a: Array<String>?) = 0
+
+    companion object {
+        val deleted = mutableListOf<Uri>()
+    }
+}
+
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(
+    sdk = [35],
+    shadows = [FakeArgon2::class],
+    instrumentedPackages = ["dev.datapagan.heatmap.Argon2"],
+)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class BackupTest {
+    private val passphrase = "twelve chars or more"
     private val app = ApplicationProvider.getApplicationContext<Application>()
     private lateinit var vm: Maps
-    private val archive by lazy { File(app.cacheDir, "floor.zip") }
+    private val archive by lazy { File(app.cacheDir, "floor.whbackup") }
 
     private val secrets = listOf("aa:bb:cc:dd:ee:ff", "secret.example", "SecretNetwork")
     private val sample =
@@ -108,7 +143,11 @@ class BackupTest {
 
     private fun await(job: Job?): String {
         idleUntil { job!!.isCompleted }
-        return vm.error.value!!.also { vm.error.value = null }
+        // An encrypted file's failure is shown on the passphrase page, not as a message.
+        return (vm.error.value ?: vm.locked.value!!.error!!).also {
+            vm.error.value = null
+            vm.locked.value = null
+        }
     }
 
     private fun save(f: Floor) {
@@ -116,9 +155,14 @@ class BackupTest {
         idleUntil { vm.writes.value.isEmpty() }
     }
 
-    private fun restore(file: File = archive) = await(vm.restore(Uri.fromFile(file)))
+    private fun restore(
+        file: File = archive,
+        phrase: String? = passphrase.takeIf { sealed(file) },
+    ) = await(vm.restore(Uri.fromFile(file), phrase))
 
-    private fun backup(f: Floor = floor) = await(vm.backup(Uri.fromFile(archive), f))
+    private fun sealed(file: File) = isSealed(file.readBytes())
+
+    private fun backup(f: Floor = floor) = await(vm.backup(Uri.fromFile(archive), f, passphrase))
 
     private fun files() = app.filesDir.walk().filter { it.isFile }.map { it.name }.toSet()
 
@@ -137,8 +181,8 @@ class BackupTest {
 
     @After fun close() = open.forEach { it.close() }
 
-    private fun entries(file: File = archive): Map<String, ByteArray> =
-        ZipInputStream(file.inputStream()).use { zip ->
+    private fun entries(): Map<String, ByteArray> =
+        ZipInputStream(unlock(archive.readBytes(), passphrase).inputStream()).use { zip ->
             buildMap {
                 while (true) {
                     val name = zip.nextEntry?.name ?: break
@@ -167,6 +211,11 @@ class BackupTest {
     @Test
     fun restoresACompleteCopyThatCanBeEditedAndReloaded() {
         assertEquals("Backup saved.", backup())
+        val bytes = archive.readBytes()
+        assertTrue(isSealed(bytes))
+        listOf("Ground", MANIFEST_ENTRY, PLAN_ENTRY).forEach {
+            assertFalse(it, it in bytes.toString(Charsets.ISO_8859_1))
+        }
         assertEquals("Restored Ground (restored).", restore())
         val (original, copy) = vm.floors.value!!
         assertEquals(floor, original)
@@ -203,8 +252,111 @@ class BackupTest {
     }
 
     @Test
-    fun suggestedFileNameTellsFloorsApart() {
-        assertEquals("Σπίτι 1_2 Ground backup.zip", Floor("Σπίτι 1/2", "Ground").backupName())
+    fun suggestedFileNameHoldsOnlyTheDate() {
+        assertEquals(
+            "wifi-heatmap backup 2026-01-02.whbackup",
+            backupName(LocalDate.of(2026, 1, 2)),
+        )
+    }
+
+    @Test
+    fun aZipFromBeforeEncryptionRestoresWithoutAPassphrase() {
+        backup()
+        val old = zip(entries().toList())
+        assertEquals("Restored Ground (restored).", restore(old, null))
+        assertNull(vm.locked.value)
+    }
+
+    @Test
+    fun aWrongPassphraseChangesNothingAndAllowsAnotherTry() {
+        backup()
+        val uri = Uri.fromFile(archive)
+        val before = files()
+        fun tried(phrase: String?) =
+            vm.restore(uri, phrase).also { job -> idleUntil { job!!.isCompleted } }
+        tried(null)
+        assertEquals(Locked(uri), vm.locked.value)
+        tried("not the passphrase")
+        assertEquals(
+            Locked(
+                uri,
+                "Could not restore. Wrong passphrase, or the backup is damaged. Nothing was added.",
+            ),
+            vm.locked.value,
+        )
+        assertEquals(before, files())
+        assertEquals(listOf(floor), vm.floors.value)
+        assertNull(vm.error.value)
+        assertEquals("Restored Ground (restored).", restore())
+        assertNull(vm.locked.value)
+    }
+
+    @Test
+    fun aFileReplacedAfterAskingForAPassphraseIsNotRestored() {
+        backup()
+        val uri = Uri.fromFile(archive)
+        val old = zip(entries().toList()).readBytes()
+        vm.restore(uri).also { job -> idleUntil { job!!.isCompleted } }
+        assertEquals(Locked(uri), vm.locked.value)
+        archive.writeBytes(old)
+        val before = files()
+        val refusal = "This is not an encrypted floor backup."
+        assertEquals("Could not restore. $refusal Nothing was added.", restore(phrase = passphrase))
+        assertEquals(before, files())
+        assertEquals(listOf(floor), vm.floors.value)
+    }
+
+    @Test
+    fun onlyAWrongPassphraseIsTriedASecondTime() {
+        val typed = generatedPassphrase().lowercase()
+        val file = seal(byteArrayOf(1), passphrase.toCharArray())
+        fun derived(bytes: ByteArray): Int {
+            FakeArgon2.derived = 0
+            assertThrows(Rejected::class.java) { unlock(bytes, typed) }
+            return FakeArgon2.derived
+        }
+        assertEquals(2, derived(file))
+        assertEquals(0, derived(file.copyOf().also { it[7] = 2 })) // From a newer version.
+        try {
+            for (failure in listOf(1, -22)) { // Out of memory, in Java and in Argon2.
+                FakeArgon2.result = failure
+                assertEquals(1, derived(file))
+            }
+        } finally {
+            FakeArgon2.result = 0
+        }
+    }
+
+    @Test
+    fun generatedPassphrasesOpenHoweverTheyAreTypedAndOwnOnesStayExact() {
+        val made = List(200) { generatedPassphrase() }
+        // 28 characters out of 32, so 140 bits, and none that look alike.
+        val group = "[0-9A-HJKMNP-TV-Z]{4}"
+        assertTrue(made.all { Regex("$group(-$group){6}").matches(it) })
+        assertEquals(32, made.joinToString("").replace("-", "").toSet().size)
+        assertEquals(made.size, made.toSet().size)
+        val plain = byteArrayOf(1, 2, 3)
+        fun opens(used: String, typed: String) = runCatching {
+            unlock(seal(plain, used.toCharArray()), typed)
+        }
+            .isSuccess
+        val generated = "0123-4567-89AB-CDEF-GHJK-MNPQ-RSTV"
+        listOf(
+                generated,
+                "0123456789abcdefghjkmnpqrstv",
+                " 0123 4567 89ab cdef ghjk mnpq rstv ",
+                "o123\u20134567-89AB-CDEF-GHJK-MNPQ-RSTV",
+                "Ol23456789abcdefghjkmnpqrstv",
+            )
+            .forEach { assertTrue(it, opens(generated, it)) }
+        assertFalse(opens(generated, generated.replace('V', 'W')))
+        // One's own passphrase is exact, even if it has the same shape.
+        val own = "my correct horse battery staple ok"
+        assertFalse(opens("My own passphrase", "my own passphrase"))
+        val alike = "abcd efgh jkmn pqrs tvwx yz01 2345"
+        assertTrue(opens(alike, alike))
+        assertFalse(opens(alike, alike.uppercase()))
+        assertTrue(opens(own, own))
     }
 
     @Test
@@ -235,7 +387,7 @@ class BackupTest {
             backup(floor.copy(walkDraft = WalkDraft(Survey()))),
         )
         vm.cloud(floor.surveys[1]).delete()
-        assertEquals("Could not save the backup. The file may be incomplete.", backup())
+        assertEquals("Could not save the backup. No backup was saved.", backup())
         assertFalse(archive.exists())
     }
 
@@ -301,9 +453,30 @@ class BackupTest {
                 },
             )
         assertEquals(
-            "Could not save the backup. The file may be incomplete.",
-            await(vm.backup(uri, floor)),
+            "Could not save the backup. The file may be incomplete; delete it.",
+            await(vm.backup(uri, floor, passphrase)),
         )
+    }
+
+    @Test
+    fun aPartlyWrittenFileIsDeletedAndNotReportedAsSaved() {
+        val uri = Uri.parse("content://test/backup")
+        Robolectric.buildContentProvider(Documents::class.java).create("test")
+        shadowOf(app.contentResolver)
+            .registerOutputStream(
+                uri,
+                object : OutputStream() {
+                    override fun write(b: Int) = Unit
+
+                    // A provider may only report a failure when the file is closed.
+                    override fun close() = throw IOException("disk full")
+                },
+            )
+        assertEquals(
+            "Could not save the backup. No backup was saved.",
+            await(vm.backup(uri, floor, passphrase)),
+        )
+        assertEquals(listOf(uri), Documents.deleted)
     }
 
     @Test
@@ -327,7 +500,7 @@ class BackupTest {
         }
         val raw = File(app.cacheDir, "raw.zip")
         rejected("garbage", raw.apply { writeText("not a zip") })
-        rejected("truncated", raw.apply { writeBytes(archive.readBytes().copyOf(200)) })
+        rejected("truncated", raw.apply { writeBytes(zip(good).readBytes().copyOf(200)) })
         rejected(
             "newer",
             json("\"version\":1", "\"new\":[[{}]],\"version\":2"),

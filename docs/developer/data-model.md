@@ -37,7 +37,7 @@ Scale changes rescale floor dimensions, origin, wall endpoints and the horizonta
 
 ## Floor backup format
 
-`Backup.kt` writes one floor to a ZIP file. It is not encrypted.
+`Backup.kt` packs one floor into a ZIP and always writes it [encrypted](#encrypted-format). Nothing decrypted is written to disk before the floor is restored. Plain ZIP backups from earlier builds are recognised by their first bytes and still restore without a passphrase.
 
 | Entry | Contents | Limit (decompressed) |
 | --- | --- | --- |
@@ -57,9 +57,11 @@ When changing serialized fields, maintain defaults and test historical records. 
 
 The separate experimental [multimodal capture format](capture-format.md) defines raw depth, observed poses, Wi-Fi events and recovery for acquisition runs; it is not the normal stored survey model.
 
-### Encrypted format (not used yet)
+### Encrypted format
 
-`SealedBackup.kt` can encrypt a backup ZIP with a passphrase. The app does not write or read this format yet: current backups are NOT encrypted.
+`SealedBackup.kt` encrypts the backup ZIP with a passphrase. The file is named `wifi-heatmap backup <date>.whbackup` and typed `application/octet-stream`, so that the file picker keeps the extension. The restore picker accepts any type.
+
+The app offers a generated passphrase: 28 characters of Crockford's Base32 from `SecureRandom` (140 bits), in groups of 4 joined by hyphens, sealed exactly as shown. On restore, text that could be one (28 such characters once spaces and dashes are removed, any case, `O` read as `0`, `I` and `L` as `1`) is first tried in that form and, only if that passphrase is wrong, then exactly as typed. A person's own passphrase is sealed as typed (after NFC). If it happens to equal a generated one exactly, it therefore also opens in those other spellings. Once the app has asked for a passphrase, it accepts only an encrypted file, even if the chosen file was replaced meanwhile. No passphrase is stored.
 
 | Bytes | Contents (version 1) |
 | --- | --- |
