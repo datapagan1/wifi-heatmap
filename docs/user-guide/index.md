@@ -17,6 +17,10 @@ No release is published yet. This is the planned behaviour once releases exist.
 - **Move from a debug build:** its key differs, so it cannot be updated to a release. [Back up each floor](privacy-and-recovery.md#back-up-and-restore-a-floor), uninstall, install the release and restore. Uninstalling deletes all surveys.
 - **Version:** it is shown at the bottom of **Settings**.
 
+## Report a bug
+
+Use **Settings → Report a bug**. You can edit the whole text first; it holds what you type, the app version, Android version, phone model and, if the app already knows it, AR and Depth support. **Open on GitHub** sends it to GitHub, where issues are public; **Share or copy** hands it to an app you pick. The app keeps your text while you look elsewhere in it; **Discard my text** removes it.
+
 ## Choose a survey mode
 
 Open **New survey**, enter a property and floor name, then choose a starting mode:
