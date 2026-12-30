@@ -41,8 +41,8 @@ During a safe standalone and aligned walk, leave the app and return three times,
 From the repository root, with Python 3 (standard library only):
 
 ```sh
-python3 tools/walk_accuracy.py walk.csv waypoints.csv
-python3 tools/walk_accuracy.py imported-walk.csv imported-waypoints.csv --imported
+python3 tools/validation/walk_accuracy.py walk.csv waypoints.csv
+python3 tools/validation/walk_accuracy.py imported-walk.csv imported-waypoints.csv --imported
 python3 -m unittest discover -s tools
 ```
 

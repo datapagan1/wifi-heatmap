@@ -10,6 +10,8 @@ Use a branch and a pull request for every change. Codex and Claude may review an
 
 ## Checks
 
+Use the [repository layout](docs/developer/repository-layout.md) to find implementation and test locations. Capture/reconstruction references have a separate [research index](docs/developer/research.md).
+
 | Workflow | When it runs | What to look for |
 | --- | --- | --- |
 | [Android CI](.github/workflows/ci.yml) | PRs and main | Wrapper validation, ktfmt, Detekt, secret scan, C++ tests, Android lint, debug APK, simulations, visual checks, JaCoCo coverage and unsigned release APK/AAB rehearsal |
@@ -36,7 +38,7 @@ ci/tool osv-scanner scan source -L app/build/security/runtime.cdx.json
 - **Documentation pictures** — `DocsImagesTest` renders the images in `docs/images` from simulated data and is left out of normal runs. After a design change run `./gradlew testDebugUnitTest --tests '*DocsImagesTest' -PrecordScreens=true`, inspect them and commit.
 - **Static analysis** — The Detekt baseline records existing findings. Fix new findings and remove resolved entries. Run `ci/tool ktfmt --kotlinlang-style path/to/File.kt` to format a file.
 - **Dependencies** — Verify any new checksums against trusted publisher sources before committing them. Use `./gradlew --write-verification-metadata sha256 assembleDebug assembleDebugAndroidTest lintDebug createDebugUnitTestCoverageReport` and a separate `./gradlew --write-verification-metadata sha256 assembleRelease bundleRelease` to generate the proposed changes. Review the diff, then run both commands without the metadata flags. The CI tool downloads have separate pinned hashes in `ci/tool`.
-- **Runtime notices** — changing release-runtime coordinates requires refreshing the reviewed CSV in `compliance/` and checking newer upstream notices and embedded assets, including the OkHttp Public Suffix List source. Run `./gradlew :app:runtimeCoordinates` and `python3 tools/check_runtime_notices.py`. Do not bypass the inventory check.
+- **Runtime notices** — changing release-runtime coordinates requires refreshing the reviewed CSV in `compliance/` and checking newer upstream notices and embedded assets, including the OkHttp Public Suffix List source. Run `./gradlew :app:runtimeCoordinates` and `python3 tools/maintenance/check_runtime_notices.py`. Do not bypass the inventory check.
 - **Permissions** — Check why a permission was added before changing `ci/permissions.txt`. The check reads the packaged APK, including permissions from dependencies.
 - **Devices** — Use `./gradlew connectedDebugAndroidTest` on a fresh development device. CI uses standard Android images without Google Play services. For those x86_64 emulators, build both APKs with `./gradlew --build-cache -PemulatorOnly=true assembleDebug assembleDebugAndroidTest`. The device job can reuse Gradle build outputs on later commits to the same in-repository PR. Regular debug and release builds retain all four architectures. Emulators do not verify Wi-Fi accuracy or AR tracking. Use the [physical walk accuracy protocol](docs/walk-validation.md) and its offline evaluator for repeatable device trials. Before distribution compare a scanned room with tape measurements, test tracking loss, permission denial, roaming and interrupted speed tests, then inspect both PLY exports together. PLY coordinates are meters with Z up. PLY Y has the opposite sign to plan and CSV Y, so that 3D viewers do not mirror the plan. Unknown heights are projected to zero.
 

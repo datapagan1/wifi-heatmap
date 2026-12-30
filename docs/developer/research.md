@@ -1,0 +1,42 @@
+# Capture and reconstruction research
+
+These are local experimental references and repeatable benchmarks, not finished
+Android features. They use synthetic or explicitly provided public datasets,
+never automatically upload recordings, and keep source capture separate from
+derived results. Start with the [repository layout](repository-layout.md)
+for implementation locations.
+
+## Capture and replay
+
+| Guide | Purpose |
+| --- | --- |
+| [Multimodal capture format](capture-format.md) | Recording streams, timestamps, calibration and source availability |
+| [Depth cloud export](capture-cloud.md) | Anchor-relative measured geometry |
+| [Camera clip extraction](capture-video.md) | Recorded frames and calibrated camera associations |
+| [Immutable IMU replay](capture-imu-replay.md) | Native motion timestamps and continuity |
+
+## Reconstruct and assess geometry
+
+| Guide | Purpose |
+| --- | --- |
+| [Synthetic reconstruction benchmark](reconstruction-benchmark.md) | Fixed development/held-out fixtures, geometry and plan scoring |
+| [Public real-photo evaluation](reconstruction-real-data.md) | Calibrated posed imagery and reference depth |
+| [RGB plane-sweep baseline](reconstruction-plane-sweep.md) | Conservative multi-view depth without reference input |
+| [Covariance-aware surfels](reconstruction-surfel-filter.md) | Point fusion uncertainty and shared pose error |
+| [Wall-face proposals](reconstruction-wall-proposals.md) | Estimated metric walls with opening/route constraints |
+| [Recorded depth to plan package](reconstruct-recording.md) | End-to-end measured-depth candidate generation |
+| [Result envelope](reconstruction-artifacts.md) | Source fingerprints, provenance, derived artifacts and candidate status |
+
+## Trajectory and localization
+
+| Guide | Purpose |
+| --- | --- |
+| [Rigid alignment diagnostic](reconstruction-alignment.md) | Distinguish frame alignment from genuine drift correction |
+| [Error-state Kalman reference](reconstruction-eskf.md) | Controlled IMU and independent pose observation experiment |
+| [TUM-VI real IMU replay](reconstruction-tumvi-proxy.md) | Real calibrated motion with explicitly simulated pose proxies |
+| [Independent camera pose constraints](reconstruction-stereo-vo.md) | Calibrated stereo metric and monocular direction measurements |
+
+See the [physical walk protocol](../walk-validation.md) and
+[beta readiness](beta-readiness.md) for what still needs actual device evidence.
+A synthetic or public-dataset score cannot by itself establish accuracy on an
+Android phone or justify overwriting a manually corrected plan.

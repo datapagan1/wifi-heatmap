@@ -19,6 +19,8 @@ Canonical documentation is plain Markdown reviewed in the repository. Links belo
 ## Developer and contributor guide
 
 - [Contributor setup](https://raw.githubusercontent.com/datapagan1/wifi-heatmap/main/docs/developer/index.md)
+- [Repository layout](https://raw.githubusercontent.com/datapagan1/wifi-heatmap/main/docs/developer/repository-layout.md)
+- [Capture and reconstruction research index](https://raw.githubusercontent.com/datapagan1/wifi-heatmap/main/docs/developer/research.md)
 - [Architecture and data flow](https://raw.githubusercontent.com/datapagan1/wifi-heatmap/main/docs/developer/architecture.md)
 - [Data model, units and persistence](https://raw.githubusercontent.com/datapagan1/wifi-heatmap/main/docs/developer/data-model.md)
 - [Testing and release workflow](https://raw.githubusercontent.com/datapagan1/wifi-heatmap/main/docs/developer/testing-release.md)

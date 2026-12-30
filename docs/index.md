@@ -14,6 +14,7 @@ WiFi Heatmap is an Android app for surveying the Wi-Fi connection inside a build
 ## Develop or contribute
 
 - [Contributor setup](developer/index.md): prerequisites, build, review workflow and local checks.
+- [Repository layout](developer/repository-layout.md) and [capture and reconstruction research](developer/research.md).
 - [Architecture](developer/architecture.md): UI, measurements, AR, persistence and rasterization.
 - [Data and coordinate contracts](developer/data-model.md): survey identity, sample units and storage.
 - [Tests, release and troubleshooting](developer/testing-release.md): CI, validation, unsigned rehearsals and safe release gates.

@@ -17,8 +17,32 @@ export default defineConfig({
         {label: 'AR signal view', slug: 'ar-overlay'}
       ]},
       { label: 'Developer & contributor', items: [
-        {label: 'Contributor setup', slug: 'developer'}, {label: 'Architecture', slug: 'developer/architecture'},
-        {label: 'Data contracts', slug: 'developer/data-model'}, {label: 'Capture format (experimental)', slug: 'developer/capture-format'}, {label: 'Depth cloud export', slug: 'developer/capture-cloud'}, {label: 'Camera video extraction', slug: 'developer/capture-video'}, {label: 'Tests & release', slug: 'developer/testing-release'}, {label: 'Beta readiness', slug: 'developer/beta-readiness'}, {label: 'First phone trial', slug: 'developer/first-phone-trial'}
+        {label: 'Contributor setup', slug: 'developer'}, {label: 'Repository layout', slug: 'developer/repository-layout'}, {label: 'Architecture', slug: 'developer/architecture'},
+        {label: 'Data contracts', slug: 'developer/data-model'}, {label: 'Tests & release', slug: 'developer/testing-release'}, {label: 'Beta readiness', slug: 'developer/beta-readiness'}, {label: 'First phone trial', slug: 'developer/first-phone-trial'}
+      ]},
+      { label: 'Capture & reconstruction research', collapsed: true, items: [
+        {label: 'Research overview', slug: 'developer/research'},
+        {label: 'Capture and replay', collapsed: true, items: [
+          {label: 'Capture format', slug: 'developer/capture-format'},
+          {label: 'Depth cloud export', slug: 'developer/capture-cloud'},
+          {label: 'Camera video extraction', slug: 'developer/capture-video'},
+          {label: 'IMU replay', slug: 'developer/capture-imu-replay'}
+        ]},
+        {label: 'Geometry and evaluation', collapsed: true, items: [
+          {label: 'Reconstruction benchmark', slug: 'developer/reconstruction-benchmark'},
+          {label: 'Real-photo evaluation', slug: 'developer/reconstruction-real-data'},
+          {label: 'RGB plane sweep', slug: 'developer/reconstruction-plane-sweep'},
+          {label: 'Covariance-aware surfels', slug: 'developer/reconstruction-surfel-filter'},
+          {label: 'Wall proposals', slug: 'developer/reconstruction-wall-proposals'},
+          {label: 'Recorded depth to plan package', slug: 'developer/reconstruct-recording'},
+          {label: 'Result envelope', slug: 'developer/reconstruction-artifacts'}
+        ]},
+        {label: 'Trajectory and localization', collapsed: true, items: [
+          {label: 'Rigid alignment', slug: 'developer/reconstruction-alignment'},
+          {label: 'Error-state Kalman filter', slug: 'developer/reconstruction-eskf'},
+          {label: 'TUM-VI real IMU', slug: 'developer/reconstruction-tumvi-proxy'},
+          {label: 'Independent camera constraints', slug: 'developer/reconstruction-stereo-vo'}
+        ]}
       ]},
       {label: 'Validation', items: [{label: 'Synthetic testing', slug: 'heatmap-validation'}, {label: 'Physical protocol', slug: 'walk-validation'}, {label: 'Performance & memory trials', slug: 'performance-validation'}]}
     ],

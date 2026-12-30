@@ -51,7 +51,7 @@ Debug builds may have different signing keys. [Back up before updating](docs/use
 ## Learn and contribute
 
 - [User guide](docs/user-guide/index.md) · [AR signal view](docs/ar-overlay.md)
-- [Contributor guide](CONTRIBUTING.md) · [Architecture](docs/developer/architecture.md) · [Validation](docs/developer/testing-release.md)
+- [Contributor guide](CONTRIBUTING.md) · [Repository layout](docs/developer/repository-layout.md) · [Architecture](docs/developer/architecture.md) · [Validation](docs/developer/testing-release.md)
 - [Documentation portal preview](portal/README.md) with search and generated Kotlin reference · [LLM index](llms.txt)
 - [Roadmap](https://github.com/datapagan1/wifi-heatmap/issues/16) · [LGPL 2.1 license](LICENSE)
 

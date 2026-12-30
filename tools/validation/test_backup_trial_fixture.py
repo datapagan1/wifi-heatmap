@@ -7,7 +7,8 @@ import unittest
 from unittest.mock import patch
 import zipfile
 
-from backup_trial_fixture import MAX_FLOOR_BYTES, NEAR_LIMIT_SURVEYS, POINT, POINT_LIMIT, make_fixture, manifest
+from . import backup_trial_fixture
+from .backup_trial_fixture import MAX_FLOOR_BYTES, NEAR_LIMIT_SURVEYS, POINT, POINT_LIMIT, make_fixture, manifest
 
 
 class BackupTrialFixtureTest(unittest.TestCase):
@@ -56,7 +57,7 @@ class BackupTrialFixtureTest(unittest.TestCase):
                 make_fixture(out, NEAR_LIMIT_SURVEYS + 1, 1)
             with self.assertRaises(ValueError):
                 make_fixture(out, 1, POINT_LIMIT + 1)
-            with patch("backup_trial_fixture.shutil.disk_usage") as disk:
+            with patch.object(backup_trial_fixture.shutil, "disk_usage") as disk:
                 disk.return_value.free = 1
                 with self.assertRaisesRegex(ValueError, "Not enough storage"):
                     make_fixture(out, 1, 1)

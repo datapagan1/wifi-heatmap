@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from walk_accuracy import Stop, evaluate, load_samples, load_stops
+from .walk_accuracy import Stop, evaluate, load_samples, load_stops
 
 
 class WalkAccuracyTest(unittest.TestCase):

@@ -4,7 +4,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from survey_performance import PACKAGE, battery, collect, main, metrics, process_memory
+from . import survey_performance
+from .survey_performance import PACKAGE, battery, collect, main, metrics, process_memory
 
 
 class TestPerformance(unittest.TestCase):
@@ -100,14 +101,14 @@ class TestPerformance(unittest.TestCase):
         self.assertTrue(all(v is None for v in process_memory(main_process + main_process).values()))
 
     def test_fast_memory_mode_uses_only_one_read_only_query(self):
-        with patch("survey_performance.adb", return_value="TOTAL PSS: 100") as adb:
+        with patch.object(survey_performance, "adb", return_value="TOTAL PSS: 100") as adb:
             self.assertEqual(collect(True)["app_pss_kib"], 100)
             adb.assert_called_once_with("dumpsys", "meminfo", PACKAGE)
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "memory.csv"
             with patch("sys.argv", ["survey_performance", str(out), "--build-type", "debug",
                                     "--samples", "1", "--interval", "0.25", "--memory-only"]), \
-                 patch("survey_performance.collect", return_value=metrics(dict(
+                 patch.object(survey_performance, "collect", return_value=metrics(dict(
                      battery="", thermal="", memory="TOTAL PSS: 100", gfx="", disk=""))) as sampled:
                 main()
             sampled.assert_called_once_with(True)
@@ -124,8 +125,8 @@ class TestPerformance(unittest.TestCase):
             out = Path(tmp) / "trial.csv"
             with patch("sys.argv", ["survey_performance", str(out), "--build-type", "debug",
                                     "--samples", "2", "--interval", "1"]), \
-                 patch("survey_performance.collect", side_effect=[first, metrics(empty)]), \
-                 patch("survey_performance.time.sleep"):
+                 patch.object(survey_performance, "collect", side_effect=[first, metrics(empty)]), \
+                 patch.object(survey_performance.time, "sleep"):
                 with self.assertRaisesRegex(SystemExit, "Previously collected 1 rows are kept"):
                     main()
             with out.open(newline="") as stream:
