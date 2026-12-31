@@ -310,3 +310,51 @@ Full per-timestamp error arrays and source digests accompany results.
 The lab stereo rig provides metric constraints a monocular phone lacks,
 and the three clips are short and previously used. This cannot determine
 actual ARCore error shape or justify an automated same-mark correction.
+
+### Longer windows with missing reference observations
+
+The [locked follow-up](https://github.com/datapagan1/wifi-heatmap/issues/239#issuecomment-8256482245)
+ran nine 30 s windows and three overlapping 105 s windows on the same
+three room recordings. All 12 stereo estimates completed, but the strict
+complete-trajectory score refused every window: eight reference gaps
+after initialization and four discontinuous initialization prefixes. We
+retain those failures; we do not interpolate through missing reference.
+
+[The agreed masked protocol](https://github.com/datapagan1/wifi-heatmap/issues/239#issuecomment-8256966010)
+then replays the **same frozen estimates** with the unchanged filter and
+scores only post-initialization timestamps enclosed by native mocap samples
+less than 50 ms apart. RMS over observed timestamps is reported only with
+at least 80% coverage and no unobserved span over 3 s. The last observed
+endpoint is available only within the final second; the rate per minute
+uses its actual time, not the requested window length. An incomplete
+camera-only chain remains incomplete. Neither gaps nor estimator states
+are corrected by the reference.
+
+```sh
+python3 -m tools.evaluation.tumvi_masked_drift frozen-visual.json \
+  mav0/imu0/data.csv mav0/mocap0/data.csv --out /tmp/masked.json
+```
+
+All 12 masked reports repeated byte-identically at [the locked scorer revision](https://github.com/datapagan1/wifi-heatmap/commit/077d102c624c4960fdc000ecd7f3c4e36bdfe7173726da923b9793d327a6db9c).
+Eight windows had a valid initialization; four remained unavailable.
+Reference coverage was 75.6–99.2%; the room2 30 s window at 25 s was
+below the RMS coverage threshold. The 105 s windows overlap the shorter windows in the same room sequences,
+so they are not independent samples.
+
+| 105 s window | Scored / total | Observed RMS (m), ×1 / ×4 / ×16 | Last observed end (m), ×1 / ×4 / ×16 | Signed up error (°), ×1 / ×4 / ×16 |
+| --- | ---: | --- | --- | --- |
+| Room 1 | 409 / 419 | 0.581 / 0.651 / 0.864 | 1.163 / 1.207 / 1.383 | +7.43 / +7.03 / +6.45 |
+| Room 2 | 359 / 419 | 0.279 / 0.352 / 0.416 | 0.375 / 0.300 / 0.365 | +0.19 / −0.78 / −2.78 |
+| Room 3 | 359 / 419 | 0.219 / 0.229 / 0.286 | 0.346 / 0.404 / 0.680 | −4.97 / −10.05 / −12.10 |
+
+![Grouped bars comparing the three filter configurations: the 105-second observed endpoint ranges from 0.30 to 1.38 metres across rooms.](tumvi-masked-endpoints.svg)
+
+The longest interval between accepted camera corrections was about 1.50–2.75
+s for these long windows. The larger heading error in some long windows
+does not justify a universal endpoint correction or a choice of filter
+weighting. Neither the short nor long windows constitute independent
+phone validation, and we do not infer a linear drift law from the
+endpoint. [Every per-window score, observed count, reference gap, camera
+update count and output digest](https://github.com/datapagan1/wifi-heatmap/issues/239#issuecomment-8257117074)
+is retained. A fresh continuous-reference sequence and independent
+visual-revisit constraints are the next experimental steps.
