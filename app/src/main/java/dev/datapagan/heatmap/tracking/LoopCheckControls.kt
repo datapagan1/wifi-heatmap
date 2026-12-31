@@ -1,10 +1,11 @@
-package dev.datapagan.heatmap
+package dev.datapagan.heatmap.tracking
 
 import android.os.SystemClock
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import dev.datapagan.heatmap.Walk
 
 @Suppress("FunctionNaming") // Compose UI entry point.
 @Composable

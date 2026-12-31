@@ -1,5 +1,6 @@
 package dev.datapagan.heatmap
 
+import dev.datapagan.heatmap.tracking.LoopCheck
 import dev.datapagan.heatmap.tracking.Tracking
 import dev.datapagan.heatmap.tracking.TrackingEvidence
 import org.junit.Assert.assertEquals
