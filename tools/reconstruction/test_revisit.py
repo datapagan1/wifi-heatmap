@@ -80,6 +80,14 @@ class RevisitTest(unittest.TestCase):
         self.assertEqual(groups, 0)
         self.assertEqual({reasons[pair] for pair in claimed}, {"conflicting_matches"})
 
+    def test_contradiction_through_a_picture_in_the_other_role(self):
+        poses = [self.at(0.4 * i) for i in range(53)]
+        claimed = {(0, j): self.at(0.4 * j + 1.2) for j in (25, 26)}
+        claimed |= {(i, 51): self.at(0.4 * (51 - i) - 1.2) for i in (25, 26)}
+        groups, reasons = self.claims(poses, claimed)
+        self.assertEqual(groups, 0)
+        self.assertEqual({reasons[pair] for pair in claimed}, {"conflicting_matches"})
+
     def test_missing_picture_keeps_its_place(self):
         poses = [self.at(0.0) for _ in range(27)]
         poses[25] = None
@@ -101,7 +109,7 @@ class RevisitTest(unittest.TestCase):
         )
 
     def write_export(self, directory):
-        """Three key pictures, the last one without depth, in the format of rgbd_export."""
+        """41 pictures, 3 of them key, the last without depth, in the format of rgbd_export."""
         rgb = [SECOND + i * 50_000_000 for i in range(41)]
         depth = rgb[:-1]
         native = rgbd_export.native_report(rgb, depth, lambda a, b: (self.at(-0.01), {}))
@@ -110,13 +118,14 @@ class RevisitTest(unittest.TestCase):
         far = self.cv.imencode(".png", self.np.full((480, 640), 10000, self.np.uint16))[1]
         for kind, data in (("rgb", gray), ("depth", far.tobytes())):
             (directory / kind).mkdir()
-            for row in keys:
+            for row in native + keys:
                 t = row[f"{kind}_ns"]
                 name = None if t is None else f"{kind}/{t // SECOND}.{t % SECOND:09d}.png"
                 row[f"{kind}_file"] = name
                 row[f"{kind}_sha256"] = None
                 if name:
-                    (directory / name).write_bytes(data)
+                    # A trailing byte per time makes every picture unique.
+                    (directory / name).write_bytes(data + str(t).encode())
                     row[f"{kind}_sha256"] = rgbd_export.digest(directory / name)
         (directory / "native.json").write_text(json.dumps(native))
         calibration, digest = rgbd_chain.calibration("freiburg1_room")
@@ -137,16 +146,17 @@ class RevisitTest(unittest.TestCase):
                 changed = json.loads(json.dumps(manifest))
                 change(changed)
                 (directory / "manifest.json").write_text(json.dumps(changed))
-                return revisit.read_export(directory)
+                digest = rgbd_export.digest(directory / "manifest.json")
+                return revisit.read_export(directory, digest)
 
             frames, times, poses, source = read()
             self.assertEqual([isinstance(f, str) for f in frames], [False, False, True])
             self.assertEqual(times, [SECOND, 2 * SECOND, 3 * SECOND])
             self.assertAlmostEqual(poses[1][0][3], 0.2)
             self.assertIsNone(poses[2])
-            self.assertEqual(
-                source["manifest_sha256"], rgbd_export.digest(directory / "manifest.json")
-            )
+            self.assertEqual([p["rgb_ns"] for p in source["pictures"]], times)
+            with self.assertRaises(ValueError):
+                revisit.read_export(directory, "0" * 64)
 
             def moved(m):
                 m["keyframes"][1]["camera_to_anchor"][0][3] += 0.1
@@ -154,7 +164,14 @@ class RevisitTest(unittest.TestCase):
             def outside(m):
                 m["keyframes"][0]["rgb_file"] = "../secret.png"
 
+            def swapped(m):
+                first, second = m["keyframes"][:2]
+                for key in ("rgb_file", "rgb_sha256"):
+                    first[key] = second[key]
+
             changes = dict(
+                truncated=lambda m: m["keyframes"].pop(),
+                swapped_picture=swapped,
                 moved_pose=moved,
                 reordered=lambda m: m["keyframes"].reverse(),
                 dropped_reason=lambda m: m["keyframes"][2].update(pose_refusal=None),

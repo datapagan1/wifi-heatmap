@@ -118,33 +118,32 @@ def group(rows, disagreement, walked):
     """One group per connected piece of evidence; a contradiction refuses the whole group.
 
     Two matches agree if the chain between them explains their difference as ordinary
-    drift. Matches that use the same or a neighbouring picture are never independent, so
-    they share a group and must agree.
+    drift. Matches that use the same or a neighbouring picture, in either role, are never
+    independent, so they share a group. All matches of a group must agree.
     """
 
-    def between(a, b):
-        ends = [(a[key], b[key]) for key in ("earlier", "later")]
-        walk = sum(abs(walked[m] - walked[n]) for m, n in ends)
+    def agree(a, b):
+        walk = sum(abs(walked[a[key]] - walked[b[key]]) for key in ("earlier", "later"))
         metres, degrees = disagreement(a, b)
-        agree = metres <= LIMITS["group_m"] + min(LIMITS["jump_m"], LIMITS["jump_share"] * walk)
-        agree &= degrees <= LIMITS["group_deg"] + min(
-            LIMITS["turn_deg"], LIMITS["turn_deg_per_m"] * walk
-        )
-        return agree, min(abs(m - n) for m, n in ends) <= 1
+        drift_m = min(LIMITS["jump_m"], LIMITS["jump_share"] * walk)
+        drift_deg = min(LIMITS["turn_deg"], LIMITS["turn_deg_per_m"] * walk)
+        return metres <= LIMITS["group_m"] + drift_m and degrees <= LIMITS["group_deg"] + drift_deg
+
+    def linked(a, b):
+        ends = [[row["earlier"], row["later"]] for row in (a, b)]
+        return min(abs(m - n) for m in ends[0] for n in ends[1]) <= 1
 
     left, count = list(rows), 0
     while left:
-        members, contradiction = [left.pop(0)], False
+        members = [left.pop(0)]
         for a in members:
-            for b in rows:
-                agree, linked = between(a, b)
-                contradiction |= linked and not agree
-                if b in left and (agree or linked):
-                    left.remove(b)
-                    members.append(b)
+            joined = [b for b in left if linked(a, b) or agree(a, b)]
+            left = [b for b in left if b not in joined]
+            members += joined
+        consistent = all(agree(a, b) for a in members for b in members)
         for row in members:
-            row.update(reason="conflicting_matches") if contradiction else row.update(group=count)
-        count += not contradiction
+            row.update(group=count) if consistent else row.update(reason="conflicting_matches")
+        count += consistent
     return count
 
 
@@ -225,8 +224,26 @@ def checked_bytes(path, expected):
 
 
 def check_chain(native, keyframes):
-    """Rebuild both levels of the chain from its single steps; refuse any other pose."""
+    """Rebuild schedule, pairing and both chain levels; refuse whatever differs."""
     import numpy as np
+
+    # Every nearest depth picture is used by some native row, so these times suffice.
+    times = [[row[key] for row in native if row[key]] for key in ("rgb_ns", "depth_ns")]
+    for rows, scheduled in ((native, False), (keyframes, True)):
+        expected = rgbd_chain.pairs(*times, keyframes=scheduled)
+        if [{key: row[key] for key in expected[0]} for row in rows] != expected:
+            raise ValueError("Pictures do not follow the fixed schedule")
+    files = {}
+    for row in native + keyframes:
+        for kind in ("rgb", "depth"):
+            t, name, sha = (row[f"{kind}_{field}"] for field in ("ns", "file", "sha256"))
+            if t is None:
+                continue
+            stem = re.fullmatch(kind + r"/([0-9]+)\.([0-9]{1,9})\.png", name)
+            if not stem or int(stem[1]) * 10**9 + int(stem[2].ljust(9, "0")) != t:
+                raise ValueError("Picture file does not belong to its time")
+            if files.setdefault((kind, t), (name, sha)) != (name, sha):
+                raise ValueError("Key picture differs from the native picture")
 
     steps = {row["rgb_ns"]: row["source_to_destination"] for row in native}
 
@@ -242,14 +259,13 @@ def check_chain(native, keyframes):
         raise ValueError("Key pictures do not follow from the native chain")
 
 
-def read_export(directory):
+def read_export(directory, manifest_sha256):
     """Every key picture written by rgbd_export, checked; the export holds no reference."""
     import cv2
     import numpy as np
 
     directory = Path(directory)
-    payload = (directory / "manifest.json").read_bytes()
-    manifest = json.loads(payload)
+    manifest = json.loads(checked_bytes(directory / "manifest.json", manifest_sha256))
     calibration, digest = rgbd_chain.calibration(manifest["sequence"])
     if (manifest["calibration"], manifest["calibration_sha256"]) != (calibration, digest):
         raise ValueError("Unknown calibration")
@@ -261,10 +277,7 @@ def read_export(directory):
     distortion = np.array(calibration["distortion_k1_k2_p1_p2_k3"])
 
     def picture(row, kind, flags, dtype):
-        name = row[f"{kind}_file"]
-        if not re.fullmatch(kind + r"/[0-9]+\.[0-9]{1,9}\.png", name):
-            raise ValueError("Unexpected picture path")
-        data = checked_bytes(directory / name, row[f"{kind}_sha256"])
+        data = checked_bytes(directory / row[f"{kind}_file"], row[f"{kind}_sha256"])
         image = cv2.imdecode(np.frombuffer(data, np.uint8), flags)
         if image is None or image.dtype != dtype or image.shape != tuple(calibration["size"][::-1]):
             raise ValueError("Expected registered original pictures")
@@ -280,12 +293,16 @@ def read_export(directory):
         frames.append(frame(gray, depth * calibration["depth_unit_m"], k, distortion))
     times = [row["target_ns"] if row["rgb_ns"] is None else row["rgb_ns"] for row in rows]
     source = dict(
-        manifest_sha256=hashlib.sha256(payload).hexdigest(),
+        manifest_sha256=manifest_sha256,
         native_report_sha256=manifest["native_report_sha256"],
         calibration_sha256=digest,
         opencv_version=cv2.__version__,
         numpy_version=np.__version__,
         implementation_sha256=rgbd_export.digest(__file__),
+        pictures=[
+            {key: row[key] for key in ("target_ns", "rgb_ns", "depth_ns", "pose_refusal")}
+            for row in rows
+        ],
     )
     return frames, times, [row["camera_to_anchor"] for row in rows], source
 
@@ -293,12 +310,13 @@ def read_export(directory):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("export", type=Path, help="Directory written by rgbd_export")
+    parser.add_argument("manifest_sha256", help="Published hash of its manifest.json")
     parser.add_argument("output", type=Path, help="New JSON file")
     args = parser.parse_args()
     revision = rgbd_export.tools_revision(__file__)
-    frames, times, poses, source = read_export(args.export)
+    frames, times, poses, source = read_export(args.export, args.manifest_sha256)
     result = recognize(frames, times, poses)
-    result.update(source=dict(source, tools_commit=revision), picture_ns=times)
+    result.update(source=dict(source, tools_commit=revision))
     with args.output.open("x") as stream:
         json.dump(result, stream, indent=2, allow_nan=False)
     reasons = [row["reason"] or "accepted" for row in result["pairs"]]
