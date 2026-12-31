@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="360" viewBox="0 0 720 360" role="img" aria-labelledby="title description">
+<title id="title">Synthetic full-path RMS position error</title>
+<desc id="description">Mean of six per-home RMS errors, centimetres. Genuine observed return. Linear 29 to 1.2; nonlinear 24.8 to 16.9; abrupt step 40.2 to 16.4; heading 12.4 to 19.4, worsens. All bars start at zero.</desc>
+<rect width="720" height="360" rx="12" fill="#ffffff"/>
+<g font-family="system-ui, sans-serif" fill="#152238" font-size="16">
+<text x="24" y="30" font-size="20" font-weight="700">Full-path RMS position error (cm)</text>
+<rect x="24" y="44" width="15" height="15" fill="#4b5563"/><text x="46" y="57">Raw</text>
+<rect x="112" y="44" width="15" height="15" fill="#087f85"/><text x="134" y="57">Soft correction (improved)</text>
+<rect x="362" y="44" width="15" height="15" fill="#b54708"/><text x="384" y="57">Soft correction (worsened)</text>
+<line x1="180.0" y1="77" x2="180.0" y2="310" stroke="#d1d5db"/>
+<text x="180.0" y="334" text-anchor="middle" font-size="14">0</text>
+<line x1="284.0" y1="77" x2="284.0" y2="310" stroke="#d1d5db"/>
+<text x="284.0" y="334" text-anchor="middle" font-size="14">10</text>
+<line x1="388.0" y1="77" x2="388.0" y2="310" stroke="#d1d5db"/>
+<text x="388.0" y="334" text-anchor="middle" font-size="14">20</text>
+<line x1="492.0" y1="77" x2="492.0" y2="310" stroke="#d1d5db"/>
+<text x="492.0" y="334" text-anchor="middle" font-size="14">30</text>
+<line x1="596.0" y1="77" x2="596.0" y2="310" stroke="#d1d5db"/>
+<text x="596.0" y="334" text-anchor="middle" font-size="14">40</text>
+<line x1="700.0" y1="77" x2="700.0" y2="310" stroke="#d1d5db"/>
+<text x="700.0" y="334" text-anchor="middle" font-size="14">50</text>
+<text x="24" y="107" font-size="15">Linear</text>
+<rect x="180" y="82" width="301.50" height="18" rx="2" fill="#4b5563"/>
+<text x="487.50" y="96" font-size="14">29.0</text>
+<rect x="180" y="105" width="12.48" height="18" rx="2" fill="#087f85"/>
+<text x="198.48" y="119" font-size="14">1.2</text>
+<text x="24" y="165" font-size="15">Nonlinear + linear</text>
+<rect x="180" y="140" width="257.92" height="18" rx="2" fill="#4b5563"/>
+<text x="443.92" y="154" font-size="14">24.8</text>
+<rect x="180" y="163" width="176.07" height="18" rx="2" fill="#087f85"/>
+<text x="362.07" y="177" font-size="14">16.9</text>
+<text x="24" y="223" font-size="15">Abrupt step</text>
+<rect x="180" y="198" width="417.98" height="18" rx="2" fill="#4b5563"/>
+<text x="603.98" y="212" font-size="14">40.2</text>
+<rect x="180" y="221" width="170.77" height="18" rx="2" fill="#087f85"/>
+<text x="356.77" y="235" font-size="14">16.4</text>
+<text x="24" y="281" font-size="15">Heading drift</text>
+<rect x="180" y="256" width="128.75" height="18" rx="2" fill="#4b5563"/>
+<text x="314.75" y="270" font-size="14">12.4</text>
+<rect x="180" y="279" width="201.55" height="18" rx="2" fill="#b54708"/>
+<text x="387.55" y="293" font-size="14">19.4</text>
+</g>
+</svg>
