@@ -1,14 +1,13 @@
 package dev.datapagan.heatmap.trial
 
-import android.content.ContentResolver
 import android.content.res.AssetManager
 import android.graphics.BitmapFactory
 import android.graphics.Color
-import android.net.Uri
 import android.os.Debug
 import android.os.PowerManager
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.security.MessageDigest
 import kotlin.concurrent.thread
 
@@ -22,11 +21,25 @@ private val thermal =
 internal val PowerManager.heat
     get() = thermal[currentThermalStatus]
 
-/** Highest memory use and heat level, read twice a second while the network runs. */
+/** A value in kB from the system's own record of this process, or null if it is not there. */
+private fun status(name: String): Long? = runCatching {
+    File("/proc/self/status")
+        .useLines { lines -> lines.firstOrNull { it.startsWith("$name:") } }
+        ?.filter(Char::isDigit)
+        ?.toLong()
+}
+    .getOrNull()
+
+private fun Long?.mb() = if (this == null) "unknown" else "${this / MB} MB"
+
+/** Memory and heat of one run, read twice a second. */
 internal class Meter(private val power: PowerManager) {
     @Volatile private var running = true
-    private var pss = 0L
-    private var heat = 0
+    private val startPss = Debug.getPss()
+    private val startRss = status("VmRSS")
+    private var pss = startPss
+    private var rss = startRss
+    private var heat = power.currentThermalStatus
     private val sampler = thread {
         while (running) {
             read()
@@ -36,6 +49,7 @@ internal class Meter(private val power: PowerManager) {
 
     private fun read() {
         pss = maxOf(pss, Debug.getPss())
+        status("VmRSS")?.let { rss = maxOf(rss ?: 0, it) }
         heat = maxOf(heat, power.currentThermalStatus)
     }
 
@@ -43,27 +57,33 @@ internal class Meter(private val power: PowerManager) {
         running = false
         sampler.join()
         read()
-        // The highest resident memory of this process, kept by the system.
-        val rss = File("/proc/self/status").readLines().first { it.startsWith("VmHWM") }
-        val peak = rss.filter(Char::isDigit).toLong() / MB
-        return "Highest memory: PSS ${pss / MB} MB, RSS $peak MB\n" +
+        return "Memory before: PSS ${startPss.mb()}, RSS ${startRss.mb()}\n" +
+            "Highest in this run, sampled: PSS ${pss.mb()}, RSS ${rss.mb()}\n" +
+            "Highest RSS since the app started: ${status("VmHWM").mb()}\n" +
             "Highest heat level: ${thermal[heat]}"
     }
 }
 
-internal fun ContentResolver.copyWithSha(uri: Uri, to: File, checkpoint: () -> Unit): String {
+/** Copies at most [limit] bytes, so that a wrong or endless source cannot fill the phone. */
+internal fun copyWithSha(
+    source: InputStream,
+    to: File,
+    limit: Long,
+    checkpoint: () -> Unit,
+): String {
+    if (checkNotNull(to.parentFile).usableSpace < 2 * limit) throw IOException("Not enough storage")
     val sha = MessageDigest.getInstance("SHA-256")
-    val source = openInputStream(uri) ?: throw IOException("No access to the file")
-    source.use { input ->
-        to.outputStream().use { output ->
-            val buffer = ByteArray(BUFFER)
-            generateSequence { input.read(buffer).takeIf { it >= 0 } }
-                .forEach { size ->
-                    checkpoint()
-                    sha.update(buffer, 0, size)
-                    output.write(buffer, 0, size)
-                }
-        }
+    var size = 0L
+    to.outputStream().use { output ->
+        val buffer = ByteArray(BUFFER)
+        generateSequence { source.read(buffer).takeIf { it >= 0 } }
+            .forEach { read ->
+                checkpoint()
+                size += read
+                if (size > limit) throw IOException("The file is too large to be right")
+                sha.update(buffer, 0, read)
+                output.write(buffer, 0, read)
+            }
     }
     return sha.digest().joinToString("") { "%02x".format(it) }
 }

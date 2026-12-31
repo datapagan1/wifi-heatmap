@@ -16,6 +16,7 @@ android {
         versionName = "1"
         ndk.abiFilters += "arm64-v8a"
     }
+    testOptions { unitTests.isIncludeAndroidResources = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -29,6 +30,10 @@ val networks = providers.gradleProperty("trialNetworks").orNull
 dependencies {
     implementation(libs.onnxruntime)
     testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
     if (networks != null) testImplementation(libs.onnxruntime.host)
 }
-tasks.withType<Test>().configureEach { networks?.let { systemProperty("trialNetworks", it) } }
+tasks.withType<Test>().configureEach {
+    maxHeapSize = "2g"
+    networks?.let { systemProperty("trialNetworks", it) }
+}

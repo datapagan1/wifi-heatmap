@@ -16,7 +16,10 @@ permission, so it cannot reach the internet, the camera or your surveys.
    cancels the run.
 4. Tap **Copy result**. Uninstalling the app also removes the network files.
 
-If Android ends the app for lack of memory, the next start says at which step.
+For a clean measurement, close the app fully before each run. The result says
+how many runs there were since the app started. If the app is ended during a
+run, the next start says at which step. Too little memory is then likely, but
+not certain.
 
 ## What it runs
 
@@ -31,8 +34,7 @@ on the processor with four threads. No graphics or AI chip is used.
 | `s364_head_f_q8.onnx` | `8c01fb353402cd5551a7ebff93b62d21b42a64dc02027e1496c0222cf1962b06` |
 
 The files are not in the repository or the app. ONNX Runtime 1.32.0 is in the app
-under the MIT licence, whose text is bundled. Its own components are listed in
-[ThirdPartyNotices.txt](https://github.com/microsoft/onnxruntime/blob/v1.32.0/ThirdPartyNotices.txt).
+under the MIT licence. Its licence and third-party notices are bundled.
 
 The bundled input is the synthetic home `random-11000`: 25 pictures one below
 the other in `pictures.png`, camera positions and lens values in `cameras.f32`,
@@ -49,4 +51,4 @@ The same code runs without a phone:
 ./gradlew :trial:testDebugUnitTest -PtrialNetworks=/folder/with/both/files
 ```
 
-Without the property, the two tests that need the files are skipped.
+Without the property, the three tests that need the files are skipped.

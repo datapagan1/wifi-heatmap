@@ -3,7 +3,10 @@ package dev.datapagan.heatmap.trial
 import ai.onnxruntime.OrtException
 import ai.onnxruntime.OrtSession
 import java.io.File
+import java.io.IOException
+import java.io.InputStream
 import java.nio.FloatBuffer
+import java.util.concurrent.CancellationException
 import javax.imageio.ImageIO
 import kotlin.concurrent.thread
 import org.junit.Assert.assertEquals
@@ -49,22 +52,46 @@ class NetworkTest {
     }
 
     @Test
-    fun differencesNoticeWrongAndMissingDepth() {
+    fun impossibleDepthIsNeverAMatch() {
         val scene = scene()
-        val zero = List(25) { FloatBuffer.allocate(WIDTH * HEIGHT) }
-        assertEquals(1f, scene.differences(zero).first())
-        val broken = List(25) { FloatBuffer.wrap(FloatArray(WIDTH * HEIGHT) { Float.NaN }) }
-        assertEquals(1f, scene.differences(broken).first())
+        val wrong = listOf(Float.NaN, Float.POSITIVE_INFINITY, 0f, -1f)
+        for (value in wrong) {
+            val all = List(25) { FloatBuffer.wrap(FloatArray(WIDTH * HEIGHT) { value }) }
+            assertEquals(25 * 31 * 45, scene.compare(all).invalid)
+            assertTrue(scene.compare(all).toString().startsWith("Wrong"))
+            val mixed = all.drop(1) + FloatBuffer.wrap(FloatArray(WIDTH * HEIGHT) { 1f })
+            assertEquals(24 * 31 * 45, scene.compare(mixed).invalid)
+            assertTrue(scene.compare(mixed).toString().startsWith("Wrong"))
+        }
+    }
+
+    @Test
+    fun copyStopsAtTheLimitAndWhenCancelled() {
+        val file = File.createTempFile("trial", null)
+        val endless =
+            object : InputStream() {
+                override fun read() = 0
+
+                override fun read(b: ByteArray, off: Int, len: Int) = len
+            }
+        assertThrows(IOException::class.java) { copyWithSha(endless, file, 5_000_000) {} }
+        assertTrue(file.length() <= 5_000_000)
+        assertThrows(CancellationException::class.java) {
+            copyWithSha(endless, file, 5_000_000) { throw CancellationException() }
+        }
+        val abc = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        assertEquals(abc, copyWithSha("abc".byteInputStream(), file, 3) {})
+        file.delete()
     }
 
     @Test
     fun depthMatchesThePublishedRun() {
         val files = networks()
         val scene = scene()
-        val found = OrtSession.RunOptions().use { depth(files, scene, 4, it) {} }
-        val off = scene.differences(found)
-        println("difference median ${off[off.size / 2]} largest ${off.last()}")
-        assertTrue(off.last() < 0.001f)
+        val result = scene.compare(OrtSession.RunOptions().use { depth(files, scene, 4, it) {} })
+        println(result)
+        assertEquals(0, result.invalid)
+        assertTrue(result.differences.last() < 0.001f)
     }
 
     @Test

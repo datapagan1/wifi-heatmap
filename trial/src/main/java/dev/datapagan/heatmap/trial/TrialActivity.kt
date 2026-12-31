@@ -23,7 +23,6 @@ import kotlin.concurrent.thread
 
 private const val THREADS = 4
 private const val PADDING = 48
-private const val PERCENT = 100
 private const val MILLIS = 1000f
 
 /** One screen: choose the two network files, run them on the bundled home, copy the result. */
@@ -33,6 +32,7 @@ class TrialActivity : Activity() {
     private lateinit var start: Button
     private lateinit var cancel: Button
     @Volatile private var cancelled = false
+    private var runs = 0
     private var stop: OrtSession.RunOptions? = null
     private val first by lazy { File(filesDir, "first.onnx") }
     private val second by lazy { File(filesDir, "second.onnx") }
@@ -69,7 +69,8 @@ class TrialActivity : Activity() {
         )
         text.text =
             if (progress.exists())
-                "The last run was ended by Android, probably for lack of memory. It was at:\n" +
+                "The app was ended during the last run. Too little memory is likely, not certain. " +
+                    "It was at:\n" +
                     progress.readText()
             else "This runs a depth network on a bundled, made-up home. Nothing is sent."
         progress.delete()
@@ -133,25 +134,29 @@ class TrialActivity : Activity() {
         val files =
             if (clip != null) List(clip.itemCount) { clip.getItemAt(it).uri }
             else listOfNotNull(data?.data)
-        if (resultCode == RESULT_OK && files.isNotEmpty())
-            busy("Copying and checking") { files.joinToString("\n", transform = ::keep) }
+        if (resultCode != RESULT_OK || files.isEmpty()) return
+        if (files.size > 2) text.text = "Choose only the two network files"
+        else busy("Copying and checking") { files.joinToString("\n", transform = ::keep) }
     }
 
+    /** Keeps a chosen file only if it is one of the two expected ones. */
     private fun keep(uri: Uri): String {
         val temporary = File(filesDir, "copy")
         try {
+            val source = contentResolver.openInputStream(uri) ?: throw IOException("No access")
+            val sha = source.use {
+                copyWithSha(it, temporary, LARGEST_FILE) {
+                    if (cancelled) throw CancellationException()
+                }
+            }
             val target =
-                when (
-                    contentResolver.copyWithSha(uri, temporary) {
-                        if (cancelled) throw CancellationException()
-                    }
-                ) {
+                when (sha) {
                     FIRST_SHA -> first
                     SECOND_SHA -> second
                     else -> return "Not one of the two network files: ${uri.lastPathSegment}"
                 }
-            if (!temporary.renameTo(target)) throw IOException("Could not keep the file")
-            return "${target.name} is right"
+            check(temporary.renameTo(target)) { "Could not keep the file" }
+            return "The ${target.nameWithoutExtension} part is right"
         } finally {
             temporary.delete()
         }
@@ -159,32 +164,36 @@ class TrialActivity : Activity() {
 
     private fun startRun() =
         busy("${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}") {
-            val power = getSystemService(PowerManager::class.java)
+            runs++
+            say("Run $runs since the app started")
             say(
                 "Runtime ${OrtEnvironment.getEnvironment().version}, processor only, $THREADS threads"
             )
+            val power = getSystemService(PowerManager::class.java)
             say("Heat level at the start: ${power.heat}")
+            val begin = SystemClock.elapsedRealtime()
+            fun step(name: String) {
+                if (cancelled) throw CancellationException()
+                progress.writeText(name)
+                say("%.1f s: %s".format((SystemClock.elapsedRealtime() - begin) / MILLIS, name))
+            }
+            step("Preparing the pictures")
             val meter = Meter(power)
-            val options = OrtSession.RunOptions()
-            synchronized(this) { stop = options }
             try {
-                val scene = assets.scene()
-                val begin = SystemClock.elapsedRealtime()
-                fun seconds() = "%.1f s".format((SystemClock.elapsedRealtime() - begin) / MILLIS)
-                val found =
-                    depth(first to second, scene, THREADS, options) {
-                        if (cancelled) throw CancellationException()
-                        progress.writeText(it)
-                        say("${seconds()}: $it")
+                OrtSession.RunOptions().use { options ->
+                    synchronized(this) { stop = options }
+                    try {
+                        val scene = assets.scene()
+                        val found = depth(first to second, scene, THREADS, options, ::step)
+                        step("Comparing with the computer")
+                        val result = scene.compare(found).toString()
+                        step("Finished")
+                        result
+                    } finally {
+                        synchronized(this) { stop = null }
                     }
-                val total = seconds()
-                val off = scene.differences(found).map { it * PERCENT }
-                "$total: Finished\n" +
-                    "Difference from the computer: typical %.3f%%, largest %.3f%%"
-                        .format(off[off.size / 2], off.last())
+                }
             } finally {
-                synchronized(this) { stop = null }
-                options.close()
                 say(meter.stop())
             }
         }

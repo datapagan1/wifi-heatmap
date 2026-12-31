@@ -1,0 +1,92 @@
+package dev.datapagan.heatmap.trial
+
+import android.app.Activity
+import android.content.ClipData
+import android.content.Intent
+import android.net.Uri
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.TextView
+import java.io.File
+import java.io.InputStream
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowLooper
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class TrialActivityTest {
+    private val screen = Robolectric.buildActivity(TrialActivity::class.java).setup().get()
+
+    private fun texts(view: View = screen.window.decorView): List<TextView> =
+        if (view is ViewGroup) (0 until view.childCount).flatMap { texts(view.getChildAt(it)) }
+        else listOfNotNull(view as? TextView)
+
+    private fun button(label: String) = texts().first { it is Button && label in it.text }
+
+    private fun shown() = texts().first { it !is Button }.text.toString()
+
+    private fun finish(): String {
+        val end = System.nanoTime() + 120_000_000_000
+        do {
+            Thread.sleep(50)
+            ShadowLooper.idleMainLooper()
+        } while (!button("Choose").isEnabled && System.nanoTime() < end)
+        return shown()
+    }
+
+    private fun choose(files: Map<String, InputStream>) {
+        val uris = files.map { (name, data) ->
+            Uri.parse("content://trial/$name").also {
+                shadowOf(screen.contentResolver).registerInputStream(it, data)
+            }
+        }
+        button("Choose").performClick()
+        val clip = ClipData.newRawUri("", uris.first())
+        uris.drop(1).forEach { clip.addItem(ClipData.Item(it)) }
+        val request = shadowOf(screen).nextStartedActivityForResult.intent
+        shadowOf(screen)
+            .receiveResult(request, Activity.RESULT_OK, Intent().apply { clipData = clip })
+    }
+
+    @Test
+    fun wrongFilesAreRefused() {
+        assertFalse(button("Start").isEnabled)
+        choose(mapOf("photo.jpg" to "not a network".byteInputStream()))
+        assertTrue("Not one of the two network files: photo.jpg" in finish())
+        choose(List(3) { "$it" to "x".byteInputStream() }.toMap())
+        assertTrue("only the two" in shown())
+        assertFalse(button("Start").isEnabled)
+        assertTrue(screen.filesDir.list().orEmpty().none { it == "copy" })
+    }
+
+    @Test
+    fun rightFilesRunAndCancel() {
+        val folder = System.getProperty("trialNetworks")
+        assumeTrue("The network files are not in the repository", folder != null)
+        val names = listOf("s364_back_f_q8.onnx", "s364_head_f_q8.onnx")
+        choose(names.associateWith { File(folder, it).inputStream() })
+        assertTrue("second part is right" in finish())
+        // A later wrong file leaves the right pair in place.
+        choose(mapOf("photo.jpg" to "not a network".byteInputStream()))
+        finish()
+        button("Start").performClick()
+        val result = finish()
+        println(result)
+        assertTrue("typical 0.000%, largest 0.000%" in result)
+        button("Start").performClick()
+        Thread.sleep(1500)
+        button("Cancel").performClick()
+        assertTrue(finish().endsWith("Cancelled"))
+    }
+}

@@ -12,6 +12,8 @@ import kotlin.math.abs
 internal const val WIDTH = 364
 internal const val HEIGHT = 252
 internal const val FIRST_SHA = "4e3262e3649c89f803bb48e75274939ec4fbadd54f040fcdb41f1b678b651d45"
+// Size of the larger file. Nothing bigger is ever copied.
+internal const val LARGEST_FILE = 127_691_385L
 internal const val SECOND_SHA = "8c01fb353402cd5551a7ebff93b62d21b42a64dc02027e1496c0222cf1962b06"
 private const val COLORS = 3
 private const val FEATURES = 4
@@ -23,6 +25,7 @@ private const val POSE = 16
 private const val INTRINSICS = 9
 private const val BYTE = 255
 private const val GRID = 8
+private const val PERCENT = 100
 // The colour scaling the network was trained with.
 @Suppress("MagicNumber") private val mean = floatArrayOf(.485f, .456f, .406f)
 @Suppress("MagicNumber") private val deviation = floatArrayOf(.229f, .224f, .225f)
@@ -56,6 +59,7 @@ internal class Scene(private val rgb: ByteArray, cameras: ByteArray, reference: 
         require(pictures > 0 && rgb.size == pictures * COLORS * WIDTH * HEIGHT)
         require(this.cameras.size == pictures * (POSE + INTRINSICS))
         require(this.reference.size == pictures * (HEIGHT / GRID) * (WIDTH / GRID))
+        require(this.reference.all { it.isFinite() && it > 0 })
     }
 
     private fun ByteArray.floats() =
@@ -79,19 +83,33 @@ internal class Scene(private val rgb: ByteArray, cameras: ByteArray, reference: 
 
     fun intrinsics(): FloatBuffer = cameras.direct(pictures * POSE, pictures * INTRINSICS)
 
-    /** Sorted relative differences from the computer's depth. Anything not finite counts as 1. */
-    fun differences(depth: List<FloatBuffer>): List<Float> {
+    /** Compares [depth] with the computer's. Impossible depth is counted, not compared. */
+    fun compare(depth: List<FloatBuffer>): Comparison {
         require(depth.size == pictures)
         val columns = WIDTH / GRID
-        return reference.indices
-            .map { i ->
+        val off =
+            reference.indices.mapNotNull { i ->
                 val y = i / columns % (HEIGHT / GRID) * GRID + GRID / 2
                 val x = i % columns * GRID + GRID / 2
                 val found = depth[i / (HEIGHT / GRID * columns)].get(y * WIDTH + x)
-                (abs(found - reference[i]) / reference[i]).takeIf { it.isFinite() } ?: 1f
+                if (found.isFinite() && found > 0) abs(found - reference[i]) / reference[i]
+                else null
             }
-            .sorted()
+        return Comparison(off.sorted(), reference.size - off.size)
     }
+}
+
+/** Sorted relative differences of the usable depth values, and how many were unusable. */
+internal class Comparison(val differences: List<Float>, val invalid: Int) {
+    override fun toString() =
+        if (invalid > 0)
+            "Wrong: $invalid of ${differences.size + invalid} depth values are impossible"
+        else
+            "Difference from the computer: typical %.3f%%, largest %.3f%%"
+                .format(
+                    PERCENT * differences[differences.size / 2],
+                    PERCENT * differences.last(),
+                )
 }
 
 /**
@@ -138,13 +156,17 @@ internal fun depth(
             env.createSession(files.second.path, options).use { session ->
                 step("Working out depth, one picture at a time")
                 return List(scene.pictures) { i ->
+                    val shape = longArrayOf(1, 1, PATCHES.toLong(), CHANNELS.toLong())
                     val inputs =
                         features.withIndex().associate { (j, data) ->
-                            val part = data.part(i * size, size)
-                            "f$j" to tensor(part, 1, 1, PATCHES.toLong(), CHANNELS.toLong())
+                            "f$j" to OnnxTensor.createTensor(env, data.part(i * size, size), shape)
                         }
-                    session.run(inputs, setOf("depth"), stop).use {
-                        (it[0] as OnnxTensor).floatBuffer
+                    try {
+                        session.run(inputs, setOf("depth"), stop).use {
+                            (it[0] as OnnxTensor).floatBuffer
+                        }
+                    } finally {
+                        inputs.values.forEach { it.close() }
                     }
                 }
             }
