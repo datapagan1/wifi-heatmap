@@ -30,8 +30,7 @@ install `torch==2.16.0` and `torchvision==0.29.2` with
   script replaces it with ONNX Runtime's own operation, which can use a
   block-wise implementation on supported CPUs.
 - **8 bits.** Weights are stored in 8 bits per channel, activations stay float.
-- **Fixed size.** 364 × 252 pixels, 2 to 64 pictures. With `--upright` it writes a second
-  pair with the same weights for 252 × 364 pixels. The trial app does not use that pair.
+- **Fixed size.** 364 × 252 pixels, 2 to 64 pictures.
 
 ## Experimental bounded query attention fallback
 
@@ -109,7 +108,8 @@ The result is a `wall_proposals` package marked `learned_assisted`. It is a cand
 never changes a plan. `--floor-y` is the floor height in the recording's anchor axes.
 
 - Pictures, intrinsics and poses are turned upright together, then cropped at the centre
-  to the network's shape. Upright video needs the pair that `export_da3 --upright` makes.
+  to the network's shape. Upright phone video is refused for now, because the exported
+  network only takes landscape pictures.
 - A clip that needs more than 64 pictures is refused, not shortened. This is a limit of
   the exported network, not of recordings.
 - The size of the depth comes only from the recorded camera path. No scale correction is

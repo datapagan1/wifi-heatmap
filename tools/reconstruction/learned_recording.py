@@ -1,8 +1,8 @@
 """Wall candidates from a recording's camera video, with a learned depth network.
 
 The pictures and their recorded poses go through the two files that export_da3.py
-makes, and the depth through observed_walls. One clip, at most 64 pictures.
-Needs NumPy, PyAV and ONNX Runtime. A candidate only, never a plan.
+makes, and the depth through observed_walls. One clip, landscape, at most 64
+pictures. Needs NumPy, PyAV and ONNX Runtime. A candidate only, never a plan.
 """
 
 import argparse
@@ -18,7 +18,7 @@ from tools.capture.reader import VIDEO_CLIP_FIELDS, integer, read_capture, rows
 from tools.capture.rgb_replay import decode_rgb
 from tools.evaluation.plan_score import crosses
 from tools.reconstruction.artifact import create_manifest, source_identity, verify_manifest
-from tools.reconstruction.export_da3 import FEATURES, NETWORKS, SIZE, UPRIGHT, WEIGHTS, sha256
+from tools.reconstruction.export_da3 import FEATURES, RESULTS, SIZE, WEIGHTS, sha256
 from tools.reconstruction.observed_walls import observed_walls
 from tools.reconstruction.recording import capture_reasons, observed_route_edges
 
@@ -73,17 +73,14 @@ def upright(image, camera, pose, degrees):
     return image, camera, pose
 
 
-def network_size(width, height):
-    return UPRIGHT if height > width else SIZE
-
-
 def fitted(image, camera):
     """Crop the centre to the network's shape and shrink it. Pixel centres are whole numbers."""
     import av
     import numpy as np
 
-    height, width = image.shape[:2]
-    rows, columns = network_size(width, height)
+    (height, width), (rows, columns) = image.shape[:2], SIZE
+    if height > width:
+        raise ValueError("Upright pictures are not supported yet, only landscape")
     high = min(height, round(width * rows / columns))
     wide = min(width, round(height * columns / rows))
     top, left = (height - high) // 2, (width - wide) // 2
@@ -113,10 +110,10 @@ def path_fit(found, metric):
     return ratio, math.sqrt(max(left, 0) / len(found)) / ratio if ratio > 0 else math.inf
 
 
-def network_files(folder, size):
-    files = {part: Path(folder) / name for part, (name, _, _) in NETWORKS[size].items()}
+def network_files(folder):
+    files = {part: Path(folder) / name for part, (name, _, _) in RESULTS.items()}
     for part, path in files.items():
-        if sha256(path) != NETWORKS[size][part][2]:
+        if sha256(path) != RESULTS[part][2]:
             raise ValueError(f"{path.name} is not the expected network file")
     return files
 
@@ -163,7 +160,7 @@ def learned_depth(files, images, cameras, poses):
     ratio, left = path_fit(found, centres)
     if not math.isfinite(left):
         raise ValueError("The network's camera path does not fit the recorded one")
-    depth = np.concatenate(depth).reshape(len(images), *images[0].shape[:2]) / ratio
+    depth = np.concatenate(depth).reshape(len(images), *SIZE) / ratio
     return np.where(np.isfinite(depth) & (depth > 0), depth, 0), dict(
         ratio=ratio, left_over_m=left, farthest_from_middle_m=spread, pictures=len(poses)
     )
@@ -200,18 +197,16 @@ def pictures(folder):
 
 
 def clip_segment(source, clip):
-    """The segment of a clip, whether it has more clips, and the network size for its pictures."""
+    """The segment of a clip, and whether it has more clips."""
     summary = read_capture(source)
     found = rows(source / "video_clips.csv", VIDEO_CLIP_FIELDS, summary["complete"])
-    clips = [
-        [integer(row, key) for key in ("segment", "width", "height", "rotation_degrees")]
+    segments = [
+        integer(row, "segment")
         for row in itertools.islice(found, summary.get("video_clip_count", 0))
     ]
-    if not 0 <= clip < len(clips):
+    if not 0 <= clip < len(segments):
         raise ValueError("Video clip not present")
-    segment, width, height, degrees = clips[clip]
-    shape = (height, width) if degrees % 180 else (width, height)
-    return segment, sum(other[0] == segment for other in clips) > 1, network_size(*shape)
+    return segments[clip], segments.count(segments[clip]) > 1
 
 
 def reconstruct(source, output, network, *, clip, floor_y):
@@ -222,18 +217,18 @@ def reconstruct(source, output, network, *, clip, floor_y):
         raise ValueError("Use a new result folder outside the recording")
     if not math.isfinite(floor_y):
         raise ValueError("Give the floor height in metres")
-    segment, more_clips, size = clip_segment(source, clip)
-    files = network_files(network, size)
+    files = network_files(network)
+    segment, more_clips = clip_segment(source, clip)
     identity = source_identity(source, segment, ["video"])
     with tempfile.TemporaryDirectory() as folder:
         report = decode_rgb(source, clip, Path(folder) / "pictures", by_movement())
         header, entries, prepared = pictures(Path(folder) / "pictures")
-    depth, path_size = learned_depth(files, *prepared)
+    depth, size = learned_depth(files, *prepared)
     found = observed_walls(list(zip(depth, *prepared[1:])), floor_y)
     summary = read_capture(source)
     route = observed_route_edges(source, segment, summary)
     walls = [wall for wall in found if not any(crosses(wall, edge) for edge in route)]
-    network_files(network, size)
+    network_files(network)
     reasons, drops = capture_reasons(summary, ("dropped_poses", "dropped_video"))
     if more_clips:
         reasons.append("other_clips_in_segment")
@@ -252,10 +247,10 @@ def reconstruct(source, output, network, *, clip, floor_y):
         picture_ids=[entry["id"] for entry in entries],
         coded_size=[entries[0]["width"], entries[0]["height"]],
         rotation_degrees=entries[0]["rotation_degrees"],
-        network_size=[size[1], size[0]],
-        network_sha256={part: expected for part, (_, _, expected) in NETWORKS[size].items()},
+        network_size=[SIZE[1], SIZE[0]],
+        network_sha256={part: expected for part, (_, _, expected) in RESULTS.items()},
         runtime=runtime(),
-        path_size=path_size,
+        path_size=size,
         route_edges=len(route),
         walls_crossing_route_rejected=len(found) - len(walls),
         unusable_depth_pixels=int((depth == 0).sum()),
