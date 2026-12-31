@@ -10,7 +10,7 @@ permission, so it cannot reach the internet, the camera or your surveys.
 ## Use it
 
 1. Install `trial-debug.apk`. It needs a 64-bit ARM phone.
-2. Copy the two network files to the phone, tap **Choose the two network files**
+2. Copy a first and the second network file (below) to the phone, tap **Choose the two network files**
    and select both. The app checks their SHA-256 and keeps a private copy.
 3. Close other apps, tap **Run 4 pictures** and leave the screen on. Leaving
    the app cancels the run. If that works, try 8. With 16 or all 25,
@@ -39,8 +39,14 @@ on the processor with four threads. No graphics or AI chip is used.
 
 | File | SHA-256 |
 | --- | --- |
-| `s364_back_f_q8.onnx` | `5e350ec5ed8283a45b223f39e7f6cd37c0eef67ca2d4d9aa67fe1110719979a1` |
-| `s364_head_f_q8.onnx` | `7b8224c1b772df7901f30dda6475b9598867624609db5045639e0f6d3c99e303` |
+| `s364_back_f_q8.onnx`, first part, original | `5e350ec5ed8283a45b223f39e7f6cd37c0eef67ca2d4d9aa67fe1110719979a1` |
+| `s364_back_block128_q8.onnx`, first part, block128 | `f19aa8469401d2f647af1ff9adcf09e5a2db17f7dd3c0decc510fc38547123ab` |
+| `s364_head_f_q8.onnx`, second part | `7b8224c1b772df7901f30dda6475b9598867624609db5045639e0f6d3c99e303` |
+
+Choose one of the two first parts and the second part. Both first parts have the
+same weights. block128 works through the pictures in small blocks, which bounds
+the memory. The app keeps the first part chosen last and names it in every
+result. To compare the two, choose the other one.
 
 The files are not in the repository or the app;
 `docs/developer/reconstruction-learned-depth.md` explains how to export them. ONNX Runtime 1.32.0 is in the app
@@ -67,21 +73,30 @@ that path only if it knows the size of the processor's second-level cache.
 Otherwise memory grows with the square of the number of pictures. Highest
 memory of the first network part on a computer:
 
-| Pictures | Block-wise | Without it |
-| ---: | ---: | ---: |
-| 8 | 1.6 GB | 2.1 GB |
-| 16 | 2.5 GB | 5.1 GB |
-| 25 | 3.1 GB | killed with 7 GB free |
+| Pictures | Original, block-wise | Original, without it | block128, without it |
+| ---: | ---: | ---: | ---: |
+| 4 | 1.0 GB | 1.1 GB | 0.9 GB |
+| 8 | 1.6 GB | 2.2 GB | 1.5 GB |
+| 16 | 2.5 GB | 5.2 GB | 2.6 GB |
+| 25 | 3.1 GB | killed with 7 GB free | 3.5 GB |
 
-The first phone trial, on a Galaxy S24+, ended while comparing 25 pictures. The
-cause is not known yet.
+A Galaxy S24+ (SM-S926B, Android 17) with the original, all in one process:
+
+| Pictures | Time | Highest memory (RSS) | Typical / largest difference |
+| ---: | ---: | ---: | ---: |
+| 4 | 3.5 s | 1065 MB | 0.425% / 6.857% |
+| 8 | 7.3 s | 1821 MB | 0.262% / 6.053% |
+| 16 | 18.9 s | 4516 MB | 0.213% / 11.503% |
+
+It grows as on a computer without the block-wise path. The app closed with 25,
+most likely for lack of memory. block128 has not run on a phone yet.
 
 ## Test it on a computer
 
 The same code runs without a phone:
 
 ```sh
-./gradlew :trial:testDebugUnitTest -PtrialNetworks=/folder/with/both/files
+./gradlew :trial:testDebugUnitTest -PtrialNetworks=/folder/with/all/three/files
 ```
 
 The tests require usable depth and print the difference. Without the property,

@@ -11,9 +11,16 @@ import kotlin.math.abs
 
 internal const val WIDTH = 364
 internal const val HEIGHT = 252
-internal const val FIRST_SHA = "5e350ec5ed8283a45b223f39e7f6cd37c0eef67ca2d4d9aa67fe1110719979a1"
-// Size of the larger file. Nothing bigger is ever copied.
-internal const val LARGEST_FILE = 125_903_455L
+/**
+ * The first part comes in two forms with the same weights. block128 bounds the attention memory.
+ */
+internal val FIRST =
+    mapOf(
+        "5e350ec5ed8283a45b223f39e7f6cd37c0eef67ca2d4d9aa67fe1110719979a1" to "original",
+        "f19aa8469401d2f647af1ff9adcf09e5a2db17f7dd3c0decc510fc38547123ab" to "block128",
+    )
+// Size of the largest file. Nothing bigger is ever copied.
+internal const val LARGEST_FILE = 125_959_483L
 internal const val SECOND_SHA = "7b8224c1b772df7901f30dda6475b9598867624609db5045639e0f6d3c99e303"
 /** How many pictures a run can use. The last is all of them. */
 @Suppress("MagicNumber") internal val COUNTS = listOf(4, 8, 16, 25)

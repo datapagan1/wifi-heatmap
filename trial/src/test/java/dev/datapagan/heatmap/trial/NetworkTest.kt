@@ -16,6 +16,8 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 class NetworkTest {
+    private val firstParts = listOf("s364_back_f_q8.onnx", "s364_back_block128_q8.onnx")
+
     private val assets = File("src/main/assets")
 
     private fun scene(count: Int = 25): Scene {
@@ -34,10 +36,10 @@ class NetworkTest {
         )
     }
 
-    private fun networks(): Pair<File, File> {
+    private fun networks(first: String = firstParts[0]): Pair<File, File> {
         val folder = System.getProperty("trialNetworks")
         assumeTrue("The network files are not in the repository", folder != null)
-        return File(folder, "s364_back_f_q8.onnx") to File(folder, "s364_head_f_q8.onnx")
+        return File(folder, first) to File(folder, "s364_head_f_q8.onnx")
     }
 
     @Test
@@ -101,12 +103,11 @@ class NetworkTest {
 
     @Test
     fun networksGiveUsableDepth() {
-        val files = networks()
-        for (count in COUNTS) {
+        for (first in firstParts) for (count in COUNTS) {
             val scene = scene(count)
-            val depth = OrtSession.RunOptions().use { depth(files, scene, 4, it) {} }
+            val depth = OrtSession.RunOptions().use { depth(networks(first), scene, 4, it) {} }
             val result = scene.compare(depth)
-            println("$count pictures. $result")
+            println("$first, $count pictures. $result")
             // Processors round differently, so the size of the difference is printed, not judged.
             assertEquals(0, result.invalid)
             assertEquals(count * 31 * 45, result.differences.size)
@@ -115,15 +116,17 @@ class NetworkTest {
 
     @Test
     fun runCanBeCancelled() {
-        val files = networks()
-        OrtSession.RunOptions().use { stop ->
-            assertThrows(OrtException::class.java) {
-                depth(files, scene(), 4, stop) {
-                    if (it.startsWith("Comparing"))
-                        thread {
-                            Thread.sleep(1000)
-                            stop.setTerminate(true)
-                        }
+        for (first in firstParts) {
+            val files = networks(first)
+            OrtSession.RunOptions().use { stop ->
+                assertThrows(OrtException::class.java) {
+                    depth(files, scene(), 4, stop) {
+                        if (it.startsWith("Comparing"))
+                            thread {
+                                Thread.sleep(1000)
+                                stop.setTerminate(true)
+                            }
+                    }
                 }
             }
         }

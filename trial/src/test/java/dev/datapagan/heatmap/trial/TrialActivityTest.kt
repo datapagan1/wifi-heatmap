@@ -65,7 +65,7 @@ class TrialActivityTest {
     fun wrongFilesAreRefused() {
         assertFalse(button("Run 4").isEnabled)
         choose(mapOf("photo.jpg" to "not a network".byteInputStream()))
-        assertTrue("Not one of the two network files: photo.jpg" in finish())
+        assertTrue("Not one of the network files: photo.jpg" in finish())
         choose(List(3) { "$it" to "x".byteInputStream() }.toMap())
         assertTrue("only the two" in shown())
         assertFalse(button("Run 4").isEnabled)
@@ -85,7 +85,9 @@ class TrialActivityTest {
         choose(mapOf("photo.jpg" to "not a network".byteInputStream()))
         assertEquals(1, count("Last stage:\n25 pictures", finish()))
         assertNull(marker.previous())
-        listOf("first.onnx", "second.onnx").forEach { File(screen.filesDir, it).writeText("x") }
+        listOf("${FIRST.keys.first()}.onnx", "second.onnx").forEach {
+            File(screen.filesDir, it).writeText("x")
+        }
         choose(mapOf("photo.jpg" to "not a network".byteInputStream()))
         finish()
         button("Run 4").performClick()
@@ -112,16 +114,21 @@ class TrialActivityTest {
         val four = finish()
         assertTrue("Difference from the computer" in four)
         assertEquals(1, count("Last stage:\n25 pictures", four))
+        assertTrue("First part: original, 5e350ec5. Second: 7b8224c1" in four)
+        choose(mapOf("block" to File(folder, "s364_back_block128_q8.onnx").inputStream()))
+        assertTrue("The first part is right: block128" in finish())
+        assertEquals(2, screen.filesDir.list().orEmpty().count { it.endsWith(".onnx") })
         button("Run 8").performClick()
         // If Android ended the app now, the next start would show the first result and this step.
         val end = System.nanoTime() + 60_000_000_000
         while (marker.previous() == null && System.nanoTime() < end) Thread.sleep(5)
-        assertTrue(marker.previous()?.stage.orEmpty().startsWith("8 pictures: "))
+        assertTrue(marker.previous()?.stage.orEmpty().startsWith("8 pictures, block128: "))
         val next = Robolectric.buildActivity(TrialActivity::class.java).setup().get()
         val restored = texts(next.window.decorView).first { it !is Button }.text
         assertTrue("4 pictures on" in restored && "Difference from the computer" in restored)
-        assertTrue("Last stage:\n8 pictures: " in restored)
+        assertTrue("Last stage:\n8 pictures, block128: " in restored)
         val result = finish()
+        assertEquals(1, count("First part: block128, f19aa846. Second: 7b8224c1", result))
         println(result)
         assertEquals(2, count("Difference from the computer", result))
         assertNull(marker.previous())

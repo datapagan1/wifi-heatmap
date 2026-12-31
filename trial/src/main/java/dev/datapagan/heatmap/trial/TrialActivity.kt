@@ -22,6 +22,7 @@ import java.io.IOException
 import java.util.concurrent.CancellationException
 import kotlin.concurrent.thread
 
+private const val SHORT = 8
 private const val THREADS = 4
 private const val PADDING = 48
 private const val MILLIS = 1000f
@@ -35,7 +36,10 @@ class TrialActivity : Activity() {
     @Volatile private var cancelled = false
     private var runs = 0
     private var stop: OrtSession.RunOptions? = null
-    private val first by lazy { File(filesDir, "first.onnx") }
+    // Only the first part chosen last is kept, under its SHA-256.
+    private val first
+        get() = FIRST.keys.map { File(filesDir, "$it.onnx") }.firstOrNull { it.exists() }
+
     private val second by lazy { File(filesDir, "second.onnx") }
 
     // Written before each step. Still there on the next start if Android ended the app.
@@ -98,7 +102,7 @@ class TrialActivity : Activity() {
 
     private fun ready(yes: Boolean) {
         choose.isEnabled = yes
-        start.forEach { it.isEnabled = yes && first.exists() && second.exists() }
+        start.forEach { it.isEnabled = yes && first != null && second.exists() }
         cancel.isEnabled = !yes
         val awake = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
         if (yes) window.clearFlags(awake) else window.addFlags(awake)
@@ -166,14 +170,14 @@ class TrialActivity : Activity() {
                     if (cancelled) throw CancellationException()
                 }
             }
-            val target =
-                when (sha) {
-                    FIRST_SHA -> first
-                    SECOND_SHA -> second
-                    else -> return "Not one of the two network files: ${uri.lastPathSegment}"
-                }
+            val form = FIRST[sha]
+            if (form == null && sha != SECOND_SHA)
+                return "Not one of the network files: ${uri.lastPathSegment}"
+            val target = if (form == null) second else File(filesDir, "$sha.onnx")
             check(temporary.renameTo(target)) { "Could not keep the file" }
-            return "The ${target.nameWithoutExtension} part is right"
+            if (form != null) (FIRST.keys - sha).forEach { File(filesDir, "$it.onnx").delete() }
+            return if (form == null) "The second part is right"
+            else "The first part is right: $form"
         } finally {
             temporary.delete()
         }
@@ -188,26 +192,30 @@ class TrialActivity : Activity() {
             }
             runs++
             val run = TrialRun(Process.myPid(), System.currentTimeMillis())
-            progress.record(run, "$count pictures: Starting")
+            val network = checkNotNull(first)
+            val sha = network.nameWithoutExtension
+            val title = "$count pictures, ${FIRST[sha]}"
+            progress.record(run, "$title: Starting")
             keep(
                 "$count pictures on ${Build.MANUFACTURER} ${Build.MODEL}, " +
                     "Android ${Build.VERSION.RELEASE}"
             )
             keep("Run $runs on this screen, process ${run.pid}")
+            keep("First part: ${FIRST[sha]}, ${sha.take(SHORT)}. Second: ${SECOND_SHA.take(SHORT)}")
             val power = getSystemService(PowerManager::class.java)
             // The first use of the runtime loads it, which belongs to the measurement.
             keep("Processor only, $THREADS threads. Heat level at the start: ${power.heat}")
             keep(getSystemService(ActivityManager::class.java).freeMemory())
             val meter = Meter(power)
             try {
-                keep(measure(count) { progress.record(run, "$count pictures: $it") })
+                keep(measure(count, network) { progress.record(run, "$title: $it") })
             } finally {
                 keep(meter.stop())
             }
             "Finished"
         }
 
-    private fun measure(count: Int, record: (String) -> Unit): String {
+    private fun measure(count: Int, network: File, record: (String) -> Unit): String {
         val begin = SystemClock.elapsedRealtime()
         fun timed(line: String) =
             "%.1f s: %s".format((SystemClock.elapsedRealtime() - begin) / MILLIS, line)
@@ -221,7 +229,7 @@ class TrialActivity : Activity() {
             try {
                 step("Preparing")
                 val scene = assets.scene(count)
-                val found = depth(first to second, scene, THREADS, options, ::step)
+                val found = depth(network to second, scene, THREADS, options, ::step)
                 return timed(scene.compare(found).toString())
             } finally {
                 synchronized(this) { stop = null }
