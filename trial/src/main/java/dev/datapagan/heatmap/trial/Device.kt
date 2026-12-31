@@ -1,5 +1,6 @@
 package dev.datapagan.heatmap.trial
 
+import android.app.ActivityManager
 import android.content.res.AssetManager
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -29,6 +30,11 @@ private fun status(name: String): Long? = runCatching {
         ?.toLong()
 }
     .getOrNull()
+
+internal fun ActivityManager.freeMemory(): String {
+    val info = ActivityManager.MemoryInfo().also(::getMemoryInfo)
+    return "Free memory: ${(info.availMem / MB).mb()} of ${(info.totalMem / MB).mb()}"
+}
 
 private fun Long?.mb() = if (this == null) "unknown" else "${this / MB} MB"
 
@@ -88,7 +94,8 @@ internal fun copyWithSha(
     return sha.digest().joinToString("") { "%02x".format(it) }
 }
 
-internal fun AssetManager.scene(): Scene {
+/** The first [count] pictures of the bundled home. */
+internal fun AssetManager.scene(count: Int): Scene {
     // Decode to exact colours, whatever the screen density.
     val options = BitmapFactory.Options().apply { inScaled = false }
     val picture = open("pictures.png").use { BitmapFactory.decodeStream(it, null, options) }
@@ -105,5 +112,5 @@ internal fun AssetManager.scene(): Scene {
             channels[it % channels.size](pixels[it / channels.size]).toByte()
         }
     fun bytes(name: String) = open(name).use { it.readBytes() }
-    return Scene(rgb, bytes("cameras.f32"), bytes("reference-depth.f32"))
+    return Scene(rgb, bytes("cameras.f32"), bytes("reference-depth.f32"), count)
 }

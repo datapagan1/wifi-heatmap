@@ -10,7 +10,9 @@ import android.widget.Button
 import android.widget.TextView
 import java.io.File
 import java.io.InputStream
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -61,12 +63,12 @@ class TrialActivityTest {
 
     @Test
     fun wrongFilesAreRefused() {
-        assertFalse(button("Start").isEnabled)
+        assertFalse(button("Run 4").isEnabled)
         choose(mapOf("photo.jpg" to "not a network".byteInputStream()))
         assertTrue("Not one of the two network files: photo.jpg" in finish())
         choose(List(3) { "$it" to "x".byteInputStream() }.toMap())
         assertTrue("only the two" in shown())
-        assertFalse(button("Start").isEnabled)
+        assertFalse(button("Run 4").isEnabled)
         assertTrue(screen.filesDir.list().orEmpty().none { it == "copy" })
     }
 
@@ -80,11 +82,23 @@ class TrialActivityTest {
         // A later wrong file leaves the right pair in place.
         choose(mapOf("photo.jpg" to "not a network".byteInputStream()))
         finish()
-        button("Start").performClick()
+        button("Run 4").performClick()
+        assertTrue("Difference from the computer" in finish())
+        button("Run 8").performClick()
+        // If Android ended the app now, the next start would show the first result and this step.
+        val marker = TrialProgress(File(screen.filesDir, "progress.txt"))
+        val end = System.nanoTime() + 60_000_000_000
+        while (marker.previous() == null && System.nanoTime() < end) Thread.sleep(5)
+        assertTrue(marker.previous()?.stage.orEmpty().startsWith("8 pictures: "))
+        val next = Robolectric.buildActivity(TrialActivity::class.java).setup().get()
+        val restored = texts(next.window.decorView).first { it !is Button }.text
+        assertTrue("4 pictures on" in restored && "Difference from the computer" in restored)
+        assertTrue("Last stage:\n8 pictures: " in restored)
         val result = finish()
         println(result)
-        assertTrue("Difference from the computer" in result)
-        button("Start").performClick()
+        assertEquals(2, result.split("Difference from the computer").size - 1)
+        assertNull(marker.previous())
+        button("Run 25").performClick()
         Thread.sleep(1500)
         button("Cancel").performClick()
         assertTrue(finish().endsWith("Cancelled"))
