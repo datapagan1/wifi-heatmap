@@ -106,7 +106,8 @@ def write_ppm(frame, path):
             out.write(data[start : start + row_bytes])
 
 
-def decode_rgb(recording, clip_id, destination):
+def decode_rgb(recording, clip_id, destination, choose=None):
+    """Write calibrated tracked pictures in display order, all or those that `choose` accepts."""
     try:
         import av
     except ImportError as error:
@@ -186,6 +187,9 @@ def decode_rgb(recording, clip_id, destination):
                     entry, excluded = descriptor(row, clip, lookup)
                     if excluded:
                         report[excluded] += 1
+                        continue
+                    if choose is not None and not choose(entry):
+                        report["not_chosen"] = report.get("not_chosen", 0) + 1
                         continue
                     filename = f"image-{entry['id']:09d}.ppm"
                     write_ppm(frame, destination / filename)

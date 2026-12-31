@@ -1,0 +1,286 @@
+import csv
+import importlib.util
+import json
+import math
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from tools.capture.reader import POSE_FIELDS, VIDEO_CLIP_FIELDS, VIDEO_FIELDS
+from tools.capture.rgb_replay import TIME_BASE
+from tools.capture.source import signature
+from tools.reconstruction import learned_recording as learned
+from tools.reconstruction.artifact import verify_manifest
+
+FIXTURE = Path(__file__).parents[1] / "fixtures" / "capture-v1"
+CAMERA = dict(fx=60.0, fy=62.0, cx=70.0, cy=40.0)
+
+
+def quaternion(r):
+    """x, y, z, w of a proper rotation, by the largest component."""
+    traces = [r[i][i] * 2 - sum(r[j][j] for j in range(3)) for i in range(3)]
+    traces.append(sum(r[j][j] for j in range(3)))
+    k = max(range(4), key=traces.__getitem__)
+    q = [0.0] * 4
+    q[k] = math.sqrt(1 + traces[k])
+    if k == 3:
+        q[:3] = [
+            (r[(i + 2) % 3][(i + 1) % 3] - r[(i + 1) % 3][(i + 2) % 3]) / q[3] for i in range(3)
+        ]
+    else:
+        i, j = (k + 1) % 3, (k + 2) % 3
+        q[i], q[j] = (r[i][k] + r[k][i]) / q[k], (r[j][k] + r[k][j]) / q[k]
+        q[3] = (r[j][i] - r[i][j]) / q[k]
+    return [v / 2 for v in q]
+
+
+def write_recording(run, images, poses, camera, rotation=0, options=None):
+    """A recording in the app's format whose video shows `images` from OpenCV `poses`."""
+    import av
+
+    shutil.copytree(FIXTURE, run)
+    height, width = images[0].shape[:2]
+    encoder = av.CodecContext.create("libx264", "w")
+    encoder.width, encoder.height, encoder.pix_fmt = width, height, "yuv420p"
+    encoder.time_base, encoder.framerate = TIME_BASE, 5
+    encoder.options = {"bf": "0", "crf": "4", "threads": "1", **(options or {})}
+    units = []
+    for i, image in enumerate(images):
+        frame = av.VideoFrame.from_ndarray(image, format="rgb24")
+        frame.pts, frame.time_base = i * 200_000, TIME_BASE
+        units += encoder.encode(frame)
+    units += encoder.encode(None)
+    first = bytes(units[0])
+    starts = [i for i in range(len(first) - 3) if first[i : i + 3] == b"\0\0\1"]
+    cut = next(i for i in starts if first[i + 3] & 31 not in (7, 8))
+    cut -= first[cut - 1] == 0
+    (run / "video_config.bin").write_bytes(first[:cut])
+    clip = dict(
+        id=0,
+        elapsed_ns=135,
+        segment=0,
+        codec="H264",
+        width=width,
+        height=height,
+        rotation_degrees=rotation,
+        offset=0,
+        bytes=cut,
+    )
+    with (run / "video_clips.csv").open("w", newline="") as out:
+        writer = csv.DictWriter(out, VIDEO_CLIP_FIELDS, lineterminator="\n")
+        writer.writeheader()
+        writer.writerow(clip)
+    with (run / "poses.csv").open(newline="") as stream:
+        base = next(csv.DictReader(stream))
+    axes = ("qx", "qy", "qz", "qw")
+    anchor = dict(zip(["anchor_" + n for n in ("x", "y", "z", *axes)], (0, 0, 0, 0, 0, 0, 1)))
+    with (run / "poses.csv").open("a", newline="") as out:
+        writer = csv.DictWriter(out, POSE_FIELDS, lineterminator="\n")
+        for i, pose in enumerate(poses):
+            # ARCore cameras look backwards with Y up.
+            turn = [[float(row[0]), -float(row[1]), -float(row[2])] for row in pose[:3]]
+            place = dict(zip("xyz", (float(row[3]) for row in pose[:3])))
+            times = dict(id=i + 2, elapsed_ns=200 + i, frame_ns=60 + i)
+            writer.writerow(
+                {**base, **anchor, **times, **place, **dict(zip(axes, quaternion(turn)))}
+            )
+    with (
+        (run / "video.csv").open("w", newline="") as index,
+        (run / "video.bin").open("wb") as payload,
+    ):
+        writer = csv.DictWriter(index, VIDEO_FIELDS, lineterminator="\n")
+        writer.writeheader()
+        for i, unit in enumerate(units):
+            data = bytes(unit)[cut if i == 0 else 0 :]
+            writer.writerow(
+                dict(
+                    id=i,
+                    clip_id=0,
+                    elapsed_ns=200 + i,
+                    frame_ns=60 + i,
+                    segment=0,
+                    pose_id=i + 2,
+                    pts_us=i * 200_000,
+                    key_frame="true" if unit.is_keyframe else "false",
+                    **camera,
+                    offset=payload.tell(),
+                    bytes=len(data),
+                )
+            )
+            payload.write(data)
+    marker = run / "complete.json"
+    final = json.loads(marker.read_text())
+    final.update(
+        video_count=len(units), pose_count=len(poses) + 2, end_elapsed_ns=10_000, dropped_poses=0
+    )
+    marker.write_text(json.dumps(final))
+
+
+class MovementTest(unittest.TestCase):
+    def entry(self, x, turn=0):
+        c, s = math.cos(math.radians(turn)), math.sin(math.radians(turn))
+        return dict(camera_to_anchor=[[c, 0, s, x], [0, 1, 0, 0], [-s, 0, c, 0], [0, 0, 0, 1]])
+
+    def test_keeps_first_and_enough_movement_or_turn(self):
+        choose = learned.by_movement()
+        steps = [(0, 0), (0.1, 0), (0.19, 14), (0.21, 0), (0.3, 14), (0.3, 16), (0.3, 16)]
+        kept = [choose(self.entry(*step)) for step in steps]
+        self.assertEqual(kept, [True, False, False, True, False, True, False])
+
+    def test_refuses_more_than_the_network_takes(self):
+        choose = learned.by_movement()
+        for i in range(learned.LIMIT):
+            self.assertTrue(choose(self.entry(i)))
+        self.assertFalse(choose(self.entry(learned.LIMIT - 1)))
+        with self.assertRaisesRegex(ValueError, "not supported yet"):
+            choose(self.entry(learned.LIMIT))
+
+
+class NetworkFilesTest(unittest.TestCase):
+    def test_other_files_are_refused(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for name, _, _ in learned.RESULTS.values():
+                (Path(folder) / name).write_bytes(b"other")
+            with self.assertRaisesRegex(ValueError, "not the expected network file"):
+                learned.network_files(folder)
+
+
+@unittest.skipUnless(importlib.util.find_spec("numpy"), "Optional NumPy required")
+class GeometryTest(unittest.TestCase):
+    def test_turned_pictures_show_the_same_point_in_the_same_pixel(self):
+        import numpy as np
+
+        point = np.array([0.4, -0.2, -2.0, 1.0])
+        pose = np.diag([1.0, -1.0, -1.0, 1.0])
+        pose[:3, 3] = (0.1, 0.2, 0.3)
+
+        def pixel(camera, pose):
+            x, y, z, _ = np.linalg.inv(pose) @ point
+            return camera["fx"] * x / z + camera["cx"], camera["fy"] * y / z + camera["cy"]
+
+        u, v = pixel(CAMERA, pose)
+        image = np.zeros((90, 130), int)
+        image[round(v), round(u)] = 1
+        shapes = {0: (90, 130), 90: (130, 90), 180: (90, 130), 270: (130, 90)}
+        # Where the coded top left corner ends up when turned clockwise.
+        corners = {0: (0, 0), 90: (0, 89), 180: (89, 129), 270: (129, 0)}
+        for degrees, shape in shapes.items():
+            turned, camera, turned_pose = learned.upright(image, CAMERA, pose, degrees)
+            self.assertEqual(turned.shape, shape)
+            u, v = pixel(camera, turned_pose)
+            self.assertEqual(turned[round(v), round(u)], 1)
+            self.assertAlmostEqual(np.linalg.det(turned_pose[:3, :3]), 1)
+            self.assertEqual(turned_pose[:3, 3].tolist(), [0.1, 0.2, 0.3])
+            marked = np.zeros((90, 130), int)
+            marked[0, 0] = 1
+            corner = learned.upright(marked, CAMERA, pose, degrees)[0]
+            self.assertEqual(tuple(np.argwhere(corner)[0]), corners[degrees])
+
+    def test_path_size(self):
+        import numpy as np
+
+        metric = np.random.default_rng(1).normal(size=(9, 3))
+        turn = learned.upright(np.zeros((2, 2)), CAMERA, np.eye(4), 90)[2][:3, :3]
+        self.assertAlmostEqual(learned.size_ratio(2.5 * metric @ turn + 7, metric), 2.5)
+        flat = metric * (1, 0, 1)
+        self.assertAlmostEqual(learned.size_ratio(0.5 * flat, flat), 0.5)
+
+
+@unittest.skipUnless(
+    importlib.util.find_spec("numpy") and importlib.util.find_spec("av"),
+    "Optional NumPy and PyAV required",
+)
+class LearnedRecordingTest(unittest.TestCase):
+    def setUp(self):
+        import numpy as np
+
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.run, self.output = self.root / "recording", self.root / "result"
+        y, x = np.mgrid[0:90, 0:160]
+        self.images = [
+            np.stack([x + 8 * i, 2 * y, 255 - x], -1).clip(0, 255).astype(np.uint8)
+            for i in range(6)
+        ]
+        # Looking along -Z, 1.5 m up, 0.1 m apart.
+        self.poses = [np.diag([1.0, -1, -1, 1]) for _ in range(6)]
+        for i, pose in enumerate(self.poses):
+            pose[:3, 3] = (i * 0.1 + 1e-6 * i, 1.5, 0)
+
+    def reconstruct(self, network=None):
+        """A flat wall 2 m ahead stands in for the network."""
+        import numpy as np
+
+        def wall(files, images, cameras, poses):
+            self.seen = images, cameras, poses
+            return np.full((len(images), *learned.SIZE), 2.0), 1.0
+
+        with (
+            patch.object(learned, "network_files", lambda folder: {}),
+            patch.object(learned, "learned_depth", network or wall),
+        ):
+            return learned.reconstruct(self.run, self.output, "unused", clip=0, floor_y=0)
+
+    def test_recording_to_wall_candidate(self):
+        import numpy as np
+
+        write_recording(self.run, self.images, self.poses, CAMERA)
+        before = signature(self.run)
+        result = self.reconstruct()
+        self.assertEqual(signature(self.run), before)
+        self.assertEqual((result["pictures"], result["partial_reasons"]), (3, []))
+        images, cameras, poses = self.seen
+        for image, i in zip(images, (0, 2, 4)):
+            expected = learned.fitted(self.images[i], CAMERA)[0]
+            self.assertLess(np.abs(image.astype(int) - expected).mean(), 3)
+        # 160 x 90 loses 15 columns on each side.
+        self.assertAlmostEqual(cameras[0]["cx"], (70.5 - 15) * 364 / 130 - 0.5)
+        np.testing.assert_allclose(poses, [self.poses[i] for i in (0, 2, 4)], atol=1e-9)
+        plan = json.loads((self.output / "plan.json").read_text())
+        self.assertTrue(plan["walls_xz_m"])
+        self.assertTrue(all(abs(z + 2) < 0.06 for wall in plan["walls_xz_m"] for _, z in wall))
+        manifest = json.loads((self.output / "reconstruction.json").read_text())
+        self.assertEqual(manifest["source"]["declared_inputs"], ["poses", "video"])
+        self.assertEqual(manifest["artifacts"][0]["evidence"], "learned_assisted")
+        settings = manifest["result"]["settings"]
+        self.assertEqual(settings["picture_ids"], [0, 2, 4])
+        self.assertEqual(settings["rgb_replay"]["not_chosen"], 3)
+        verify_manifest(self.run, self.output)
+        with self.assertRaises(FileExistsError):
+            self.reconstruct()
+
+    def test_recovered_recording_is_partial(self):
+        write_recording(self.run, self.images, self.poses, CAMERA)
+        (self.run / "complete.json").unlink()
+        result = self.reconstruct()
+        self.assertEqual(
+            (result["status"], result["partial_reasons"]), ("partial", ["recovered_recording"])
+        )
+
+    def test_refusals_leave_nothing_behind(self):
+        import numpy as np
+
+        def changes_source(files, images, cameras, poses):
+            with (self.run / "video.bin").open("ab") as stream:
+                stream.write(b"x")
+            return np.full((len(images), *learned.SIZE), 2.0), 1.0
+
+        write_recording(self.run, self.images, self.poses, CAMERA, rotation=90)
+        with self.assertRaisesRegex(ValueError, "only landscape"):
+            self.reconstruct()
+        shutil.rmtree(self.run)
+        write_recording(self.run, self.images, self.poses, dict.fromkeys(CAMERA, ""))
+        with self.assertRaisesRegex(ValueError, "No eligible"):
+            self.reconstruct()
+        shutil.rmtree(self.run)
+        write_recording(self.run, self.images, self.poses, CAMERA)
+        with self.assertRaises(ValueError):
+            self.reconstruct(changes_source)
+        self.assertFalse(self.output.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
