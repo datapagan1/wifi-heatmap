@@ -453,6 +453,13 @@ viewpoints or uniform painted surfaces:
   The existing synthetic one-second frame clock is
   retained. This is a geometric walking-keyframe fixture, not a model of real
   phone motion, motion blur, exposure, rolling shutter or a continuous video.
+- `--camera walking-return`: the same valid route plus its exact reverse, with
+  the turn-around point included only once. The endpoint returns to the
+  original position and height, but not necessarily its orientation. Useful
+  for controlled same-mark endpoint tests (#239/#231); this is an out-and-back,
+  not a new fully independent circuit or evidence of real loop detection.
+  Route metadata and every rendered pose are checked against the selected
+  profile. Original station and walking fixtures are unchanged.
 - `--textured --texture-profile material`: world-space nonperiodic broad paint
   variation, small paint repairs, fine plaster detail, contrasting wall bases,
   floor tile seams, cabinet grain and ceiling variation. All albedo is seeded,
