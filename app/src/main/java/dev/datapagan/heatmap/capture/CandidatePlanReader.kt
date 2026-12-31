@@ -6,7 +6,7 @@ import java.io.InterruptedIOException
 import kotlinx.coroutines.CancellationException
 
 // Preview plan JSON is metadata. Raw/derived binary recording sizes remain streamed and uncapped.
-private const val MAX_PLAN_METADATA_BYTES = 16 shl 20
+internal const val MAX_PLAN_METADATA_BYTES = 16 shl 20
 
 /**
  * No result here is authorized for acceptance; full source/media and geometry acceptance remain
@@ -58,9 +58,13 @@ internal fun readCandidatePlan(
     packageRoot: File,
     expectedSegment: Long,
     checkpoint: () -> Unit = {},
-): CandidatePlanRead =
+): CandidatePlanRead = candidatePlanRead {
+    checkedLocalPlan(source, packageRoot, expectedSegment, checkpoint)
+}
+
+internal inline fun candidatePlanRead(read: () -> CandidatePlanRead): CandidatePlanRead =
     try {
-        checkedLocalPlan(source, packageRoot, expectedSegment, checkpoint)
+        read()
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (interrupted: InterruptedIOException) {

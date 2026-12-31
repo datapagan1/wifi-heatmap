@@ -53,6 +53,9 @@ The `reconstruction.json` envelope contains:
 
 The package must be distinct from the recording, contain only declared files
 (and the manifest), avoid symlinks, and use unique kinds and relative paths.
+Relative path metadata is limited to 4,096 UTF-8 bytes and 64 components,
+with no control characters. This protects provider traversal bookkeeping;
+it does not limit artifact bytes, recording size or recording duration.
 Verification recomputes source and artifact hashes, refuses missing, changed,
 duplicate or unlisted artifacts, changed role/metadata and invalid plan segment
 shape. Hashes are **not authentication** or proof of sensor correctness,
@@ -194,3 +197,24 @@ reports RECOVERED_UNVERIFIED; it must not be presented as complete (a matching
 valid-prefix recovery implementation remains work). No UI or candidate
 acceptance is enabled by this check. Before applying any future candidate,
 reverify source identity and all required geometry/registration conditions.
+
+### User-selected directory boundary
+
+The Android reader also supports a read-only document tree, for a future
+explicit directory picker using the Storage Access Framework. Document IDs
+come from the selected provider's child listings, not from concatenated
+filesystem or manifest paths. The verifier rejects duplicate names, aliased
+document IDs, undeclared files/directories and missing artifacts, streams the
+declared artifact lengths and hashes, and rechecks the manifest, parsed plan
+bytes and the directory snapshot. It validates fingerprints against the
+chosen local recording and expected segment, including the complete source
+index checks above. Partial/recovered status is retained.
+
+No package staging copy, arbitrary binary byte quota, persisted URI
+permission or broad storage permission is needed by the adapter. A directory
+provider can be mutable or unavailable; a failed check returns an invalid
+candidate, and cancellation/interruption is propagated. This is a bounded
+read-only verification pass, not an atomic snapshot of a remote provider or
+authentication. The future preview must show its limited verification and
+must not treat it as acceptance. No picker, floor revision or geometry
+rendering is wired in this step.

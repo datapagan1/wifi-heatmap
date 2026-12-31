@@ -76,9 +76,17 @@ private val CandidateRoles =
         "gaussian_splat" to "appearance_only",
     )
 
+// Only path metadata is bounded: the selected provider may synthesize arbitrary tree depth.
+// Keep prefix bookkeeping proportional to a small, portable relative path.
+private const val MAX_ARTIFACT_PATH_BYTES = 4096
+private const val MAX_ARTIFACT_PATH_COMPONENTS = 64
+
 internal fun safeCandidatePath(path: String): Boolean =
     path.isNotEmpty() &&
         path != "reconstruction.json" &&
+        path.length <= MAX_ARTIFACT_PATH_BYTES &&
+        path.encodeToByteArray().size <= MAX_ARTIFACT_PATH_BYTES &&
+        path.count { it == '/' } < MAX_ARTIFACT_PATH_COMPONENTS &&
         path.none { it == '\\' || it.isISOControl() } &&
         path.split('/').none { it.isEmpty() || it == "." || it == ".." }
 

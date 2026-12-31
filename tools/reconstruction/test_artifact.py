@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tools.reconstruction.artifact import create_manifest, verify_manifest
+from tools.reconstruction.artifact import create_manifest, safe_artifact_path, verify_manifest
 
 
 class ArtifactTest(unittest.TestCase):
@@ -89,6 +89,21 @@ class ArtifactTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "symbolic"):
             self.create(specs=[("surface_points", "link"), ("wall_proposals", "plan.json")])
         self.assertFalse((self.package / "reconstruction.json").exists())
+
+    def test_path_metadata_bounds_match_android(self):
+        for name in (
+            "a/" * 64 + "plan.json",
+            "x" * 4097,
+            "é" * 2049,
+            "name\x1f.json",
+            "name\x85.json",
+        ):
+            self.assertFalse(safe_artifact_path(name))
+            with self.assertRaisesRegex(ValueError, "Unsafe"):
+                self.create(specs=[("wall_proposals", name)])
+        self.assertTrue(safe_artifact_path("a/" * 63 + "plan.json"))
+        self.assertTrue(safe_artifact_path("é" * 2048))
+        self.assertTrue(safe_artifact_path("plans/plan.json"))
 
     def test_refined_requires_pose_solution_and_visual_is_not_plan(self):
         with self.assertRaisesRegex(ValueError, "pose solution"):

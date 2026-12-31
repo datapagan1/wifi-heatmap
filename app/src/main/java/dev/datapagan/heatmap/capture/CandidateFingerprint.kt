@@ -84,6 +84,30 @@ internal fun resolveCandidateFile(root: File, path: String): File {
     return file
 }
 
+internal fun checkCandidateSourceFileSet(source: File, expected: CandidateSource) {
+    regularDirectory(source)
+    val actual =
+        requireNotNull(source.listFiles())
+            .filter { it.name in CandidateSourceNames }
+            .map { it.name }
+            .toSet()
+    require(actual == expected.files.keys) { "Source file set differs" }
+}
+
+internal fun checkCandidateSourceFingerprints(
+    expected: CandidateSource,
+    source: File,
+    expectedSegment: Long,
+    checkpoint: () -> Unit,
+) {
+    require(expected.segment == expectedSegment) { "Unexpected source segment" }
+    checkCandidateSourceFileSet(source, expected)
+    for ((name, digest) in expected.files) {
+        require(name in CandidateSourceNames)
+        require(fileDigest(File(source, name), checkpoint) == digest) { "Source digest differs" }
+    }
+}
+
 /**
  * Check local file identity against declared metadata, but not the validity of the capture rows or
  * the geometry. A separate validator must verify actual selected-segment observations and plan
@@ -102,16 +126,7 @@ internal fun checkCandidateFingerprints(
     val sourcePath = source.canonicalFile.toPath()
     val resultPath = packageRoot.canonicalFile.toPath()
     require(!sourcePath.startsWith(resultPath) && !resultPath.startsWith(sourcePath))
-    fun sourceFiles() =
-        requireNotNull(source.listFiles())
-            .filter { it.name in CandidateSourceNames }
-            .map { it.name }
-            .toSet()
-    require(sourceFiles() == manifest.source.files.keys) { "Source file set differs" }
-    for ((name, expected) in manifest.source.files) {
-        require(name in CandidateSourceNames)
-        require(fileDigest(File(source, name), checkpoint) == expected) { "Source digest differs" }
-    }
+    checkCandidateSourceFingerprints(manifest.source, source, expectedSegment, checkpoint)
     val expectedPaths = manifest.artifacts.map { it.path }.toSet() + "reconstruction.json"
     require(packagePaths(packageRoot, expectedPaths, checkpoint) == expectedPaths) {
         "Package file set differs"
@@ -125,11 +140,11 @@ internal fun checkCandidateFingerprints(
             "Artifact digest differs"
         }
     }
-    require(sourceFiles() == manifest.source.files.keys)
+    checkCandidateSourceFileSet(source, manifest.source)
     require(packagePaths(packageRoot, expectedPaths, checkpoint) == expectedPaths)
 }
 
-private const val CANDIDATE_METADATA_LIMIT =
+internal const val CANDIDATE_METADATA_LIMIT =
     1_048_576 // Manifest metadata only, not recording data.
 
 /** Read the package manifest itself and bind its fingerprint to the whole check. */
