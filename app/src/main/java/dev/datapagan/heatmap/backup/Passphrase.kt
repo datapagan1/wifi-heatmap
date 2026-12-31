@@ -1,5 +1,10 @@
-package dev.datapagan.heatmap
+package dev.datapagan.heatmap.backup
 
+import dev.datapagan.heatmap.MAX_PHRASE_BYTES
+import dev.datapagan.heatmap.MIN_PASSPHRASE
+import dev.datapagan.heatmap.WrongPassphrase
+import dev.datapagan.heatmap.normalized
+import dev.datapagan.heatmap.unseal
 import java.security.SecureRandom
 
 // Crockford's Base32: no I, L, O or U. 28 characters are 140 random bits.

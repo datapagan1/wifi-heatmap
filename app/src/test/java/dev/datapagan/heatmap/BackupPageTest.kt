@@ -24,6 +24,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
+import dev.datapagan.heatmap.backup.unlock
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

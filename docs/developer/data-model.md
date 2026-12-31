@@ -37,7 +37,7 @@ Scale changes rescale floor dimensions, origin, wall endpoints and the horizonta
 
 ## Floor backup format
 
-`Backup.kt` packs one floor into a ZIP and always writes it [encrypted](#encrypted-format). Nothing decrypted is written to disk before the floor is restored. Plain ZIP backups from earlier builds are recognised by their first bytes and still restore without a passphrase.
+`backup/Backup.kt` packs one floor into a ZIP and always writes it [encrypted](#encrypted-format). Nothing decrypted is written to disk before the floor is restored. Plain ZIP backups from earlier builds are recognised by their first bytes and still restore without a passphrase.
 
 | Entry | Contents | Limit (decompressed) |
 | --- | --- | --- |

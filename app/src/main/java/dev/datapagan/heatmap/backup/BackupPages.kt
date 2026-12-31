@@ -1,4 +1,4 @@
-package dev.datapagan.heatmap
+package dev.datapagan.heatmap.backup
 
 import android.net.Uri
 import android.view.WindowManager.LayoutParams.FLAG_SECURE
@@ -44,6 +44,11 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.datapagan.heatmap.Floor
+import dev.datapagan.heatmap.Header
+import dev.datapagan.heatmap.MIN_PASSPHRASE
+import dev.datapagan.heatmap.Maps
+import dev.datapagan.heatmap.PageColumn
 
 // Passphrases are held with remember only, never in saved state, so that they are not written to
 // disk. Rotation keeps them: the activity handles it itself.
