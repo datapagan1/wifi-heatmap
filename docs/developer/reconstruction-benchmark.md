@@ -460,6 +460,16 @@ viewpoints or uniform painted surfaces:
   not a new fully independent circuit or evidence of real loop detection.
   Route metadata and every rendered pose are checked against the selected
   profile. Original station and walking fixtures are unchanged.
+- `--camera walking-revisit`: the same way back, but it stops 0.3 m before the
+  start and turns, at most 30° per picture, until it looks 10° past the first
+  view. `walking-return` faces the other way on its way back, so it hardly ever
+  sees a view twice. Use this profile to test recognition of places
+  ([#239](https://github.com/datapagan1/wifi-heatmap/issues/239)).
+- `--layout twins-SEED`: two rooms side by side on one corridor with the same
+  size, door, cabinet, colours, pattern and light. The `walking` route goes
+  into both the same way and never returns to an earlier view, so every
+  revisit accepted there is false. Real rooms are never this equal; it is the
+  hardest case, not a typical one.
 - `--textured --texture-profile material`: world-space nonperiodic broad paint
   variation, small paint repairs, fine plaster detail, contrasting wall bases,
   floor tile seams, cabinet grain and ceiling variation. All albedo is seeded,

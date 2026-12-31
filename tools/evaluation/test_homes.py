@@ -1,3 +1,4 @@
+import copy
 import json
 import math
 import tempfile
@@ -10,6 +11,7 @@ from tools.evaluation.fixture import (
     frame_poses,
     layout_definition,
     material_shade,
+    pose,
     render,
     rgb_edge_mask,
     scene,
@@ -27,6 +29,104 @@ from tools.evaluation.homes import (
 )
 from tools.evaluation.plan_score import plan_report
 from tools.evaluation.surface_score import report
+
+
+def true_returns(poses, shift=0):
+    """Later pictures that see an earlier view again: 20 s apart, within 1 m and 30 degrees."""
+    views = [
+        (p, [v for column in pose(p, yaw, pitch)[0] for v in column]) for p, yaw, pitch in poses
+    ]
+    # Angle of the whole relative rotation, not only between the viewing directions.
+    least_trace = 1 + 2 * math.cos(math.radians(30))
+    return sum(
+        any(
+            math.dist((p[0] + shift, *p[1:]), q) <= 1
+            and sum(a * b for a, b in zip(u, v)) >= least_trace
+            for p, u in views[: max(0, j - 19)]
+        )
+        for j, (q, v) in enumerate(views)
+    )
+
+
+class RevisitWalkTest(unittest.TestCase):
+    def test_revisit_sees_the_start_again_and_one_way_never_does(self):
+        for seed in DEVELOPMENT_SEEDS:
+            with self.subTest(seed=seed):
+                poses = frame_poses(layout_definition(f"random-{seed}"), "walking-revisit")
+                (start, yaw, pitch), (end, last_yaw, last_pitch) = poses[0], poses[-1]
+                self.assertAlmostEqual(math.dist(start, end), 0.3)
+                self.assertAlmostEqual((last_yaw - yaw) % 360, 10)
+                self.assertAlmostEqual(last_pitch, pitch)
+                for a, b in zip(poses, poses[1:]):
+                    self.assertLessEqual(math.dist(a[0], b[0]), 0.30 + 1e-9)
+                    self.assertLessEqual(abs((b[1] - a[1] + 180) % 360 - 180), 30 + 1e-9)
+                self.assertGreaterEqual(true_returns(poses), 1)
+        for seed in range(12100, 12103):
+            poses = frame_poses(layout_definition(f"random-{seed}"), "walking")
+            self.assertEqual(true_returns(poses), 0)
+
+
+class TwinHomesTest(unittest.TestCase):
+    def test_rooms_look_the_same_but_are_never_a_true_return(self):
+        for seed in range(12000, 12003):
+            with self.subTest(seed=seed):
+                layout = f"twins-{seed}"
+                d = layout_definition(layout)
+                w = d["period_m"]
+                route = [(x, z) for x, _, z in d["route_xyz_m"]]
+                plan = plan_report(
+                    d["walls_xz_m"], d["doors_xz_m"], route, d["walls_xz_m"], d["doors_xz_m"]
+                )
+                self.assertEqual(plan["path_crossing_walls"], 0)
+                self.assertEqual(plan["doors"]["matched"], 2)
+                poses = frame_poses(d, "walking")
+                self.assertEqual(true_returns(poses), 0)
+                self.assertGreaterEqual(true_returns(poses, w), 1)
+                x, y, z = d["route_xyz_m"][2]
+                for light in ("directional", "gradient"):
+                    for yaw in (45, 135, 225, 315):
+                        left, right = (
+                            render(
+                                (x + shift, y, z),
+                                yaw,
+                                32,
+                                24,
+                                True,
+                                True,
+                                1,
+                                layout=layout,
+                                texture="material",
+                                illumination=light,
+                            )
+                            for shift in (0, w)
+                        )
+                        near = [abs(a - b) <= 2 for a, b in zip(left["depth"], right["depth"])]
+                        same = [abs(a - b) <= 2 for a, b in zip(left["rgb"], right["rgb"])]
+                        # A ray through the open door may leave the repeated half.
+                        self.assertGreater(sum(near) / len(near), 0.95)
+                        self.assertGreater(sum(same) / len(same), 0.95)
+
+    def test_written_twin_and_revisit_fixtures_validate(self):
+        for layout, camera in (("twins-12000", "walking"), ("random-11000", "walking-revisit")):
+            with tempfile.TemporaryDirectory() as temp:
+                path = Path(temp) / "home"
+                write_fixture(path, 8, 8, layout=layout, camera=camera)
+                manifest = json.loads((path / "fixture.json").read_text())
+                validate_geometry(manifest)
+                for key, value in (
+                    ("elapsed_ns", 0),
+                    ("elapsed_ns", 99_999_999_999),
+                    ("id", 1234),
+                    ("pose_id", 1234),
+                    ("intrinsics", {"fx": 1}),
+                ):
+                    broken = copy.deepcopy(manifest)
+                    broken["frames"][-1][key] = value
+                    with self.subTest(layout=layout, key=key), self.assertRaises(ValueError):
+                        validate_geometry(broken)
+                manifest["route_xyz_m"].pop()
+                with self.assertRaises(ValueError):
+                    validate_geometry(manifest)
 
 
 class RandomHomesTest(unittest.TestCase):

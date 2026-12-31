@@ -5,12 +5,16 @@ import json
 import math
 import random
 import struct
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from pathlib import Path
 
 from tools.evaluation.homes import VERSION as HOME_GENERATOR_VERSION
-from tools.evaluation.homes import random_definition, split_manifest
+from tools.evaluation.homes import random_definition, split_manifest, twin_definition
+
+FRAME_NS = 1_000_000_000
+WALKS = ("walking", "walking-return", "walking-revisit")
+HOMES = {"random-": random_definition, "twins-": twin_definition}
 
 
 @dataclass(frozen=True)
@@ -104,11 +108,12 @@ def layout_definition(layout):
             seed=9000,
             labels="uint8: 0 invalid, 1-10 walls, 11-12 lintels, 13 floor, 14 ceiling, 15-16 furniture",
         )
-    if layout.startswith("random-") and layout[7:].isascii() and layout[7:].isdecimal():
-        seed = int(layout[7:])
-        if layout != f"random-{seed}":
+    prefix, digits = (layout[: layout.find("-") + 1], layout[layout.find("-") + 1 :])
+    if prefix in HOMES and digits.isascii() and digits.isdecimal():
+        seed = int(digits)
+        if layout != f"{prefix}{seed}":
             raise ValueError("Noncanonical random home ID")
-        return random_definition(seed)
+        return HOMES[prefix](seed)
     raise ValueError("Unknown fixture layout")
 
 
@@ -135,7 +140,7 @@ def validate_geometry(manifest):
         or manifest["route_xyz_m"] != json.loads(json.dumps(fixture_route(definition, camera)))
         or manifest.get("random_seed_base", definition["seed"]) != definition["seed"]
         or (
-            layout.startswith("random-")
+            layout.startswith(tuple(HOMES))
             and (
                 manifest.get("generator_version") != HOME_GENERATOR_VERSION
                 or any(
@@ -164,18 +169,20 @@ def validate_geometry(manifest):
     if illumination == "gradient":
         if (
             manifest["flat"]
-            or not layout.startswith("random-")
+            or not layout.startswith(tuple(HOMES))
             or manifest.get("lights") != json.loads(json.dumps(definition["lights"]))
         ):
             raise ValueError("Gradient light definition mismatch")
     texture = manifest.get("texture_profile", "checker")
     validate_profiles(camera, texture, manifest["textured"])
-    if camera in ("walking", "walking-return"):
+    if camera in WALKS:
         expected = frame_poses(definition, camera)
         if len(manifest["frames"]) != len(expected) or any(
             (f["position_xyz_m"], f["yaw_deg"], f["pitch_deg"]) != (list(pos), yaw, pitch)
             or (f["camera_to_anchor"], f["anchor_to_camera"]) != pose(pos, yaw, pitch)[1:]
-            for f, (pos, yaw, pitch) in zip(manifest["frames"], expected)
+            or (f["id"], f["pose_id"], f["elapsed_ns"]) != (i, i, i * FRAME_NS)
+            or f["intrinsics"] != intrinsics(manifest["width"], manifest["height"])
+            for i, (f, (pos, yaw, pitch)) in enumerate(zip(manifest["frames"], expected))
         ):
             raise ValueError("Walking fixture pose definition mismatch")
     return layout, thickness_for(layout, manifest.get("partition_thickness_m"))
@@ -194,7 +201,7 @@ def fixture_condition(manifest):
 
 
 def validate_profiles(camera, texture, textured):
-    if camera not in ("stations", "walking", "walking-return") or texture not in (
+    if camera not in ("stations", *WALKS) or texture not in (
         "checker",
         "material",
     ):
@@ -203,11 +210,22 @@ def validate_profiles(camera, texture, textured):
         raise ValueError("Material texture requires --textured")
 
 
+# A revisit stops short of the start and looks a little past the first view.
+REVISIT_SHORT_M = 0.3
+REVISIT_TURN_DEG = 10
+
+
 def fixture_route(definition, camera):
     """The return retraces the original route, never invents a shortcut."""
     route = definition["route_xyz_m"]
     if camera == "walking-return":
         return [*route, *reversed(route[:-1])]
+    if camera == "walking-revisit":
+        a, b = route[1], route[0]
+        t = 1 - REVISIT_SHORT_M / math.dist(a, b)
+        if t <= 0:
+            raise ValueError("First route segment is too short for a revisit")
+        return [*route, *reversed(route[1:-1]), tuple(x + (y - x) * t for x, y in zip(a, b))]
     return route
 
 
@@ -216,7 +234,7 @@ def frame_poses(definition, camera):
     route = fixture_route(definition, camera)
     if camera == "stations":
         return [(p, yaw, pitch) for p in route for yaw, pitch in definition["views"]]
-    if camera not in ("walking", "walking-return"):
+    if camera not in WALKS:
         raise ValueError("Unknown camera profile")
     positions = [route[0]]
     distances = [0.0]
@@ -247,7 +265,21 @@ def frame_poses(definition, camera):
             yaw = (previous + max(-30, min(30, change))) % 360
         pitch = -8 + 12 * math.sin(2 * math.pi * distance / 3.7)
         result.append((p, yaw, pitch))
+    if camera == "walking-revisit":
+        p, yaw, pitch = result[-1]
+        turn = (result[0][1] + REVISIT_TURN_DEG - yaw + 180) % 360 - 180
+        steps = math.ceil(abs(turn) / 30)
+        for k in range(1, steps + 1):
+            share = k / steps
+            result.append((p, (yaw + turn * share) % 360, pitch + (result[0][2] - pitch) * share))
     return result
+
+
+def lookalike(point, normal, surface, period):
+    """Where the left twin has this point, so that both rooms get the same pattern and light."""
+    shift = period if point[0] + 1e-6 * normal[0] >= 0 else 0
+    position = surface.position - shift if surface.axis == 0 else surface.position
+    return (point[0] - shift, *point[1:]), replace(surface, position=position, label=0)
 
 
 def wall_face(line, low, high, label, offset=0):
@@ -419,7 +451,7 @@ def scene(furnished, partition_thickness=None, layout="development"):
     partition_thickness = thickness_for(layout, partition_thickness)
     if layout == "heldout":
         return heldout_scene(furnished, partition_thickness)
-    if layout.startswith("random-"):
+    if layout.startswith(tuple(HOMES)):
         return random_scene(layout_definition(layout), furnished, partition_thickness)
     surfaces = walls()
     if partition_thickness:
@@ -642,7 +674,7 @@ def render(
     columns, c2w, w2c = pose(position, yaw, pitch)
     surfaces = scene(furnished, partition_thickness, layout)
     definition = layout_definition(layout)
-    lighting = definition.get("lighting") if layout.startswith("random-") else None
+    lighting = definition.get("lighting") if layout.startswith(tuple(HOMES)) else None
     if illumination not in ("directional", "gradient") or (
         illumination == "gradient" and (flat or lighting is None)
     ):
@@ -672,6 +704,8 @@ def render(
             depth.append(round(z * 1000))
             normals.extend(dot(c, normal) for c in columns)
             labels.append(s.label)
+            if "period_m" in definition:
+                point, s = lookalike(point, normal, s, definition["period_m"])
             checker = sum(math.floor(a * 5) for i, a in enumerate(point) if i != s.axis) % 2
             shade = 0.7 if textured and s.role == "wall" and checker else 1
             if texture == "material":
@@ -737,7 +771,7 @@ def write_fixture(
 ):
     validate_profiles(camera, texture, textured)
     if illumination not in ("directional", "gradient") or (
-        illumination == "gradient" and (flat or not layout.startswith("random-"))
+        illumination == "gradient" and (flat or not layout.startswith(tuple(HOMES)))
     ):
         raise ValueError("Gradient illumination requires a non-flat randomized home")
     if sampling not in ("distributed", "edges", "clustered"):
@@ -773,7 +807,7 @@ def write_fixture(
         labels=definition["labels"],
         frames=[],
     )
-    if layout.startswith("random-"):
+    if layout.startswith(tuple(HOMES)):
         manifest.update(
             generator_version=HOME_GENERATOR_VERSION,
             **{
@@ -847,7 +881,7 @@ def write_fixture(
                 id=frame_id,
                 segment=0,
                 pose_id=frame_id,
-                elapsed_ns=frame_id * 1_000_000_000,
+                elapsed_ns=frame_id * FRAME_NS,
                 position_xyz_m=position,
                 yaw_deg=yaw,
                 pitch_deg=pitch,
@@ -880,7 +914,7 @@ def main():
     parser.add_argument(
         "--layout",
         default="development",
-        help="development, heldout or random-SEED (see --split-manifest)",
+        help="development, heldout, random-SEED or twins-SEED (see --split-manifest)",
     )
     parser.add_argument("--split-manifest", action="store_true")
     parser.add_argument(
@@ -889,9 +923,7 @@ def main():
     parser.add_argument(
         "--illumination", choices=("directional", "gradient"), default="directional"
     )
-    parser.add_argument(
-        "--camera", choices=("stations", "walking", "walking-return"), default="stations"
-    )
+    parser.add_argument("--camera", choices=("stations", *WALKS), default="stations")
     parser.add_argument("--texture-profile", choices=("checker", "material"), default="checker")
     args = parser.parse_args()
     if args.split_manifest:

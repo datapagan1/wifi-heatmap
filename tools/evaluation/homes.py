@@ -147,6 +147,62 @@ def cabinet(rng, room, path, height):
     return None  # Explicitly no cabinet if all candidate positions conflict with route.
 
 
+def twins(rng):
+    """Two rooms that look the same, side by side on one corridor."""
+    w = d10(rng, 3.6, 4.5)
+    zlo = d10(rng, -4, -3)
+    z = round(zlo + d10(rng, 1.4, 1.8), 3)
+    zhi = round(z + d10(rng, 3.2, 4.2), 3)
+    outer = [
+        ((-w, zlo), (w, zlo)),
+        ((w, zlo), (w, zhi)),
+        ((w, zhi), (-w, zhi)),
+        ((-w, zhi), (-w, zlo)),
+        ((0, z), (0, zhi)),
+    ]
+
+    def shifted(line):
+        return tuple((round(x + w, 3), v) for x, v in line)
+
+    walls, door = horizontal_partition(rng, z, -w, 0)
+    xdoor, zc = midpoint(door[0][0], door[1][0]), midpoint(zlo, z)
+    # In and out of the left room, then into the right one the same way.
+    visit = [(xdoor, zc), (xdoor, z + 0.55), (-w / 2, midpoint(z, zhi))]
+    path = [*visit, *visit[1::-1], *((x + w, v) for x, v in visit)]
+    partitions = [walls, [shifted(wall) for wall in walls]]
+    room = (-w, z, 0, zhi)
+    return w, outer, partitions, [door, shifted(door)], path, [(-w, zlo, w, zhi)], room
+
+
+def twin_definition(seed):
+    """The right half (x >= 0) repeats the left one, period_m further on."""
+    definition = random_definition(seed)
+    rng = random.Random(seed)
+    w, outer, partitions, doors, path, floors, room = twins(rng)
+    height = definition["wall_height_m"]
+    walls = outer + [wall for part in partitions for wall in part]
+    box = cabinet(rng, room, path, height)
+    furniture = [box, tuple((x + w, y, z) for x, y, z in box)] if box else []
+    light = dict(
+        definition["lights"][0],
+        position_xyz_m=(-w / 2, height - 0.15, midpoint(room[1], room[3])),
+    )
+    eye = definition["route_xyz_m"][0][1]
+    return definition | dict(
+        walls_xz_m=walls,
+        doors_xz_m=doors,
+        route_xyz_m=[(x, eye, z) for x, z in path],
+        topology="twins",
+        outer_count=len(outer),
+        partitions=partitions,
+        floors=floors,
+        furniture=furniture,
+        colors=[definition["colors"][0]] * len(walls),
+        lights=[light],
+        period_m=w,
+    )
+
+
 def random_definition(seed):
     if type(seed) is not int or not 0 <= seed <= 2**31 - 1:
         raise ValueError("Home seed must be in [0, 2^31-1]")
