@@ -1,0 +1,122 @@
+import hashlib
+import json
+import tempfile
+import unittest
+from dataclasses import asdict
+from pathlib import Path
+from unittest.mock import patch
+
+from tools.reconstruction import revisit_run, rgbd_chain, rgbd_export
+from tools.reconstruction.revisit_graph import Scales
+
+
+class RevisitRunTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        try:
+            import numpy as np
+            import scipy.optimize  # noqa: F401
+        except ImportError:
+            raise unittest.SkipTest("NumPy/SciPy unavailable") from None
+        cls.np = np
+
+    def write(self, name, data):
+        path = self.directory / name
+        payload = json.dumps(data, allow_nan=False).encode()
+        path.write_bytes(payload)
+        return path, hashlib.sha256(payload).hexdigest()
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.directory = Path(temp.name)
+        times = [1_000_000_000 + i * 100_000_000 for i in range(201)]
+
+        def step(a, b):
+            pose = self.np.eye(4)
+            pose[0, 3] = -0.01
+            return pose, {}
+
+        rows = rgbd_export.native_report(times, times, step)
+        keys = rgbd_chain.keyframe_chain(rows, rgbd_chain.pairs(times, times, keyframes=True))
+        for row in rows + keys:
+            for kind in ("rgb", "depth"):
+                t = row[f"{kind}_ns"]
+                row[f"{kind}_file"] = f"{kind}/{t // 10**9}.{t % 10**9:09d}.png"
+                row[f"{kind}_sha256"] = "0" * 64
+        _, native_sha = self.write("native.json", rows)
+        calibration, digest = rgbd_chain.calibration("freiburg1_room")
+        self.manifest = dict(
+            schema_version=1,
+            sequence="freiburg1_room",
+            calibration=calibration,
+            calibration_sha256=digest,
+            native_report_sha256=native_sha,
+            keyframes=keys,
+        )
+        _, self.manifest_sha = self.write("manifest.json", self.manifest)
+        self.proposals = dict(
+            limits=dict(gap_ns=20_000_000_000, jump_share=0.15),
+            groups=1,
+            source=dict(
+                manifest_sha256=self.manifest_sha,
+                native_report_sha256=native_sha,
+                calibration_sha256=digest,
+                pictures=[
+                    {k: row[k] for k in ("target_ns", "rgb_ns", "depth_ns", "pose_refusal")}
+                    for row in keys
+                ],
+            ),
+            pairs=[
+                dict(
+                    earlier=0,
+                    later=20,
+                    reason=None,
+                    group=0,
+                    inliers=50,
+                    median_inlier_error_px=0.5,
+                    later_in_earlier=keys[-1]["camera_to_anchor"],
+                )
+            ],
+        )
+        self.settings, self.settings_sha = self.write(
+            "settings.json", asdict(Scales(0.05, 0.04, 0.05, 0.04, 16.8))
+        )
+
+    def run_graph(self):
+        path, sha = self.write("revisits.json", self.proposals)
+        return revisit_run.run(
+            self.directory, self.manifest_sha, path, sha, self.settings, self.settings_sha
+        )
+
+    def test_numeric_only_reproducible_candidate(self):
+        # No PNGs or reference are present. No image matching may be invoked.
+        with patch("tools.reconstruction.revisit.match", side_effect=AssertionError):
+            result = self.run_graph()
+        self.assertEqual(len(result["baseline"]), 21)
+        self.assertEqual(result["result"]["status"], "candidate")
+        self.assertTrue(result["result"]["selected"][0]["applied"])
+        self.assertEqual(result["recognition_limits"]["jump_share"], 0.15)
+        self.assertEqual(result["result"]["poses"][0], result["baseline"][0])
+        self.assertEqual(result, self.run_graph())
+
+    def test_wrong_digest_refused_before_solve(self):
+        path, sha = self.write("revisits.json", self.proposals)
+        with patch("tools.reconstruction.revisit_graph.solve_graph", side_effect=AssertionError):
+            for manifest, proposals, conf in [
+                ("0" * 64, sha, self.settings_sha),
+                (self.manifest_sha, "0" * 64, self.settings_sha),
+                (self.manifest_sha, sha, "0" * 64),
+            ]:
+                with self.assertRaises(ValueError):
+                    revisit_run.run(self.directory, manifest, path, proposals, self.settings, conf)
+
+    def test_rehashed_wrong_pair_denominator_and_provenance(self):
+        with patch("tools.reconstruction.revisit_graph.solve_graph", side_effect=AssertionError):
+            self.proposals["source"]["pictures"][0]["rgb_ns"] += 1
+            with self.assertRaisesRegex(ValueError, "provenance"):
+                self.run_graph()
+            self.proposals["source"]["pictures"][0]["rgb_ns"] -= 1
+            self.proposals["pairs"] = []
+            with self.assertRaisesRegex(ValueError, "denominator"):
+                self.run_graph()
