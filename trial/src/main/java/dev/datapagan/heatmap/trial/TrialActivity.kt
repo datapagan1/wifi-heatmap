@@ -41,7 +41,7 @@ class TrialActivity : Activity() {
     // Written before each step. Still there on the next start if Android ended the app.
     private val progress by lazy { TrialProgress(File(filesDir, "progress.txt")) }
 
-    // Every finished measurement, for good.
+    // Every measurement and how it ended, for good.
     private val results by lazy { File(filesDir, "results.txt") }
     private val finished
         get() = if (results.exists()) results.readText() else ""
@@ -109,7 +109,14 @@ class TrialActivity : Activity() {
     /** Runs [task] in the background with the screen on. Its text, or what went wrong, is shown. */
     private fun busy(title: String, task: () -> String) {
         cancelled = false
-        text.text = title
+        // What is known about a run that Android ended goes to the results before its marker goes.
+        progress.previous()?.let {
+            if (it.run?.pid != Process.myPid()) {
+                results.appendText(previousTrialReport(this, it) + "\n\n")
+                progress.clear()
+            }
+        }
+        text.text = "$finished$title"
         ready(false)
         thread {
             // Any failure is the result of this measurement, including too little memory.
@@ -120,6 +127,8 @@ class TrialActivity : Activity() {
                 } catch (e: Throwable) {
                     if (cancelled) "Cancelled" else "Failed: $e"
                 }
+            // Only a run leaves a marker.
+            if (progress.previous() != null) results.appendText("$result\n\n")
             progress.clear()
             say(result)
             runOnUiThread { ready(true) }
@@ -143,7 +152,7 @@ class TrialActivity : Activity() {
             if (clip != null) List(clip.itemCount) { clip.getItemAt(it).uri }
             else listOfNotNull(data?.data)
         if (resultCode != RESULT_OK || files.isEmpty()) return
-        if (files.size > 2) text.text = "Choose only the two network files"
+        if (files.size > 2) text.text = "${finished}Choose only the two network files"
         else busy("Copying and checking") { files.joinToString("\n", transform = ::keep) }
     }
 
@@ -171,7 +180,7 @@ class TrialActivity : Activity() {
     }
 
     private fun startRun(count: Int) =
-        busy(finished) {
+        busy("") {
             // Kept in a file at once, so that it is still there if Android ends the app.
             fun keep(line: String) {
                 results.appendText("$line\n")
@@ -179,6 +188,7 @@ class TrialActivity : Activity() {
             }
             runs++
             val run = TrialRun(Process.myPid(), System.currentTimeMillis())
+            progress.record(run, "$count pictures: Starting")
             keep(
                 "$count pictures on ${Build.MANUFACTURER} ${Build.MODEL}, " +
                     "Android ${Build.VERSION.RELEASE}"
@@ -192,7 +202,7 @@ class TrialActivity : Activity() {
             try {
                 keep(measure(count) { progress.record(run, "$count pictures: $it") })
             } finally {
-                keep(meter.stop() + "\n")
+                keep(meter.stop())
             }
             "Finished"
         }
