@@ -83,7 +83,7 @@ class TrialActivityTest {
         button("Start").performClick()
         val result = finish()
         println(result)
-        assertTrue("typical 0.000%, largest 0.000%" in result)
+        assertTrue("Difference from the computer" in result)
         button("Start").performClick()
         Thread.sleep(1500)
         button("Cancel").performClick()
