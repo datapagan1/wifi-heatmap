@@ -37,7 +37,7 @@ install `torch==2.16.0` and `torchvision==0.29.2` with
 
 [#294](https://github.com/datapagan1/wifi-heatmap/issues/294) follows the
 S24+ trial termination during the first network's 25-picture run. Memory
-pressure is plausible but the phone exit reason is not yet known. The
+pressure is plausible but the phone exit reason is not known. The
 [ORT v1.32.0 CPU implementation](https://github.com/microsoft/onnxruntime/blob/v1.32.0/onnxruntime/contrib_ops/cpu/bert/multihead_attention.cc#L205-L221)
 can fall back to a full score matrix when the efficient kernel is unavailable.
 
@@ -84,10 +84,10 @@ equivalence or metric geometry score.
 
 Chunking bounds score scratch under fallback, not the entire model's working
 memory. It can be slower and use somewhat more memory than the efficiently
-blocked original kernel. The smaller-view original trial remains the immediate
-phone test. No S24+ memory, latency or accuracy guarantees follow from a
-desktop run, and the variant must be independently reviewed and actually
-tested before phone use.
+blocked original kernel. A desktop run guarantees
+nothing about a phone. On one Galaxy S24+ (processor only, 4 threads, networks
+`f19aa846` and `7b8224c1`) block128 finished 25 pictures in both runs. Sampled RSS
+was 3.19 and 3.12 GB, the highest since the app started 3.24 GB both times: see the [trial results](https://github.com/datapagan1/wifi-heatmap/blob/main/trial/README.md).
 
 The script prints each SHA-256 and fails if one is not the expected one. An Intel
 computer with Python 3.13 and an AMD computer with Python 3.12 and CPU-only
@@ -167,6 +167,27 @@ of depth within 10 cm of the truth):
 Windows are for clips that do not fit otherwise, not a better default. In 11001 their
 depth is about 4% too long, which moves two long walls 23 and 24 cm off. The score
 accepts 15 cm, so they count as not found.
+
+**Six new homes, 31000 to 31005, scored once with rules fixed before.** Means of walls
+found / correct within 15 cm, then a distance: from points along the true walls to the
+nearest found wall of about the same direction, weighted by length. Only points with such
+a wall within 30 cm count, so it leaves out missing walls and is not purely sideways error.
+
+| Camera path | All at once | Windows of 16, sharing 4 | Sharing 8 |
+| --- | ---: | ---: | ---: |
+| exact | 62% / 77%, 9.4 cm | 63% / 79%, 10.1 cm | 67% / 83%, 9.3 cm |
+| drifting to 0.5 m and 6° | 30% / 36%, 14.5 cm | 38% / 47%, 12.6 cm | 35% / 42%, 13.8 cm |
+
+The means are close, but one home fell from 94% to 44% correct with 4 shared pictures and
+to 77% with 8, more than the 15 points allowed before the run. So windows did not pass as
+no worse, and sharing 8 did not gain the 5 points that would justify its extra work. Drift
+costs far more than windows. All at once stays the default of this experimental computer
+tool only. It is no choice for the app. All 36 results are in
+[#290](https://github.com/datapagan1/wifi-heatmap/issues/290#issuecomment-8253620546).
+
+Exploration afterwards on the same homes, not a held-out result: with the exact path, all
+at once and every depth divided by its true size error, 9.4 cm becomes 7.5 cm. A perfect
+size would remove only a part of the error.
 
 **Small depth errors move the result a lot.** Preparing the same decoded pictures with the
 original package changes the depth of 11002 by 0.9% (typical) and gives 65% / 88%. Making
