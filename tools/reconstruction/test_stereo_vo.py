@@ -33,6 +33,29 @@ class StereoIndexTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "timestamp or filename"):
                 camera_index(path)
 
+    def test_explicit_window_and_no_truncation(self):
+        ts = 1_520_530_320_000_000_001
+        times = [ts + i * 50_000_000 for i in range(1201)]
+        index = {t: f"{t}.png" for t in times}
+        selected = selected_timestamps(index, index, start_seconds=25, duration_seconds=30)
+        self.assertEqual(len(selected), 121)
+        self.assertEqual(selected[0], ts + 25_000_000_000)
+        self.assertEqual(selected[-1], ts + 55_000_000_000)
+        self.assertEqual(
+            selected_timestamps(index, index),
+            selected_timestamps(index, index, start_seconds=5, duration_seconds=12),
+        )
+        for start, duration in ((-1, 12), (True, 12), (5, 0), (5, -1), (5.5, 12), (25, 30.5)):
+            with self.subTest(start=start, duration=duration), self.assertRaises(ValueError):
+                selected_timestamps(index, index, start_seconds=start, duration_seconds=duration)
+        for start, duration in ((35, 30), (10**20, 1)):
+            with self.assertRaisesRegex(ValueError, "Incomplete"):
+                selected_timestamps(index, index, start_seconds=start, duration_seconds=duration)
+        missing = dict(index)
+        del missing[ts + 40_000_000_000]
+        with self.assertRaisesRegex(ValueError, "Discontinuous"):
+            selected_timestamps(missing, missing, start_seconds=25, duration_seconds=30)
+
 
 @unittest.skipUnless(
     all(importlib.util.find_spec(x) for x in ("numpy", "scipy", "cv2")),
