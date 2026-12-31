@@ -99,3 +99,45 @@ reprojected from the same derived trajectory, still candidate-only.
 References: [Solà, Quaternion kinematics for the error-state Kalman filter](https://arxiv.org/abs/1711.02508),
 [Forster et al., On-manifold preintegration](https://arxiv.org/abs/1512.02363),
 [Schubert et al., TUM VI benchmark](https://arxiv.org/abs/1804.06120).
+
+## Position-only endpoint factor (experimental baseline)
+
+The optional `tools.reconstruction.loop_position.smooth_loop` operates on
+one continuous metric trajectory and a separately observed end-minus-start
+displacement. A person deliberately returning to a physical mark at the same
+height (#231) can provide a noisy zero displacement; an apparently closed
+estimated path cannot provide such an observation. Neither supplies an
+orientation constraint. Callers must establish actual tracking continuity
+and a loop observation before invoking this function.
+
+The correction to relative position is modeled as a zero-mean random walk
+with independent diagonal increments. If their cumulative variance at
+frame i is Q[i], and the independent endpoint measurement has strictly
+positive variance R, conditioning the correction on the endpoint innovation
+d gives, per axis:
+
+- correction mean = Q[i] × d / (Q[last] + R);
+- conditional correction variance = Q[i] × (1 − Q[i] / (Q[last] + R)).
+
+The innovation is the observed displacement minus the recorded displacement.
+The first position fixes the gauge; the result never changes orientation
+or mutates the recorded positions. Large R makes the endpoint weak, rather
+than forcing a snap to the start. This is equivalent to a linear Gaussian
+factor graph with one endpoint factor under the stated assumptions; it is
+not a calibrated covariance for ARCore or an SE(3) loop-closure detector.
+
+The tests compare each mean and marginal variance against a separately
+constructed dense information matrix, a soft noisy return against known
+linear drift, and a false return on an open route (which demonstrably makes
+the correct trajectory worse). Run:
+
+```sh
+python3 -W error -m unittest tools.reconstruction.test_loop_position
+```
+
+No new home was used or scored. A future benchmark must lock fresh truly
+closed trajectories, include nonuniform drift, rotation drift, missed
+endpoints, intermediate and endpoint pose error, and Wi-Fi projection plus
+wall/door/path metrics. An improved endpoint alone is not evidence of
+better mapping. Keep this translation-only baseline independent of
+future ESKF/relative-pose and full pose-graph smoothers (#239).
