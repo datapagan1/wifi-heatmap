@@ -1,7 +1,8 @@
 """Wall candidates from a recording's camera video, with a learned depth network.
 
 The pictures and their recorded poses go through the two files that export_da3.py
-makes, and the depth through observed_walls. One clip, at most 64 pictures.
+makes, in overlapping windows if there are many, and the depth through observed_walls.
+One clip of any length.
 Needs NumPy, PyAV and ONNX Runtime. A candidate only, never a plan.
 """
 
@@ -17,17 +18,26 @@ from pathlib import Path
 from tools.capture.reader import VIDEO_CLIP_FIELDS, integer, read_capture, rows
 from tools.capture.rgb_replay import decode_rgb
 from tools.evaluation.plan_score import crosses
+from tools.reconstruction import depth_windows
 from tools.reconstruction.artifact import create_manifest, source_identity, verify_manifest
 from tools.reconstruction.export_da3 import FEATURES, NETWORKS, SIZE, UPRIGHT, WEIGHTS, sha256
 from tools.reconstruction.observed_walls import observed_walls
-from tools.reconstruction.recording import capture_reasons, observed_route_edges
+from tools.reconstruction.recording import (
+    capture_reasons,
+    observed_route_edges,
+    tracked_stretches,
+)
 
 # A new picture after this much movement, the spacing the network was tested with.
 STEP_M = 0.2
 TURN_DEGREES = 15
 THREADS = 4
-LIMIT = 64  # pictures the exported network takes at once, not a limit on recordings
-MIN_SPREAD_M = 0.1  # without movement the depth has no size
+LIMIT = 64  # most pictures the exported network takes at once, not a limit on recordings
+OVERLAP = 4
+# With less movement the recorded path does not give the depth its size. One of several
+# windows can take it from its neighbours instead, so more is asked there.
+MIN_SPREAD_M = 0.1
+WINDOW_SPREAD_M = 0.5
 # The colour scaling the network was trained with.
 MEAN = (0.485, 0.456, 0.406)
 DEVIATION = (0.229, 0.224, 0.225)
@@ -35,22 +45,17 @@ DEVIATION = (0.229, 0.224, 0.225)
 
 def by_movement():
     """Accepts the first picture and each one that moved or turned enough since the last."""
-    last, count = None, 0
+    last = None
 
     def choose(entry):
-        nonlocal last, count
+        nonlocal last
         pose = entry["camera_to_anchor"]
         if last is not None:
             moved = math.dist([row[3] for row in pose[:3]], [row[3] for row in last[:3]])
             same = sum(pose[i][j] * last[i][j] for i, j in itertools.product(range(3), repeat=2))
             if moved < STEP_M and (same - 1) / 2 > math.cos(math.radians(TURN_DEGREES)):
                 return False
-        if count == LIMIT:
-            raise ValueError(
-                f"This clip needs more than {LIMIT} pictures, which is not supported yet. "
-                "The recording itself is fine."
-            )
-        last, count = pose, count + 1
+        last = pose
         return True
 
     return choose
@@ -121,17 +126,14 @@ def network_files(folder, size):
     return files
 
 
-def learned_depth(files, images, cameras, poses):
-    """Depth in metres for upright pictures of the network's size, and how the size was found."""
+def network_depth(files, images, cameras, poses):
+    """Depth in the network's own size, 0 where unusable, and its camera positions."""
     import numpy as np
     import onnxruntime
 
     to_camera = np.linalg.inv(poses)
     relative = to_camera @ poses[0]
     centres = poses[:, :3, 3]
-    spread = np.linalg.norm(centres - centres.mean(0), axis=1).max()
-    if spread < MIN_SPREAD_M:
-        raise ValueError("The camera hardly moved, so the depth would have no size")
     distance = np.sort(np.linalg.norm(centres - centres[0], axis=1))[(len(poses) - 1) // 2]
     relative[:, :3, 3] /= max(distance, 0.1)
     intrinsics = [
@@ -160,13 +162,44 @@ def learned_depth(files, images, cameras, poses):
     ]
     pose = pose[0].astype(float)
     found = -(pose[:, :3, :3].transpose(0, 2, 1) @ pose[:, :3, 3:])[..., 0]
-    ratio, left = path_fit(found, centres)
-    if not math.isfinite(left):
-        raise ValueError("The network's camera path does not fit the recorded one")
-    depth = np.concatenate(depth).reshape(len(images), *images[0].shape[:2]) / ratio
-    return np.where(np.isfinite(depth) & (depth > 0), depth, 0), dict(
-        ratio=ratio, left_over_m=left, farthest_from_middle_m=spread, pictures=len(poses)
-    )
+    depth = np.concatenate(depth).reshape(len(images), *images[0].shape[:2])
+    return np.where(np.isfinite(depth) & (depth > 0), depth, 0), found
+
+
+def learned_depth(files, images, cameras, poses, stretches, window, overlap):
+    """Depth in metres for each upright picture of the network's size, None without a size,
+    and how the sizes were found. No window reaches across two of the `stretches`, the number
+    of the unbroken tracking each picture belongs to."""
+    import numpy as np
+
+    windows, count = [], 0
+    for _, run in itertools.groupby(stretches):
+        length = len(list(run))
+        windows += depth_windows.spans(length, window, overlap, count)
+        count += length
+    least = MIN_SPREAD_M if len(windows) == 1 else WINDOW_SPREAD_M
+    # ponytail: keeps all depth in memory, about 1 MB a picture. Write it to disk if needed.
+    depths, paths, fits = [], [], []
+    for span in windows:
+        part = slice(span.start, span.stop)
+        centres = poses[part, :3, 3]
+        if len(span) > 1:
+            depth, found = network_depth(files, images[part], cameras[part], poses[part])
+        else:  # the network compares pictures
+            depth, found = np.zeros((1, *images[0].shape[:2]), np.float32), centres
+        spread = float(np.linalg.norm(centres - centres.mean(0), axis=1).max())
+        ratio, left = path_fit(found, centres) if spread >= least else (0, math.inf)
+        depths.append(depth)
+        paths.append(math.log(ratio) if ratio > 0 and math.isfinite(left) else None)
+        fits.append(
+            dict(farthest_from_middle_m=spread, left_over_m=None if paths[-1] is None else left)
+        )
+    metric, report = depth_windows.combine(windows, depths, paths, len(images))
+    if all(depth is None for depth in metric):
+        raise ValueError("The camera moved too little or its path does not fit: no size for depth")
+    for entry, fit in zip(report["windows"], fits):
+        entry.update(fit)
+    return metric, report
 
 
 def runtime():
@@ -214,7 +247,7 @@ def clip_segment(source, clip):
     return segment, sum(other[0] == segment for other in clips) > 1, network_size(*shape)
 
 
-def reconstruct(source, output, network, *, clip, floor_y):
+def reconstruct(source, output, network, *, clip, floor_y, window=LIMIT, overlap=OVERLAP):
     source, output = Path(source), Path(output)
     if output.exists():
         raise FileExistsError(output)
@@ -222,15 +255,22 @@ def reconstruct(source, output, network, *, clip, floor_y):
         raise ValueError("Use a new result folder outside the recording")
     if not math.isfinite(floor_y):
         raise ValueError("Give the floor height in metres")
+    if not 0 < overlap < window <= LIMIT:
+        raise ValueError(f"Windows need 2 to {LIMIT} pictures and a smaller overlap")
     segment, more_clips, size = clip_segment(source, clip)
     files = network_files(network, size)
     identity = source_identity(source, segment, ["video"])
     with tempfile.TemporaryDirectory() as folder:
         report = decode_rgb(source, clip, Path(folder) / "pictures", by_movement())
         header, entries, prepared = pictures(Path(folder) / "pictures")
-    depth, path_size = learned_depth(files, *prepared)
-    found = observed_walls(list(zip(depth, *prepared[1:])), floor_y)
     summary = read_capture(source)
+    unbroken = tracked_stretches(source, segment, summary)
+    number = {pose: i for i, stretch in enumerate(unbroken) for pose, _ in stretch}
+    # A picture with an unusable pose time stands alone.
+    stretches = [number.get(e["pose_id"], -1 - i) for i, e in enumerate(entries)]
+    depth, depth_size = learned_depth(files, *prepared, stretches, window, overlap)
+    usable = [frame for frame in zip(depth, *prepared[1:]) if frame[0] is not None]
+    found = observed_walls(usable, floor_y)
     route = observed_route_edges(source, segment, summary)
     walls = [wall for wall in found if not any(crosses(wall, edge) for edge in route)]
     network_files(network, size)
@@ -241,6 +281,8 @@ def reconstruct(source, output, network, *, clip, floor_y):
         reasons.append("no_route_evidence")
     if any(report[key] for key in report if key.startswith("excluded_")):
         reasons.append("unregistered_pictures")
+    if len(usable) < len(entries):
+        reasons.append("pictures_without_size")
     if not walls:
         reasons.append("no_wall_candidates")
     settings = dict(
@@ -248,17 +290,21 @@ def reconstruct(source, output, network, *, clip, floor_y):
         floor_y_m=floor_y,
         step_m=STEP_M,
         turn_degrees=TURN_DEGREES,
-        picture_limit=LIMIT,
+        window=window,
+        overlap=overlap,
+        minimum_spread_m=dict(one_window=MIN_SPREAD_M, several=WINDOW_SPREAD_M),
+        tracked_stretches=len(set(stretches)),
         picture_ids=[entry["id"] for entry in entries],
         coded_size=[entries[0]["width"], entries[0]["height"]],
         rotation_degrees=entries[0]["rotation_degrees"],
         network_size=[size[1], size[0]],
         network_sha256={part: expected for part, (_, _, expected) in NETWORKS[size].items()},
         runtime=runtime(),
-        path_size=path_size,
+        depth_size=depth_size,
+        pictures_without_size=len(entries) - len(usable),
         route_edges=len(route),
         walls_crossing_route_rejected=len(found) - len(walls),
-        unusable_depth_pixels=int((depth == 0).sum()),
+        unusable_depth_pixels=sum(int((frame[0] == 0).sum()) for frame in usable),
         rgb_replay=report,
         decoder=header["decoder"],
         capture_global_drops=drops,
@@ -311,9 +357,17 @@ def main():
     )
     parser.add_argument("--clip", type=int, required=True)
     parser.add_argument("--floor-y", type=float, required=True, help="metres, in anchor axes")
+    parser.add_argument("--window", type=int, default=LIMIT, help="pictures at once, for memory")
+    parser.add_argument("--overlap", type=int, default=OVERLAP, help="pictures windows share")
     args = parser.parse_args()
     result = reconstruct(
-        args.source, args.output, args.network, clip=args.clip, floor_y=args.floor_y
+        args.source,
+        args.output,
+        args.network,
+        clip=args.clip,
+        floor_y=args.floor_y,
+        window=args.window,
+        overlap=args.overlap,
     )
     print(json.dumps(result, indent=2))
 

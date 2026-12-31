@@ -21,10 +21,11 @@ ROUTE_GAP_NS = 250_000_000
 ROUTE_STEP_M = 0.5
 
 
-def observed_route_edges(source, segment, summary):
-    previous = None
+def tracked_stretches(source, segment, summary):
+    """Tracked camera places without a break, as lists of (pose ID, (x, y, z)). Lost tracking,
+    a time gap and a jump each start a new list."""
     last_frame = last_elapsed = None
-    edges = []
+    stretches, whole = [], False
     for row in itertools.islice(
         rows(source / "poses.csv", POSE_FIELDS, summary["complete"]), summary["pose_count"]
     ):
@@ -38,26 +39,30 @@ def observed_route_edges(source, segment, summary):
             or camera is None
             or anchor is None
             or timestamp is None
+            or (last_frame is not None and (timestamp <= last_frame or elapsed <= last_elapsed))
         ):
-            previous = None
+            whole = False
             continue
-        if last_frame is not None and (timestamp <= last_frame or elapsed <= last_elapsed):
-            previous = None
-            continue
-        last_frame, last_elapsed = timestamp, elapsed
         c2a, _ = pinhole_transforms(camera, anchor)
         xyz = tuple(axis[3] for axis in c2a[:3])
-        if previous is not None:
-            before, when, point = previous
-            if (
-                timestamp - before <= ROUTE_GAP_NS
-                and elapsed - when <= ROUTE_GAP_NS
-                and math.dist(point, xyz) <= ROUTE_STEP_M
-            ):
-                a, b = (point[0], point[2]), (xyz[0], xyz[2])
-                if a != b:
-                    edges.append((a, b))
-        previous = (timestamp, elapsed, xyz)
+        if not (
+            whole
+            and timestamp - last_frame <= ROUTE_GAP_NS
+            and elapsed - last_elapsed <= ROUTE_GAP_NS
+            and math.dist(stretches[-1][-1][1], xyz) <= ROUTE_STEP_M
+        ):
+            stretches.append([])
+        stretches[-1].append((integer(row, "id"), xyz))
+        last_frame, last_elapsed, whole = timestamp, elapsed, True
+    return stretches
+
+
+def observed_route_edges(source, segment, summary):
+    edges = []
+    for stretch in tracked_stretches(source, segment, summary):
+        for (_, (ax, _, az)), (_, (bx, _, bz)) in itertools.pairwise(stretch):
+            if (ax, az) != (bx, bz):
+                edges.append(((ax, az), (bx, bz)))
     return edges
 
 
