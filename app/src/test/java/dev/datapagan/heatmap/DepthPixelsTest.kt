@@ -1,5 +1,11 @@
 package dev.datapagan.heatmap
 
+import dev.datapagan.heatmap.evidence.DepthPixels
+import dev.datapagan.heatmap.evidence.DepthSource
+import dev.datapagan.heatmap.evidence.EvidenceFrame
+import dev.datapagan.heatmap.evidence.EvidencePoint
+import dev.datapagan.heatmap.evidence.freshDepth
+import dev.datapagan.heatmap.evidence.integrate
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import org.junit.Assert.assertEquals
