@@ -5,7 +5,6 @@ Needs NumPy. World Y is up. Only the main room direction and its perpendicular
 are searched, so walls at other angles are missed and tall cupboards may pass.
 """
 
-import math
 from itertools import groupby
 
 CELL = 0.05  # metres, plan grid
@@ -19,7 +18,9 @@ MAX_GAP = 0.3
 MIN_LENGTH = 0.4
 SOLID = 0.6  # supported share of a wall's length
 THICKNESS = 5  # cells on each side that belong to one wall
+TOO_FAR = "The depth or the camera path reaches too far for this step, so it is probably wrong"
 MAX_CELLS = 20_000_000  # working memory, about 50 x 50 m of plan and 0.7 GB
+MAX_STEPS = 20_000  # along one ray, 1 km
 OPEN = range(3, 7)  # cells in front of a wall that must be mostly seen through
 
 
@@ -92,19 +93,19 @@ def _votes(frames, floor_y, step):
     clouds = [(grid(points), grid(eye[None])) for points, eye in clouds]
     plan = np.concatenate([points[:, :2] for points, _ in clouds])
     low = np.r_[np.quantile(plan, 0.002, 0) - 0.3, 0]
-    cells = np.ceil((np.quantile(plan, 0.998, 0) + 0.3 - low[:2]) / CELL).astype(int)
-    shape = (*cells.tolist(), BANDS)
-    if math.prod(shape) > MAX_CELLS:
-        raise ValueError("The depth covers more than this step can hold, so it is probably wrong")
+    cells = np.ceil((np.quantile(plan, 0.998, 0) + 0.3 - low[:2]) / CELL)
+    if not cells.prod() * BANDS <= MAX_CELLS:  # also refuses values that are not finite
+        raise ValueError(TOO_FAR)
+    shape = (*cells.astype(int).tolist(), BANDS)
     high = low + np.array(shape) * [CELL, CELL, BAND]
     hits, passes = np.zeros(shape, int), np.zeros(shape, int)
     wide = np.zeros((2, *shape), int)
 
     def mark(points):
         seen = np.zeros(shape, bool)
-        index = np.floor((points - low) / [CELL, CELL, BAND]).astype(int)
-        inside = ((index >= 0) & (index < shape)).all(1)
-        seen[tuple(index[inside].T)] = True
+        place = (points - low) / [CELL, CELL, BAND]
+        inside = ((place >= 0) & (place < shape)).all(1)
+        seen[tuple(place[inside].astype(int).T)] = True
         return seen
 
     for points, eye in clouds:
@@ -117,7 +118,10 @@ def _votes(frames, floor_y, step):
         seen = np.zeros(shape, bool)
         # Nothing past the farthest corner can mark the grid.
         corner = np.linalg.norm(np.maximum(abs(eye - low), abs(eye - high)))
-        for distance in np.arange(0.2, min(length.max(), corner), CELL):
+        reach = min(length.max(), corner)
+        if not reach <= MAX_STEPS * CELL:
+            raise ValueError(TOO_FAR)
+        for distance in np.arange(0.2, reach, CELL):
             clear = length - 0.2 > distance
             seen |= mark(eye + rays[clear] * (distance / length[clear])[:, None])
         passes += seen

@@ -19,6 +19,18 @@ class ObservedWallsTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "probably wrong"):
             observed_walls(frames, 0)
 
+    def test_one_far_away_camera_and_point_are_refused(self):
+        import numpy as np
+
+        for far in (1e9, 1e100):
+            near, away = np.diag([1.0, -1, -1, 1]), np.diag([1.0, -1, -1, 1])
+            away[0, 3] = far
+            point = np.zeros((72, 96))
+            point[0, 0] = far
+            frames = [(np.full((72, 96), 2.0), CAMERA, near), (point, CAMERA, away)]
+            with self.assertRaisesRegex(ValueError, "probably wrong"):
+                observed_walls(frames, 0)
+
     def frames(self, boxes=(), turn=0.0, opening=None):
         import numpy as np
 
