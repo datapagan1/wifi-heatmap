@@ -235,3 +235,46 @@ Parity output SHA-256 values (even, odd; same input hashes listed above):
 - room3:
   - `a0b01a109b16f74492453081688530c9e4623c7c4edc1fd392bcbdebd68474dc`
   - `0b07aaeed53aa51b9ad49274fce39ba5d0f5a425f86c1965c984456c03ac85eb`
+
+## Descriptive pose-marginal consistency diagnostic
+
+The [protocol was fixed before these scores](https://github.com/datapagan1/wifi-heatmap/issues/240#issuecomment-8243864397).
+Run the same three frozen sequences and both disjoint parities with
+`--pose-consistency` added to the existing replay command. No estimator
+initialization, gate, noise, covariance inflation or camera input changes.
+The diagnostic records the current six-dimensional position/world and
+orientation/right-local covariance marginal at each timestamp; it uses
+mocap only after estimation, including for the error vector in that same
+tangent convention. Full NEES includes the position–orientation cross
+covariance; separate position and rotation NEES use their 3D marginals.
+NIS includes rejected attempts as well as accepted measurements (not missing
+or intentionally withheld edges). The original first initialization timestamp
+is excluded from NEES. This is not a test of independent samples.
+
+| Full replay | Pose NEES mean ×1 | ×4 | ×16 |
+| --- | ---: | ---: | ---: |
+| room1 | 0.44 | 0.15 | 0.07 |
+| room2 | 1.32 | 0.50 | 0.30 |
+| room3 | 2.39 | 1.04 | 0.61 |
+
+The theoretical reference mean for a calibrated six-dimensional Gaussian
+marginal is 6. Descriptively, across the nine overlapping sequence/parity
+runs (423 scored timestamps per inflation), only one ×1 pose NEES exceeds
+the marginal 95% reference; none at ×4 or ×16. Position and rotation ×1
+marginals exceed their 3D reference at zero and three timestamps, respectively.
+The full ×1 median per-axis position sigma is 10.5–10.8 cm across rooms;
+×4 is 19.4–19.8 cm and ×16 is 36.7–36.9 cm. The two ×4 disjoint parities
+increase median position sigma to about 26.5–27.2 cm. Across 278 attempted
+innovations per inflation, the descriptive mean NIS is 1.615/0.419/0.112.
+These counts and means combine overlapping observations and are **not**
+independent-sample confidence tests or calibration.
+
+The reported uncertainty is broad relative to the errors in these short,
+mocap-initialized runs. Shrinking it purely to match NEES/NIS could be
+misleading: room2 full ×4 improved actual trajectory versus ×1 despite the
+broader uncertainty. We therefore do not select a covariance from these
+results. Independent devices, longer trajectories and calibrated initialization
+are still necessary. The reported historical scores and NIS counters exactly
+match the previous locked runs; the independent instrumented diagnostic
+report was repeated byte-identically (SHA-256
+`09958c9372b7156751a55aadc1182de91c6dcb56ecbcace82dd8ffa637e60b5f`).
