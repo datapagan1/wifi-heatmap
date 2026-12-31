@@ -30,6 +30,16 @@ contains only this app's synthetic trial progress and its own exit
 metadata; no system trace or survey data is collected. Old stage-only
 markers cannot identify an exact exit record.
 
+## Check the cameras
+
+**Check the cameras** lists what Android says about the rear cameras: which
+lenses one camera joins, how well their timing matches, which picture sizes two
+lenses have in common, and which calibration values exist. It opens no camera
+and takes no picture. It still needs no permission: Android hides the calibration
+values from the app, but names them. A listed pair is not proof that both lenses
+deliver pictures together. See
+[#331](https://github.com/datapagan1/wifi-heatmap/issues/331).
+
 ## What it runs
 
 Depth Anything 3 BASE (code and weights Apache 2.0), exported in two parts at

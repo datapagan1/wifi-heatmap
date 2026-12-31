@@ -6,6 +6,7 @@ import android.app.ActivityManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
+import android.hardware.camera2.CameraManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -91,6 +92,7 @@ class TrialActivity : Activity() {
             button("Gaussian splat trial") {
                 startActivity(Intent(this, SplatActivity::class.java))
             }
+        button("Check the cameras") { say(getSystemService(CameraManager::class.java).report()) }
         column.addView(text)
         setContentView(
             ScrollView(this).apply {
