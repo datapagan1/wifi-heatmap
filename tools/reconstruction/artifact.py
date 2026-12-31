@@ -28,6 +28,9 @@ ROLES = {
     "gaussian_splat": "appearance_only",
 }
 MANIFEST = "reconstruction.json"
+# Match the Android metadata-only bound; provider tree prefixes must stay small.
+MAX_ARTIFACT_PATH_BYTES = 4096
+MAX_ARTIFACT_PATH_COMPONENTS = 64
 
 
 def segment_counts(source, summary, selected):
@@ -94,19 +97,24 @@ def source_identity(source, selected, inputs):
     )
 
 
+def safe_artifact_path(name):
+    return (
+        isinstance(name, str)
+        and bool(name)
+        and name != MANIFEST
+        and len(name) <= MAX_ARTIFACT_PATH_BYTES
+        and len(name.encode("utf-8")) <= MAX_ARTIFACT_PATH_BYTES
+        and name.count("/") < MAX_ARTIFACT_PATH_COMPONENTS
+        and "\\" not in name
+        and not any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in name)
+        and all(part not in ("", ".", "..") for part in name.split("/"))
+    )
+
+
 def local_artifact(root, name):
-    if not isinstance(name, str):
-        raise ValueError("Artifact path must be a relative filename")
-    relative = PurePosixPath(name)
-    if (
-        not name
-        or relative.is_absolute()
-        or ".." in relative.parts
-        or relative.as_posix() != name
-        or name == MANIFEST
-        or "\\" in name
-    ):
+    if not safe_artifact_path(name):
         raise ValueError("Unsafe artifact path")
+    relative = PurePosixPath(name)
     path = root
     for part in relative.parts:
         path = path / part
