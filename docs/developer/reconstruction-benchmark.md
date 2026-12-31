@@ -313,6 +313,67 @@ full floor plan, real-device measurement, or candidate ranking. Report
 actual runtime/memory for each engine separately (the scorer cannot infer
 them from geometry).
 
+### Measured host cost and fixed pose-drift stress
+
+Run the locked reference on all twelve v1 homes (both splits, never a
+selected subset):
+
+```sh
+python3 -m tools.evaluation.tsdf_suite /tmp/tsdf-cost-suite
+```
+
+This Linux-only runner uses the default 64 × 48 empty, directional, distributed
+station fixtures and the same fixed broad ROI for every home
+(`[-5, -.4, -5, 7, 3.4, 7]` metres). Sparse input only, .15 m voxel, .30 m
+truncation, .7 minimum support, default wall proposals and floor Y=0. It runs
+each home twice: with the known synthetic camera poses and with the existing
+fixed endpoint .5 m / 6° drift injection. The wall-veto route is derived from
+the translations of the **actual supplied pose solution** in each condition,
+not the truth route when drift is enabled. No alignment, threshold adjustment,
+learned model, or use of dense truth in reconstruction. The original fixture
+and score files stay separate; the runner writes a new output directory.
+
+`summary.json` includes the full per-home surface and plan scores, pose-error
+report (drift only; truth error is zero by construction), PLY/plan bytes,
+separate TSDF and wall-proposal wall time and process peak RSS in KiB, and the
+existing split summary. A fresh interpreter is used per stage; elapsed time
+includes module setup and output writing but excludes interpreter startup.
+Peak RSS includes the process, not just grid arrays; wall and TSDF process
+peaks cannot be added to estimate a phone's memory usage. If a stage fails,
+the incomplete directory has logs but no final summary.
+
+Frozen run on AMD EPYC 9V74, Python 3.12.16, Linux, engine commit
+`162257217d54b92775a67536d21535991704359eaa26391fe19a92c95df3ac0e`:
+median and worst-home scores, no parameter selection.
+
+| Split / pose | Surface precision ≤10 cm, median / worst | Visible coverage ≤10 cm, median / worst | Wall precision, median / worst | Wall recall, median / worst |
+| --- | ---: | ---: | ---: | ---: |
+| Development / known | 98.6% / 96.1% | 18.6% / 16.6% | 99.3% / 91.9% | 33.1% / 23.7% |
+| Development / drift | 78.4% / 73.0% | 13.7% / 12.0% | 47.3% / 29.4% | 14.4% / 6.5% |
+| Held-out / known | 98.7% / 95.6% | 15.5% / 11.6% | 100% / 90.5% | 32.6% / 23.5% |
+| Held-out / drift | 72.8% / 66.9% | 10.7% / 8.3% | 31.4% / 4.0% | 9.2% / 1.1% |
+
+Measured first-run cost ranges across all twelve homes, per fresh process:
+
+| Pose | TSDF seconds, median (range) | TSDF peak RSS (MiB) | Wall proposal seconds, median (range) | Wall proposal peak RSS (MiB) |
+| --- | ---: | ---: | ---: | ---: |
+| Known | .849 (.785–.951) | 10.5–10.8 | .230 (.167–.342) | 15.3–15.5 |
+| Drift | .923 (.796–1.110) | 15.9–16.0 | .461 (.240–.674) | 15.3–15.6 |
+
+Surface files ranged from 36,662 to 84,210 bytes; plan files 3,150 to 7,621
+bytes. Timing and RSS depend on machine/load and are not expected to be
+bit-reproducible, unlike the geometry and score files.
+
+Across all 24 runs there were no path-crossing walls or truth-opening solid
+intersections, but no doors were proposed either (zero door recall, undefined
+precision). A few openings had partial parallel coverage. Drifted poses had
+27.2–30.5 cm absolute translation RMSE and 3.27–3.66° rotation RMSE. The large
+drop in wall precision/recall, even with synthetic geometry and perfect
+intrinsics, is a reason to compare pose correction separately rather than
+rank surface engines on known poses alone. The scale hold-out experiments
+already used seeds 21000–21005; this baseline is not a new held-out scale test.
+No real-phone or complete-floor-plan claim.
+
 ### Controlled spatial sampling profiles
 
 Use the default `--sampling distributed` for the established sparse input,
