@@ -86,6 +86,7 @@ class TrialActivity : Activity() {
             getSystemService(ClipboardManager::class.java)
                 .setPrimaryClip(ClipData.newPlainText("Depth trial", text.text))
         }
+        button("Gaussian splat trial") { startActivity(Intent(this, SplatActivity::class.java)) }
         column.addView(text)
         setContentView(
             ScrollView(this).apply {

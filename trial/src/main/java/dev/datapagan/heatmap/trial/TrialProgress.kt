@@ -94,7 +94,7 @@ private fun exitReport(context: Context, run: TrialRun, stageMs: Long): String {
                 .getHistoricalProcessExitReasons(context.packageName, run.pid, EXIT_HISTORY_LIMIT)
                 .filter {
                     it.pid == run.pid &&
-                        it.processName == context.packageName &&
+                        it.processName.substringBefore(':') == context.packageName &&
                         it.timestamp in stageMs..now
                 }
         }
