@@ -31,6 +31,7 @@ export default defineConfig({
         {label: 'Geometry and evaluation', collapsed: true, items: [
           {label: 'Reconstruction benchmark', slug: 'developer/reconstruction-benchmark'},
           {label: 'Real-photo evaluation', slug: 'developer/reconstruction-real-data'},
+          {label: 'CID-SIMS native depth', slug: 'developer/reconstruction-cid-sims-native'},
           {label: 'RGB plane sweep', slug: 'developer/reconstruction-plane-sweep'},
           {label: 'Covariance-aware surfels', slug: 'developer/reconstruction-surfel-filter'},
           {label: 'Wall proposals', slug: 'developer/reconstruction-wall-proposals'},
