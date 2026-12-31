@@ -48,11 +48,13 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/android
       - name: Build, lint, simulate surveys and verify screenshots
-        run: ci/check ./gradlew --continue assembleDebug assembleDebugAndroidTest lintDebug createDebugUnitTestCoverageReport
+        run: ci/check ./gradlew --continue assembleDebug assembleDebugAndroidTest lintDebug createDebugUnitTestCoverageReport :trial:testDebugUnitTest
       - name: Static analysis of C++
         run: ci/tidy
       - name: Check merged APK permissions
-        run: ci/permissions
+        run: |
+          ci/permissions
+          ci/permissions trial/build/outputs/apk/debug/trial-debug.apk /dev/null
       - name: Rehearse repeatable test signing with an ephemeral key
         run: bash ci/test-internal-sign
       - name: Verify test discovery and report results
@@ -71,6 +73,12 @@ jobs:
         with:
           name: debug-apk
           path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: depth-trial-apk
+          path: trial/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 7
   internal-test-sign:
