@@ -182,3 +182,55 @@ camera/IMU replay still requires its own reference-covered prefix and
 may refuse a window whose sensor or mocap interval is incomplete. This
 is a host research mechanism, not a new Android engine or measured
 phone update rate.
+
+## Continuous-reference Monado research (host only)
+
+The [Monado SLAM dataset](https://huggingface.co/datasets/collabora/monado-slam-datasets)
+provides synchronized 30 Hz Odyssey+ stereo, calibrated 1 kHz IMU and an
+external Lighthouse reference via a rigid tracked controller. Its data are
+not phone ARCore observations. The first 120-second window on
+`MOO06_inspect_hard` was frozen by metadata availability before scoring.
+
+The unrestricted SIFT/mutual-ratio baseline and the fixed-gate attrition
+diagnostic produced byte-identical estimates. Of 480 intervals, only 21
+had metric PnP estimates; 317 had fewer than 16 previous stereo points, 131
+more had too few temporal metric matches, and 11 failed RANSAC. Of 8,545
+mutual stereo descriptor pairs across 481 selected stereo pairs, 6,667 (78%)
+passed the unchanged depth, parallax and reprojection gates. The bottleneck
+was primarily before triangulation. Median symmetric epipolar distance of
+raw reciprocal pairs was 0.419 pixels (median of nonempty per-frame medians
+0.454 pixels); 6,739/8,545 were within 2 pixels, with a large 106.3-pixel
+95th-percentile mismatch tail. All 6,667 original geometrically accepted
+matches were within 2 pixels in this particular window. This supports a
+matching bottleneck, not proof of correct calibration. No filter covariance
+or matcher winner has been established.
+
+The next research option restricts the reciprocal descriptor-ratio search
+using the fundamental matrix of the calibrated **shared virtual pinhole**
+stereo pair. Both point-to-epipolar-line distances must be at most 2 pixels;
+each reciprocal ratio test still needs two eligible descriptors. The fixed 2 px
+hypothesis is motivated by the two original 1 px reprojection tolerances; for
+nonrectified views it is not a guarantee of retaining every geometrically valid
+pair. The
+existing triangulation, temporal matching and metric PnP gates are unchanged.
+No nearest-neighbor fallback or monocular scale is used. A synthetic repeated
+texture on one epipolar line demonstrates a failure: the unrestricted matcher
+retains two correct depths and zero wrong depths; the guided matcher retains
+three points, one at the wrong depth. The ratio can become easier to pass
+when its rivals are removed. A larger correspondence count alone is not
+evidence of improved localization.
+
+```sh
+python3 -m tools.reconstruction.monado_stereo estimate SEQUENCE CALIBRATION.json visual.json \
+  --filename-offset-ns VERIFIED_FILENAME_OFFSET \
+  --start-seconds FROZEN_START --duration-seconds FROZEN_DURATION \
+  --epipolar-guided-stereo
+```
+
+Omit the last flag for the original unrestricted baseline. The guided JSON
+records its matcher and fixed distance/ratio settings. First compare on
+distinct metadata-selected development and held-out sequences, not by
+retuning the already scored MOO06 window. Report accepted metric edges,
+false or missing measurements and external-reference trajectory errors
+together. This option is experimental and has no Android integration or
+accuracy claim. See [#239](https://github.com/datapagan1/wifi-heatmap/issues/239).
