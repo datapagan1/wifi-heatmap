@@ -26,7 +26,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -62,7 +61,7 @@ internal data class RecordingExport(val run: String, val done: Long, val total: 
 }
 
 // Main thread, as is every change to what it reads, so that no action can start in between.
-private fun Maps.inUse(run: File) =
+internal fun Maps.inUse(run: File) =
     run.name in activeRecordings.value ||
         run.name in recordingDeletions.value ||
         recordingExport.value?.run == run.name ||
@@ -150,9 +149,8 @@ private fun SavedRecording.details() =
 
 @Suppress("FunctionNaming")
 @Composable
-internal fun RecordingsPage(vm: Maps, back: () -> Unit) {
-    val context = LocalContext.current
-    val root = remember { recordingsDirectory(context) }
+internal fun RecordingsList(vm: Maps, back: () -> Unit, preview: ((File) -> Unit)?) {
+    val root = remember(vm) { recordingsDirectory(vm.app) }
     val active by activeRecordings.collectAsStateWithLifecycle()
     val removing by vm.recordingDeletions.collectAsStateWithLifecycle()
     val export by vm.recordingExport.collectAsStateWithLifecycle()
@@ -171,10 +169,10 @@ internal fun RecordingsPage(vm: Maps, back: () -> Unit) {
     }
     PageColumn {
         Header("Recordings", back)
-        val list = runs
-        if (list == null) Text("Loading…")
-        else if (list.isEmpty()) Text("No recordings. Start one with Record data during a walk.")
-        list?.forEach { run ->
+        if (runs == null) Text("Loading…")
+        else if (runs?.isEmpty() == true)
+            Text("No recordings. Start one with Record data during a walk.")
+        runs?.forEach { run ->
             val id = run.directory.name
             RecordingEntry(
                 run,
@@ -184,6 +182,7 @@ internal fun RecordingsPage(vm: Maps, back: () -> Unit) {
                 export = export,
                 cancel = { vm.recordingExportJob?.cancel() },
                 save = { warning = id },
+                preview = preview?.let { choose -> { choose(run.directory) } },
                 delete = { deleting = id },
             )
         }
@@ -227,7 +226,7 @@ private fun DeleteWarning(run: SavedRecording, dismiss: () -> Unit, delete: () -
     )
 }
 
-@Suppress("FunctionNaming", "LongParameterList") // One list entry and its three actions.
+@Suppress("FunctionNaming", "LongParameterList") // One list entry and actions.
 @Composable
 private fun RecordingEntry(
     run: SavedRecording,
@@ -235,6 +234,7 @@ private fun RecordingEntry(
     export: RecordingExport?,
     cancel: () -> Unit,
     save: () -> Unit,
+    preview: (() -> Unit)?,
     delete: () -> Unit,
 ) {
     val title = run.title()
@@ -260,6 +260,16 @@ private fun RecordingEntry(
                 ) {
                     Text("Export")
                 }
+                if (preview != null)
+                    TextButton(
+                        preview,
+                        Modifier.semantics {
+                            contentDescription = "Preview plan for recording of $title"
+                        },
+                        enabled = busy == null && export == null && run.state != RunState.DAMAGED,
+                    ) {
+                        Text("Preview plan")
+                    }
                 TextButton(
                     delete,
                     Modifier.semantics { contentDescription = "Delete recording of $title" },
