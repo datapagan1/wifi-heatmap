@@ -67,12 +67,24 @@ class TrialActivityTest {
         assertTrue(button("Gaussian").isEnabled)
         choose(mapOf("photo.jpg" to "not a network".byteInputStream()))
         assertFalse("not while this one works", button("Gaussian").isEnabled)
+        assertFalse(button("Check the cameras").isEnabled)
         assertTrue("Not one of the network files: photo.jpg" in finish())
         assertTrue(button("Gaussian").isEnabled)
         choose(List(3) { "$it" to "x".byteInputStream() }.toMap())
         assertTrue("only the two" in shown())
         assertFalse(button("Run 4").isEnabled)
         assertTrue(screen.filesDir.list().orEmpty().none { it == "copy" })
+    }
+
+    @Test
+    fun theCameraReportBlocksOtherWorkAndIsNoDepthResult() {
+        button("Check the cameras").performClick()
+        listOf("Check the cameras", "Choose", "Gaussian").forEach {
+            assertFalse(button(it).isEnabled)
+        }
+        assertTrue("Android names none" in finish())
+        assertTrue(button("Check the cameras").isEnabled)
+        assertFalse(File(screen.filesDir, "results.txt").exists())
     }
 
     private val marker = TrialProgress(File(screen.filesDir, "progress.txt"))
