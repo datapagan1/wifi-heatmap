@@ -73,6 +73,7 @@ dependencies {
     implementation(libs.arcore)
     implementation(libs.okhttp)
     testImplementation(libs.junit)
+    testImplementation(libs.mockwebserver)
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.compose.tests)
     testImplementation(libs.robolectric)
