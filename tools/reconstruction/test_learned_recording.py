@@ -129,14 +129,6 @@ class MovementTest(unittest.TestCase):
         kept = [choose(self.entry(*step)) for step in steps]
         self.assertEqual(kept, [True, False, False, True, False, True, False])
 
-    def test_refuses_more_than_the_network_takes(self):
-        choose = learned.by_movement()
-        for i in range(learned.LIMIT):
-            self.assertTrue(choose(self.entry(i)))
-        self.assertFalse(choose(self.entry(learned.LIMIT - 1)))
-        with self.assertRaisesRegex(ValueError, "not supported yet"):
-            choose(self.entry(learned.LIMIT))
-
 
 class NetworkFilesTest(unittest.TestCase):
     def test_other_files_are_refused(self):
@@ -222,7 +214,7 @@ class LearnedRecordingTest(unittest.TestCase):
         """A flat wall 2 m ahead stands in for the network."""
         import numpy as np
 
-        def wall(files, images, cameras, poses):
+        def wall(files, images, cameras, poses, window, overlap):
             self.seen = images, cameras, poses
             return np.full((len(images), *images[0].shape[:2]), 2.0), dict(ratio=1.0)
 
@@ -304,6 +296,46 @@ class LearnedRecordingTest(unittest.TestCase):
         self.assertEqual(settings["walls_crossing_route_rejected"], 1)
         self.assertEqual(settings["route_edges"], 5)
 
+    def windows(self, distances, **options):
+        """A network whose every call has another size. Pictures are 1 m apart, walls 2 m away."""
+        import numpy as np
+
+        sizes = iter((1.0, 2.0, 0.5))
+
+        def network(files, images, cameras, poses):
+            size = next(sizes)
+            depth = np.full((len(images), *learned.SIZE), 2.0 * size)
+            return depth, poses[:, :3, 3] * size
+
+        poses = np.stack([np.eye(4)] * len(distances))
+        poses[:, 0, 3] = distances
+        images = [np.zeros((*learned.SIZE, 3), np.uint8)] * len(distances)
+        with patch.object(learned, "network_depth", network):
+            return learned.learned_depth({}, images, [CAMERA] * len(distances), poses, 6, 2)
+
+    def test_a_long_clip_gets_one_size(self):
+        depth, report = self.windows(range(14))
+        self.assertTrue(all(abs(d - 2).max() < 1e-9 for d in depth))
+        self.assertTrue(all(abs(k["left_over"]) < 1e-9 for k in report["links"]))
+
+    def test_turning_on_the_spot_borrows_the_size(self):
+        depth, report = self.windows([*range(5), *[4] * 9])
+        self.assertEqual(
+            [w["path_log_size"] is None for w in report["windows"]], [False, True, True]
+        )
+        self.assertTrue(all(abs(d - 2).max() < 1e-9 for d in depth))
+        with self.assertRaisesRegex(ValueError, "moved too little"):
+            self.windows([0] * 14)
+
+    def test_pictures_without_a_size_make_the_result_partial(self):
+        import numpy as np
+
+        def half(files, images, cameras, poses, window, overlap):
+            return [np.full((*learned.SIZE,), 2.0), None, None], {}
+
+        write_recording(self.run, self.images, self.poses, CAMERA)
+        self.assertIn("pictures_without_size", self.reconstruct(half)["partial_reasons"])
+
     def test_any_change_of_the_recording_during_decoding_is_refused(self):
         write_recording(self.run, self.images, self.poses, CAMERA)
         original = learned.decode_rgb
@@ -333,7 +365,7 @@ class LearnedRecordingTest(unittest.TestCase):
     def test_refusals_leave_nothing_behind(self):
         import numpy as np
 
-        def changes_source(files, images, cameras, poses):
+        def changes_source(files, images, cameras, poses, window, overlap):
             with (self.run / "video.bin").open("ab") as stream:
                 stream.write(b"x")
             return np.full((len(images), *learned.SIZE), 2.0), dict(ratio=1.0)

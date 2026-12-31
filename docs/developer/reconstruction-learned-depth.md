@@ -110,11 +110,19 @@ never changes a plan. `--floor-y` is the floor height in the recording's anchor 
 
 - Pictures, intrinsics and poses are turned upright together, then cropped at the centre
   to the network's shape. Upright video needs the pair that `export_da3 --upright` makes.
-- A clip that needs more than 64 pictures is refused, not shortened. This is a limit of
-  the exported network, not of recordings.
-- The size of the depth comes only from the recorded camera path. No scale correction is
-  applied. The package records how well the two paths fit, in metres. No limit is set on
-  that yet.
+- The exported network takes at most 64 pictures at once. A longer clip is split into
+  windows that share 4 pictures. `--window` and `--overlap` change that, for less memory.
+  The number of windows is not limited.
+- The size of the depth comes from the recorded camera path, in every window where the
+  camera got 0.5 m or more away from the middle of its path. The shared pictures tie the
+  windows together: one least-squares fit with equal weights gives each window its size.
+  A window that turns on the spot gets its size from its neighbours.
+- A window no recorded path reaches has no size. Its pictures are left out and the result
+  is partial. If no window has a size, the clip is refused.
+- Each picture's depth is used once, from the window where it is farthest from an end.
+- The package records per window the size from the path, the size used and how well the
+  paths fit in metres, and per pair of windows what they disagree by. No limit is set on
+  that yet. If only one window has a path, a wrong link leaves no trace in the fit.
 - A wall that crosses the recorded camera path of the segment is left out and counted.
   Without a usable path the result is partial.
 - Only the chosen clip is used. The result is partial if the segment has more clips. The
@@ -145,8 +153,24 @@ weights on the same prepared pictures. Walls found / correct:
 Upright pictures see less to the sides, so the two tables are not a comparison of holding
 the phone upright or sideways.
 
+Windows on two of these homes, on an Intel processor (walls found / correct, and the share
+of depth within 10 cm of the truth):
+
+| Home | All at once | Windows of 16, sharing 4 | Sharing 8 |
+| --- | ---: | ---: | ---: |
+| 11000, 25 pictures | 72% / 97%, 93% | 71% / 97%, 86% | 71% / 97% |
+| 11001, 36 pictures | 72% / 83%, 74% | 51% / 56%, 60% | 51% / 58% |
+
+Windows are for clips that do not fit otherwise, not a better default. In 11001 their
+depth is about 4% too long, which moves two long walls 23 and 24 cm off. The score
+accepts 15 cm, so they count as not found.
+
 **Small depth errors move the result a lot.** Preparing the same decoded pictures with the
 original package changes the depth of 11002 by 0.9% (typical) and gives 65% / 88%. Making
 all depth in 11001 0.5% longer gives 79% / 91%, and 2% shorter gives 43% / 47%, while 4%
-longer still gives 80% / 92%. The wall step tolerates depth that is slightly long, not
-depth that is slightly short.
+longer still gives 80% / 92%. On another processor the same home gives 72% / 83%, and
+0.1% longer depth 79% / 92%.
+
+Much of that is the score. It accepts a wall within 15 cm. On the Intel processor one 3.5 m
+wall is 15.1 cm off, and 14.2 cm with 0.5% longer depth, so the percentages jump when a long
+wall crosses that line. They do not show that the wall step itself is unstable.
