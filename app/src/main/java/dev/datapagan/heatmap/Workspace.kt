@@ -34,6 +34,9 @@ import dev.datapagan.heatmap.plan.SelectionPanel
 import dev.datapagan.heatmap.plan.erased
 import dev.datapagan.heatmap.plan.snap
 import dev.datapagan.heatmap.plan.withoutEstimates
+import dev.datapagan.heatmap.rendering.Raster
+import dev.datapagan.heatmap.rendering.compare
+import dev.datapagan.heatmap.rendering.heat
 import dev.datapagan.heatmap.viewer.ModelStyle
 import dev.datapagan.heatmap.viewer.ModelViewer
 import dev.datapagan.heatmap.viewer.ModelViewerInput

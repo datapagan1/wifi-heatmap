@@ -1,11 +1,11 @@
 package dev.datapagan.heatmap.overlay
 
-import dev.datapagan.heatmap.Field
 import dev.datapagan.heatmap.Layer
 import dev.datapagan.heatmap.Pt
 import dev.datapagan.heatmap.Sample
 import dev.datapagan.heatmap.Wall
-import dev.datapagan.heatmap.fieldReach
+import dev.datapagan.heatmap.rendering.Field
+import dev.datapagan.heatmap.rendering.fieldReach
 import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext

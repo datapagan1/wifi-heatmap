@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
 import dev.datapagan.heatmap.plan.Legend
 import dev.datapagan.heatmap.plan.PlanCanvas
+import dev.datapagan.heatmap.rendering.heat
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test

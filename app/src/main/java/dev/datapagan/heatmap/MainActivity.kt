@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dagger.hilt.android.AndroidEntryPoint
 import dev.datapagan.heatmap.network.Diagnostics
+import dev.datapagan.heatmap.rendering.importPlan
 import kotlinx.coroutines.*
 
 @AndroidEntryPoint

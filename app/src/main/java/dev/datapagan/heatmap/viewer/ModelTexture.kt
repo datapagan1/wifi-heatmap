@@ -8,7 +8,7 @@ import dev.datapagan.heatmap.Floor
 import dev.datapagan.heatmap.Layer
 import dev.datapagan.heatmap.Pt
 import dev.datapagan.heatmap.Survey
-import dev.datapagan.heatmap.heat
+import dev.datapagan.heatmap.rendering.heat
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers

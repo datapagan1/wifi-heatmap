@@ -7,6 +7,8 @@ import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import androidx.test.core.app.ApplicationProvider
+import dev.datapagan.heatmap.rendering.load
+import dev.datapagan.heatmap.rendering.loadPdf
 import java.io.ByteArrayOutputStream
 import java.io.File
 import org.junit.Assert.assertEquals

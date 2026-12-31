@@ -19,6 +19,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
 import dev.datapagan.heatmap.plan.Legend
 import dev.datapagan.heatmap.plan.PlanCanvas
+import dev.datapagan.heatmap.rendering.Field
+import dev.datapagan.heatmap.rendering.compare
+import dev.datapagan.heatmap.rendering.heat
+import dev.datapagan.heatmap.rendering.png
 import java.io.ByteArrayOutputStream
 import kotlin.math.min
 import kotlin.math.roundToInt

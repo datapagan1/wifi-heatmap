@@ -23,6 +23,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.ViewModelProvider
 import dev.datapagan.heatmap.network.Diagnostics
+import dev.datapagan.heatmap.rendering.png
 import java.io.ByteArrayOutputStream
 import java.io.StringWriter
 import java.util.UUID

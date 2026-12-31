@@ -1,10 +1,16 @@
-package dev.datapagan.heatmap
+package dev.datapagan.heatmap.rendering
 
 import android.content.ContentResolver
 import android.graphics.*
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import dev.datapagan.heatmap.Floor
+import dev.datapagan.heatmap.Layer
+import dev.datapagan.heatmap.Pt
+import dev.datapagan.heatmap.Survey
+import dev.datapagan.heatmap.bandLabel
+import dev.datapagan.heatmap.filteredByBand
 import java.io.File
 import java.io.OutputStream
 import kotlin.math.*

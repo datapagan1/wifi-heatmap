@@ -6,6 +6,7 @@ import dev.datapagan.heatmap.overlay.FloorSignalReading
 import dev.datapagan.heatmap.overlay.FloorSignalTile
 import dev.datapagan.heatmap.overlay.floorSignalTile
 import dev.datapagan.heatmap.overlay.floorTileCenter
+import dev.datapagan.heatmap.rendering.Field
 import kotlin.math.floor
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals

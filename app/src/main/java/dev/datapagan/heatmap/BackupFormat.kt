@@ -2,6 +2,7 @@ package dev.datapagan.heatmap
 
 import android.graphics.BitmapFactory
 import dev.datapagan.heatmap.network.withIdentifiers
+import dev.datapagan.heatmap.rendering.MAX_PLAN_EDGE
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.util.zip.ZipInputStream

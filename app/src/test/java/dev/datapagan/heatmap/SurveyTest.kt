@@ -1,5 +1,6 @@
 package dev.datapagan.heatmap
 
+import dev.datapagan.heatmap.rendering.Field
 import java.io.*
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
