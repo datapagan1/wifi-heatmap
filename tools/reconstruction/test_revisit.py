@@ -87,8 +87,8 @@ class RevisitTest(unittest.TestCase):
 
     def test_contradiction_through_a_picture_in_the_other_role(self):
         poses = [self.at(0.4 * i) for i in range(53)]
-        claimed = {(0, j): self.at(0.4 * j + 1.2) for j in (25, 26)}
-        claimed |= {(i, 51): self.at(0.4 * (51 - i) - 1.2) for i in (25, 26)}
+        claimed = {(0, j): self.at(0.4 * j + 0.9) for j in (25, 26)}
+        claimed |= {(i, 51): self.at(0.4 * (51 - i) - 0.9) for i in (25, 26)}
         groups, reasons = self.claims(poses, claimed)
         self.assertEqual(groups, 0)
         self.assertEqual({reasons[pair] for pair in claimed}, {"conflicting_matches"})
