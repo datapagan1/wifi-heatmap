@@ -149,25 +149,62 @@ def features(path, mapping, sift, *, native_size=(512, 512), native_bits=16):
     return np.array([key.pt for key in keys]), desc
 
 
-def mutual_ratio(a, b):
+EPIPOLAR_DISTANCE_PX = 2.0
+
+
+def mutual_ratio(a, b, allowed=None):
     import cv2
 
     if len(a) < 2 or len(b) < 2:
         return []
     matcher = cv2.BFMatcher(cv2.NORM_L2)
 
-    def one_direction(x, y):
+    def one_direction(x, y, mask):
+        groups = (
+            matcher.knnMatch(x, y, k=2) if mask is None else matcher.knnMatch(x, y, k=2, mask=mask)
+        )
         return {
             m.queryIdx: m.trainIdx
-            for group in matcher.knnMatch(x, y, k=2)
+            for group in groups
             if len(group) == 2
             for m, n in [group]
             if m.distance < 0.75 * n.distance
         }
 
-    forward = one_direction(a, b)
-    backward = one_direction(b, a)
+    forward = one_direction(a, b, allowed)
+    backward = one_direction(b, a, None if allowed is None else allowed.T.copy())
     return [(i, j) for i, j in forward.items() if backward.get(j) == i]
+
+
+def epipolar_candidates(left, right, k, t):
+    """Eligible descriptor pairs in shared virtual pinhole pixels, without any pose truth."""
+    import numpy as np
+
+    tx, ty, tz = t[:3, 3]
+    cross = np.array([[0, -tz, ty], [tz, 0, -tx], [-ty, tx, 0]])
+    inv = np.linalg.inv(k)
+    f = inv.T @ cross @ t[:3, :3] @ inv
+    magnitude = np.linalg.norm(f)
+    if not np.isfinite(magnitude) or magnitude == 0:
+        raise ValueError("Degenerate stereo geometry")
+    f /= magnitude
+    # SIFT is bounded by the existing feature budget. One dense mask is only
+    # host-side scratch, not retained as part of the recording or estimate.
+    a = np.column_stack((left, np.ones(len(left))))
+    b = np.column_stack((right, np.ones(len(right))))
+    right_line = a @ f.T
+    left_line = b @ f
+    error = np.abs(right_line @ b.T)
+    right_norm = np.linalg.norm(right_line[:, :2], axis=1)[:, None]
+    left_norm = np.linalg.norm(left_line[:, :2], axis=1)[None, :]
+    # An epipole has no well-defined point-to-line distance. Do not waive
+    # either direction or use a single eligible descriptor as a ratio match.
+    return (
+        (right_norm > 1e-12)
+        & (left_norm > 1e-12)
+        & (error <= EPIPOLAR_DISTANCE_PX * right_norm)
+        & (error <= EPIPOLAR_DISTANCE_PX * left_norm)
+    ).astype(np.uint8)
 
 
 def project(points, k):
@@ -279,12 +316,16 @@ def monocular_relative(previous, current, k):
     return rigid(transform), dict(matches=len(previous), inliers=int(count))
 
 
-def estimate_edges(root, indices, times, maps, t, hashes, *, load_features=features):
+def estimate_edges(
+    root, indices, times, maps, t, hashes, *, load_features=features, guided_stereo=False
+):
     """Fixed camera-only matching/gating shared across calibrated stereo inputs."""
     import cv2
     import numpy as np
 
     k = maps[0][0]
+    if guided_stereo and not np.array_equal(k, maps[1][0]):
+        raise ValueError("Guided matching requires shared virtual camera intrinsics")
     cv2.setNumThreads(1)
     cv2.setRNGSeed(20261230)
     sift = cv2.SIFT_create(nfeatures=2000)
@@ -298,7 +339,11 @@ def estimate_edges(root, indices, times, maps, t, hashes, *, load_features=featu
             hashes[str(rel)] = identity(p)
             fs.append(load_features(p, mp, sift))
         (left, ld), (right, rd) = fs
-        stereo = mutual_ratio(ld, rd)
+        stereo = (
+            mutual_ratio(ld, rd, epipolar_candidates(left, right, k, t))
+            if guided_stereo
+            else mutual_ratio(ld, rd)
+        )
         if stereo:
             i, j = np.array(stereo).T
             xyz, valid = triangulate(left[i], right[j], k, t)

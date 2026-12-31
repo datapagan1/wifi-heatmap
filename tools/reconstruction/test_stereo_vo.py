@@ -5,7 +5,10 @@ from pathlib import Path
 
 from tools.reconstruction.stereo_vo import (
     camera_index,
+    epipolar_candidates,
+    estimate_edges,
     monocular_relative,
+    mutual_ratio,
     project,
     relative_pose,
     score,
@@ -112,6 +115,131 @@ class StereoGeometryTest(unittest.TestCase):
         np.testing.assert_allclose(model[:3, :3], r, atol=1e-6)
         np.testing.assert_allclose(model[:3, 3], t / np.linalg.norm(t), atol=1e-6)
         self.assertIsNone(monocular_relative(project(p[:10], k), project(q[:10], k), k)[0])
+
+    def test_guided_stereo_excludes_impossible_descriptor_distractors(self):
+        import numpy as np
+
+        k = np.array([[190.0, 0, 255.5], [0, 190.0, 255.5], [0, 0, 1.0]])
+        t = np.eye(4)
+        t[0, 3] = -0.1
+        left = np.array([[200.0, 100.0], [230.0, 100.0], [260.0, 100.0]])
+        right = np.array([[190.0, 100.0], [220.0, 100.0], [250.0, 100.0], [190.0, 110.0]])
+        ld = np.array([[0.0, 0.0], [10.0, 0.0], [20.0, 0.0]], dtype=np.float32)
+        rd = np.array([[1.0, 0.0], [11.0, 0.0], [21.0, 0.0], [0.0, 0.0]], dtype=np.float32)
+        self.assertIn((0, 3), mutual_ratio(ld, rd))
+        allowed = epipolar_candidates(left, right, k, t)
+        self.assertEqual(allowed[:, -1].tolist(), [0, 0, 0])
+        self.assertEqual(mutual_ratio(ld, rd, allowed), [(0, 0), (1, 1), (2, 2)])
+        # Exactly one eligible candidate in each direction cannot establish
+        # descriptor distinctiveness. Do not silently drop the ratio test.
+        left[:, 1] = [100.0, 110.0, 120.0]
+        right = left.copy()
+        allowed = epipolar_candidates(left, right, k, t)
+        np.testing.assert_array_equal(allowed, np.eye(3, dtype=np.uint8))
+        self.assertEqual(mutual_ratio(ld, rd[:3], allowed), [])
+
+    def test_epipolar_mask_uses_full_calibrated_relative_transform(self):
+        import numpy as np
+        from scipy.spatial.transform import Rotation
+
+        k = np.array([[190.0, 0, 255.5], [0, 190.0, 255.5], [0, 0, 1.0]])
+        t = np.eye(4)
+        t[:3, :3] = Rotation.from_rotvec([0.11, -0.07, 0.09]).as_matrix()
+        t[:3, 3] = [-0.1, 0.02, 0.015]
+        points = np.array([[0.3, 0.2, 1.5], [-0.3, -0.1, 2.3], [0.2, -0.4, 3.0]])
+        left = project(points, k)
+        right = project(points @ t[:3, :3].T + t[:3, 3], k)
+        other = project(2 * points @ t[:3, :3].T + t[:3, 3], k)
+        tangent = other - right
+        normal = np.column_stack((-tangent[:, 1], tangent[:, 0]))
+        normal /= np.linalg.norm(normal, axis=1)[:, None]
+        np.testing.assert_array_equal(epipolar_candidates(left, right, k, t).diagonal(), [1, 1, 1])
+        np.testing.assert_array_equal(
+            epipolar_candidates(left, right + 3 * normal, k, t).diagonal(), [0, 0, 0]
+        )
+        with self.assertRaisesRegex(ValueError, "Degenerate"):
+            epipolar_candidates(left, right, k, np.eye(4))
+
+    def test_guided_matching_feeds_existing_metric_gates_without_changing_them(self):
+        import numpy as np
+
+        k = np.array([[190.0, 0, 255.5], [0, 190.0, 255.5], [0, 0, 1.0]])
+        t = np.eye(4)
+        t[0, 3] = -0.1
+        left = np.array(
+            [[x, y] for y in range(100, 160, 10) for x in range(180, 260, 20)], dtype=float
+        )
+        depth = np.linspace(1.5, 3.0, len(left))
+        points = np.column_stack(((left - k[:2, 2]) * depth[:, None] / 190.0, depth))
+        right = project(points + t[:3, 3], k)
+        ld = np.eye(len(left), 128, dtype=np.float32) * 10
+        rd = np.vstack((ld + 0.1, ld))
+        wrong = right + [0.0, 5.0]
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            indices = [{1: "1.png", 2: "2.png"}] * 2
+            for camera in ("cam0", "cam1"):
+                folder = root / "mav0" / camera / "data"
+                folder.mkdir(parents=True)
+                for name in indices[0].values():
+                    (folder / name).write_bytes(b"synthetic feature fixture")
+
+            def load(path, _mapping, _sift):
+                return (
+                    (left, ld)
+                    if path.parent.parent.name == "cam0"
+                    else (np.vstack((right, wrong)), rd)
+                )
+
+            maps = [(k,), (k,)]
+            base = estimate_edges(root, indices, [1, 2], maps, t, {}, load_features=load)
+            guided = estimate_edges(
+                root, indices, [1, 2], maps, t, {}, load_features=load, guided_stereo=True
+            )
+        self.assertEqual(base[0]["previous_stereo_points"], 0)
+        self.assertEqual(guided[0]["previous_stereo_points"], len(left))
+        np.testing.assert_allclose(
+            guided[0]["transform_current_from_previous"], np.eye(4), atol=1e-5
+        )
+
+    def test_same_line_repeated_descriptors_can_create_wrong_metric_depth(self):
+        import numpy as np
+
+        k = np.array([[190.0, 0, 255.5], [0, 190.0, 255.5], [0, 0, 1.0]])
+        t = np.eye(4)
+        t[0, 3] = -0.1
+        left = np.array([[210.0, 100.0], [250.0, 100.0], [290.0, 100.0], [330.0, 100.0]])
+        right = left - [9.5, 0.0]
+        # Four points at 2 m. The first two repeated patterns are confused
+        # on the very same epipolar line; two off-line descriptor rivals
+        # make the unrestricted ratio reject these ambiguous associations.
+        ld = np.array([[0.0, 0.0], [10.0, 0.0], [20.0, 0.0], [30.0, 0.0]], dtype=np.float32)
+        rd = np.array(
+            [[10.1, 0.0], [0.1, 0.0], [20.1, 0.0], [30.1, 0.0], [0.11, 0.0], [10.11, 0.0]],
+            dtype=np.float32,
+        )
+        right = np.vstack((right, right[:2] + [0.0, 10.0]))
+        guided = epipolar_candidates(left, right, k, t)
+        base_pairs = mutual_ratio(ld, rd)
+        guided_pairs = mutual_ratio(ld, rd, guided)
+        self.assertEqual(base_pairs, [(2, 2), (3, 3)])
+        self.assertEqual(guided_pairs, [(0, 1), (1, 0), (2, 2), (3, 3)])
+
+        def depths(pairs):
+            i, j = np.asarray(pairs).T
+            xyz, valid = triangulate(left[i], right[j], k, t)
+            wrong = int(np.count_nonzero(np.abs(xyz[:, 2] - 2.0) > 0.1))
+            self.assertEqual(wrong, int(np.count_nonzero(i[valid] != j[valid])))
+            return len(xyz), wrong
+
+        self.assertEqual(depths(base_pairs), (2, 0))
+        # One swapped match is behind the camera and rejected; the other
+        # passes every physical gate, but is a wrong depth (1/3).
+        self.assertEqual(depths(guided_pairs), (3, 1))
+        duplicated = rd.copy()
+        duplicated[:2] = [0.0, 0.0]
+        self.assertNotIn((0, 0), mutual_ratio(ld, duplicated, guided))
+        self.assertNotIn((0, 1), mutual_ratio(ld, duplicated, guided))
 
     def test_scoring_never_chains_across_failed_edge(self):
         import numpy as np

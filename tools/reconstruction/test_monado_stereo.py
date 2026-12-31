@@ -6,6 +6,7 @@ from pathlib import Path
 
 from tools.reconstruction.monado_stereo import (
     calibration,
+    estimate,
     radial_limit,
     selected_grid,
     virtual_camera,
@@ -91,6 +92,34 @@ class MonadoCalibrationTest(unittest.TestCase):
             self.assertEqual(d.shape, (0, 128))
             with self.assertRaises(ValueError):
                 features(image, mapping, cv2.SIFT_create())
+            # Exercise the actual estimator boundary on native luma with
+            # no features. The default envelope stays unchanged and only
+            # the explicit research variant records its matcher settings.
+            epoch = 8_464_472_362_231
+            times = [epoch + i * 1_000_000_000 // 30 for i in range(32)]
+            offset = 1626959
+            for camera in ("cam0", "cam1"):
+                folder = Path(tmp) / "mav0" / camera
+                (folder / "data").mkdir(parents=True)
+                (folder / "data.csv").write_text(
+                    "#timestamp [ns],filename\n"
+                    + "\n".join(f"{time},{time + offset}.png" for time in times)
+                )
+                for time in times:
+                    (folder / "data" / f"{time + offset}.png").write_bytes(image.read_bytes())
+            kwargs = dict(filename_offset_ns=offset, start_seconds=0, duration_seconds=1)
+            baseline = estimate(tmp, p, **kwargs)
+            guided = estimate(tmp, p, **kwargs, guided_stereo=True)
+            self.assertEqual(len(baseline["edges"]), 4)
+            self.assertEqual(
+                guided.pop("stereo_matching"),
+                dict(
+                    method="epipolar_guided_mutual_ratio",
+                    max_symmetric_point_line_distance_px=2.0,
+                    ratio=0.75,
+                ),
+            )
+            self.assertEqual(baseline, guided)
             data["value0"]["cam_time_offset_ns"] = 1
             p.write_text(json.dumps(data))
             with self.assertRaises(ValueError):

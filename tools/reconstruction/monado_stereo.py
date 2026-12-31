@@ -10,7 +10,13 @@ from functools import partial
 from pathlib import Path
 
 from tools.evaluation.tumvi_drift_shape import drift_shape, prediction_only
-from tools.reconstruction.stereo_vo import camera_index, estimate_edges, features, rigid
+from tools.reconstruction.stereo_vo import (
+    EPIPOLAR_DISTANCE_PX,
+    camera_index,
+    estimate_edges,
+    features,
+    rigid,
+)
 from tools.reconstruction.tumvi import IMU_HEADER, POSE_HEADER, identity, read_csv
 from tools.reconstruction.tumvi_relative import (
     initialize,
@@ -142,7 +148,15 @@ def virtual_camera(camera):
     return k, mx, my, valid
 
 
-def estimate(root, calib_path, *, filename_offset_ns, start_seconds=5, duration_seconds=120):
+def estimate(
+    root,
+    calib_path,
+    *,
+    filename_offset_ns,
+    start_seconds=5,
+    duration_seconds=120,
+    guided_stereo=False,
+):
     import cv2
     import numpy as np
 
@@ -162,12 +176,13 @@ def estimate(root, calib_path, *, filename_offset_ns, start_seconds=5, duration_
         t,
         hashes,
         load_features=partial(features, native_size=(640, 480), native_bits=8),
+        guided_stereo=guided_stereo,
     )
     if calib_hash != identity(calib_path) or any(
         identity(root / p) != sha for p, sha in hashes.items()
     ):
         raise ValueError("Source changed during camera-only replay")
-    return dict(
+    result = dict(
         schema_version=1,
         coordinate_frame="left camera",
         calibration_sha256=calib_hash,
@@ -186,6 +201,13 @@ def estimate(root, calib_path, *, filename_offset_ns, start_seconds=5, duration_
         ),
         caveat="Monado calibrated Odyssey+ stereo, relative edges share images; no absolute pose observations.",
     )
+    if guided_stereo:
+        result["stereo_matching"] = dict(
+            method="epipolar_guided_mutual_ratio",
+            max_symmetric_point_line_distance_px=EPIPOLAR_DISTANCE_PX,
+            ratio=0.75,
+        )
+    return result
 
 
 def evaluate(estimate_path, imu_path, mocap_path, calib_path):
@@ -234,6 +256,7 @@ def main():
     a.add_argument("--filename-offset-ns", type=int, required=True)
     a.add_argument("--start-seconds", type=int, default=5)
     a.add_argument("--duration-seconds", type=int, default=120)
+    a.add_argument("--epipolar-guided-stereo", action="store_true")
     b = cmd.add_parser("score")
     b.add_argument("estimate", type=Path)
     b.add_argument("imu", type=Path)
@@ -248,6 +271,7 @@ def main():
             filename_offset_ns=args.filename_offset_ns,
             start_seconds=args.start_seconds,
             duration_seconds=args.duration_seconds,
+            guided_stereo=args.epipolar_guided_stereo,
         )
         if args.action == "estimate"
         else evaluate(args.estimate, args.imu, args.mocap, args.calibration)
