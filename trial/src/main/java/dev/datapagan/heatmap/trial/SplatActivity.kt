@@ -109,16 +109,13 @@ class SplatActivity : Activity() {
             if (results.exists()) results.readText()
             else
                 "This trains a 3D view of a bundled, made-up home. Leaving this screen ends the run.\n"
-        ready(!Splat.working.get())
-        // A copy of an earlier screen goes on in this process.
-        if (Splat.working.get())
-            thread {
-                while (Splat.working.get()) Thread.sleep(SECOND)
-                runOnUiThread { ready(true) }
-            }
+        ready()
     }
 
-    private fun ready(yes: Boolean) {
+    /** Looks again until the work of this process is over, also that of an earlier screen. */
+    private fun ready() {
+        val yes = !Splat.working.get()
+        if (!yes) text.postDelayed(::ready, SECOND)
         choose.isEnabled = yes
         val can = yes && !Splat.used && library.exists()
         start.forEachIndexed { i, button ->
@@ -138,8 +135,8 @@ class SplatActivity : Activity() {
     }
 
     private fun busy(show: (String) -> Unit, task: () -> String) {
-        check(Splat.working.compareAndSet(false, true))
-        ready(false)
+        if (!Splat.working.compareAndSet(false, true)) return
+        ready()
         thread {
             // Any failure is a result of this measurement.
             @Suppress("TooGenericExceptionCaught")
@@ -151,16 +148,18 @@ class SplatActivity : Activity() {
                 }
             show("$result\n")
             progress.clear()
-            Splat.working.set(false)
+            // Work begins and ends on the main thread, so that no button sees half of it.
             runOnUiThread {
+                Splat.working.set(false)
                 training = false
-                ready(true)
+                ready()
                 if (Splat.used) say("For another run, go back and open this screen again")
             }
         }
     }
 
     private fun train(steps: Int) {
+        if (Splat.working.get()) return ready()
         training = true
         busy(::keep) {
             val run = TrialRun(Process.myPid(), System.currentTimeMillis())

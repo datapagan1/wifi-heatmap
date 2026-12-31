@@ -15,6 +15,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -46,7 +47,7 @@ class SplatActivityTest {
         val end = System.nanoTime() + 20_000_000_000
         do {
             Thread.sleep(20)
-            ShadowLooper.idleMainLooper()
+            ShadowLooper.idleMainLooper(1, TimeUnit.SECONDS)
         } while (!button("Choose").isEnabled && System.nanoTime() < end)
         return shown()
     }
@@ -147,6 +148,11 @@ class SplatActivityTest {
         copying.pause().stop()
         val second = open()
         val actions = listOf("Choose", "Train 100", "Train 500", "Save").map { second.button(it) }
+        assertTrue(actions.none { it.isEnabled })
+        // Neither an old button nor a look in between may start or unlock anything.
+        actions[1].isEnabled = true
+        actions[1].performClick()
+        ShadowLooper.idleMainLooper(5, TimeUnit.SECONDS)
         assertTrue(actions.none { it.isEnabled })
         // A file made by the picker before the copy began.
         second.saved(Uri.parse("content://trial/late.ply"))
