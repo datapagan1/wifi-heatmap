@@ -91,3 +91,32 @@ result stays provisional pending user review.
 
 References: [Park et al., probabilistic surfel fusion](https://openaccess.thecvf.com/content_ICCV_2017_workshops/papers/w35/Park_Probabilistic_Surfel_Fusion_ICCV_2017_paper.pdf),
 [Rosinol et al., probabilistic volumetric fusion](https://arxiv.org/abs/2210.01276).
+
+## Locked real-sensor diagnostic (CID-SIMS)
+
+```sh
+OPENBLAS_NUM_THREADS=1 python3 -m tools.evaluation.cid_sims_surfel /private/apartment1_2 /private/surfel-output
+```
+
+As predeclared in issue #239, this repeats the [native depth benchmark](reconstruction-cid-sims-native.md)
+with the exact same 44 selected frames, calibrated native rays and published
+camera-to-world poses. Fixed native sampling grid at u,v = 16,48,…, stride
+32 pixels; ordinary central differences at ±2 pixels estimate the normal
+using four valid neighbours within 10 cm of centre depth. Orient normals
+toward the camera. The illustrative covariance propagates one native pixel
+standard deviation through the calibrated inverse-ray derivative, axial
+depth noise σ = 0.01 + 0.003z² m, and world translation/rotation uncertainty
+2 cm / 0.5 degrees. Inverse-ray derivatives use central differences at ±1
+pixel. Do not treat this heuristic as calibrated camera or GT uncertainty.
+Identical existing association gates are used for independent and CI maps.
+
+Outputs are private arrays of identical eligible raw samples,
+independent and CI all/supported (at least two observations), and the
+source hash, pose basis, counts and uncertainty report. Recovered data gave
+6,468 eligible observations; independent 5,755 all / 441 supported, CI
+5,754 all / 439 supported. Median supported normal standard deviation
+was 1.78 cm independent and 2.53 cm CI, not verified error. Sparse
+association overlap and low robot viewpoint limit all comparisons.
+The independent laser score is a separate step, with no spatial trimming,
+fit, or confidence fabrication. No original data or derivative geometry
+is distributed.

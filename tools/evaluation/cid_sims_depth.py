@@ -282,6 +282,7 @@ def reconstruct(root, metadata, selected):
         retained_centroids=len(points),
         bounds_m=[points.min(axis=0).tolist(), points.max(axis=0).tolist()],
         pose_basis="publisher camera-to-world interpolation; no alignment/refit",
+        pose_source="https://cid-sims.github.io/groundtruth/index.html",
     )
     return points, result
 
