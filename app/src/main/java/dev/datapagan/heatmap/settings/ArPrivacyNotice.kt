@@ -1,4 +1,4 @@
-package dev.datapagan.heatmap
+package dev.datapagan.heatmap.settings
 
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton

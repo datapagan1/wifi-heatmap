@@ -31,6 +31,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dagger.hilt.android.AndroidEntryPoint
 import dev.datapagan.heatmap.network.Diagnostics
 import dev.datapagan.heatmap.rendering.importPlan
+import dev.datapagan.heatmap.settings.ArPrivacyNotice
+import dev.datapagan.heatmap.settings.BugReportPage
+import dev.datapagan.heatmap.settings.LightWalkSetting
+import dev.datapagan.heatmap.settings.NoticesPage
+import dev.datapagan.heatmap.settings.SettingsAppearance
+import dev.datapagan.heatmap.settings.SettingsPrivacy
 import kotlinx.coroutines.*
 
 @AndroidEntryPoint

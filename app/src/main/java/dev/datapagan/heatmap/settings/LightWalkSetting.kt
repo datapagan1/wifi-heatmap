@@ -1,8 +1,10 @@
-package dev.datapagan.heatmap
+package dev.datapagan.heatmap.settings
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import dev.datapagan.heatmap.Prefs
+import dev.datapagan.heatmap.Toggle
 
 @Suppress("FunctionNaming") // Compose UI entry points use PascalCase.
 @Composable

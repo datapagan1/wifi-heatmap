@@ -16,6 +16,10 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.ViewModelProvider
+import dev.datapagan.heatmap.settings.MAX_ISSUE_URL_CHARS
+import dev.datapagan.heatmap.settings.MAX_REPORT_CHARS
+import dev.datapagan.heatmap.settings.bugReportTemplate
+import dev.datapagan.heatmap.settings.issueUrl
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

@@ -1,4 +1,4 @@
-package dev.datapagan.heatmap
+package dev.datapagan.heatmap.settings
 
 import android.os.Build
 import androidx.compose.material3.MaterialTheme
@@ -6,6 +6,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
+import dev.datapagan.heatmap.Choices
+import dev.datapagan.heatmap.Page
+import dev.datapagan.heatmap.Prefs
+import dev.datapagan.heatmap.Toggle
 
 @Suppress("FunctionNaming")
 @Composable

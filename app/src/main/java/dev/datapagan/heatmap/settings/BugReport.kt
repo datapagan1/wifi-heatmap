@@ -1,4 +1,4 @@
-package dev.datapagan.heatmap
+package dev.datapagan.heatmap.settings
 
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -23,6 +23,11 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.core.net.toUri
+import dev.datapagan.heatmap.Header
+import dev.datapagan.heatmap.PageColumn
+import dev.datapagan.heatmap.WalkSupport
+import dev.datapagan.heatmap.knownDepthSupport
+import dev.datapagan.heatmap.knownWalkSupport
 
 // Keeps the saved draft well inside Android's saved-state size limit.
 internal const val MAX_REPORT_CHARS = 20_000
