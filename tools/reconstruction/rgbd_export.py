@@ -16,7 +16,7 @@ import tempfile
 from functools import lru_cache
 from pathlib import Path
 
-from tools.reconstruction import rgbd_chain, rgbd_odometry
+from tools.reconstruction import rgbd_chain, rgbd_odometry, stereo_vo
 
 ARCHIVE_SHA256 = "5ace47a1d2e53696bc939a84999293a04a7226958e848a609666691fd3cc38da"
 ARCHIVE_BYTES = 782381450
@@ -38,13 +38,13 @@ def tools_revision():
     root = Path(__file__).resolve().parents[2]
     files = [
         str(Path(source).resolve().relative_to(root))
-        for source in (rgbd_chain.__file__, rgbd_odometry.__file__, __file__)
+        for source in (rgbd_chain.__file__, rgbd_odometry.__file__, stereo_vo.__file__, __file__)
     ]
     sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
     if not re.fullmatch(r"[a-f0-9]{40}|[a-f0-9]{64}", sha):
         raise ValueError("Invalid tools Git revision")
     subprocess.run(["git", "diff", "HEAD", "--quiet", "--", *files], cwd=root, check=True)
-    # A diff cannot detect an untracked file. Require all three to exist in HEAD.
+    # A diff cannot detect an untracked file. Require all four to exist in HEAD.
     for file in files:
         subprocess.run(["git", "cat-file", "-e", f"HEAD:{file}"], cwd=root, check=True)
     return sha
@@ -223,7 +223,7 @@ def export_fr1(archive, output):
                 tools_commit=revision,
                 implementation_sha256={
                     Path(module.__file__).name: digest(module.__file__)
-                    for module in (rgbd_chain, rgbd_odometry)
+                    for module in (rgbd_chain, rgbd_odometry, stereo_vo)
                 }
                 | {Path(__file__).name: digest(__file__)},
                 opencv_version=cv2.__version__,
