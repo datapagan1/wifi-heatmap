@@ -34,15 +34,22 @@ on the processor with four threads. No graphics or AI chip is used.
 | `s364_back_f_q8.onnx` | `5e350ec5ed8283a45b223f39e7f6cd37c0eef67ca2d4d9aa67fe1110719979a1` |
 | `s364_head_f_q8.onnx` | `7b8224c1b772df7901f30dda6475b9598867624609db5045639e0f6d3c99e303` |
 
-The files are not in the repository or the app. ONNX Runtime 1.32.0 is in the app
+The files are not in the repository or the app;
+`docs/developer/reconstruction-learned-depth.md` explains how to export them. ONNX Runtime 1.32.0 is in the app
 under the MIT licence. Its licence and third-party notices are bundled.
 
 The bundled input is the synthetic home `random-11000`: 25 pictures one below
 the other in `pictures.png`, camera positions and lens values in `cameras.f32`,
 and in `reference-depth.f32` the depth a computer found for every eighth pixel.
-The app compares its own result with that reference. This checks that the phone
-computes the same thing. It says nothing about accuracy in a real home, and the
-app draws no walls.
+The app compares its own result with that reference. Processors round
+differently, so a small difference is normal; the app shows it and does not
+judge it. It says nothing about accuracy in a real home, and the app draws no
+walls.
+
+| Processor | Typical difference | Largest |
+| --- | --- | --- |
+| Intel Xeon, which made the reference | 0.000% | 0.000% |
+| AMD EPYC 9V74 | 0.157% | 2.968% |
 
 ## Test it on a computer
 
@@ -52,4 +59,5 @@ The same code runs without a phone:
 ./gradlew :trial:testDebugUnitTest -PtrialNetworks=/folder/with/both/files
 ```
 
-Without the property, the three tests that need the files are skipped.
+The tests require usable depth and print the difference. Without the property,
+the three tests that need the files are skipped.
