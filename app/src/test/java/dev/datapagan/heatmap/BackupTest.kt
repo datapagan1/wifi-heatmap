@@ -10,6 +10,12 @@ import android.os.Bundle
 import android.os.Looper
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import dev.datapagan.heatmap.backup.Locked
+import dev.datapagan.heatmap.backup.backup
+import dev.datapagan.heatmap.backup.backupName
+import dev.datapagan.heatmap.backup.generatedPassphrase
+import dev.datapagan.heatmap.backup.restore
+import dev.datapagan.heatmap.backup.unlock
 import dev.datapagan.heatmap.network.networkLabel
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream

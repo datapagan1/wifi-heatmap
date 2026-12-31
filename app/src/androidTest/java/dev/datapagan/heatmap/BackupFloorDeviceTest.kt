@@ -6,6 +6,9 @@ import android.graphics.Color
 import android.net.Uri
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
+import dev.datapagan.heatmap.backup.Locked
+import dev.datapagan.heatmap.backup.backup
+import dev.datapagan.heatmap.backup.restore
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File

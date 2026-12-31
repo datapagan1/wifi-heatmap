@@ -29,6 +29,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dagger.hilt.android.AndroidEntryPoint
+import dev.datapagan.heatmap.backup.BackupPage
+import dev.datapagan.heatmap.backup.RestoreButton
+import dev.datapagan.heatmap.backup.UnlockPage
 import dev.datapagan.heatmap.capture.RecordingNotice
 import dev.datapagan.heatmap.network.Diagnostics
 import dev.datapagan.heatmap.rendering.importPlan
