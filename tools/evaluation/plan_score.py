@@ -77,6 +77,69 @@ def score_length(source, target, tolerance, angle_deg, spacing):
     return dict(total_m=total, matched_m=found, fraction=found / total if total else None)
 
 
+# Fixed diagnostic thresholds; do not choose a cutoff after inspecting results.
+WALL_TOLERANCES_M = (0.05, 0.10, 0.15, 0.20, 0.30)
+
+
+def wall_distance_profile(source, target, angle_deg, spacing):
+    """Directed length-weighted nearest finite, angle-compatible wall distances.
+
+    The 30 cm matched-distance summary is conditional on the represented length
+    within that radius. Unmatched length remains in every coverage denominator.
+    """
+    totals = [0.0] * len(WALL_TOLERANCES_M)
+    total = eligible = weighted = matched_weighted = 0.0
+    per_wall = []
+    cosine = math.cos(math.radians(angle_deg))
+    for line in source:
+        candidates = [other for other in target if alignment(line, other) >= cosine]
+        length = supported = distance_sum = matched = matched_sum = 0.0
+        for point, weight in samples(line, spacing):
+            length += weight
+            total += weight
+            if not candidates:
+                continue
+            nearest = min(distance(point, other) for other in candidates)
+            supported += weight
+            distance_sum += weight * nearest
+            for i, tolerance in enumerate(WALL_TOLERANCES_M):
+                if nearest <= tolerance:
+                    totals[i] += weight
+            if nearest <= WALL_TOLERANCES_M[-1]:
+                matched += weight
+                matched_sum += weight * nearest
+        eligible += supported
+        weighted += distance_sum
+        matched_weighted += matched_sum
+        per_wall.append(
+            dict(
+                wall=line,
+                total_m=length,
+                angle_eligible_m=supported,
+                mean_nearest_distance_m=distance_sum / supported if supported else None,
+                matched_within_30cm_m=matched,
+                mean_matched_distance_m=matched_sum / matched if matched else None,
+            )
+        )
+    return dict(
+        thresholds=[
+            dict(
+                tolerance_m=tolerance,
+                total_m=total,
+                matched_m=found,
+                fraction=found / total if total else None,
+            )
+            for tolerance, found in zip(WALL_TOLERANCES_M, totals)
+        ],
+        total_m=total,
+        angle_eligible_m=eligible,
+        mean_nearest_distance_m=weighted / eligible if eligible else None,
+        matched_within_30cm_m=totals[-1],
+        mean_matched_distance_m=matched_weighted / totals[-1] if totals[-1] else None,
+        walls=per_wall,
+    )
+
+
 def door_error(a, b):
     return min(
         max(math.dist(a[0], b[0]), math.dist(a[1], b[1])),
@@ -134,6 +197,8 @@ def plan_report(
     tolerance=0.15,
     angle_deg=15,
     spacing=0.025,
+    *,
+    wall_profile=False,
 ):
     if not (
         math.isfinite(tolerance)
@@ -169,7 +234,7 @@ def plan_report(
     crossings = [wall for wall in pw if any(crosses(wall, path) for path in route_segments)]
     predicted_length = sum(math.dist(*wall) for wall in pw)
     truth_length = sum(math.dist(*wall) for wall in tw)
-    return dict(
+    report = dict(
         tolerance_m=tolerance,
         angle_tolerance_deg=angle_deg,
         sample_spacing_m=spacing,
@@ -181,6 +246,12 @@ def plan_report(
         opening_obstruction=obstructed,
         path_crossing_walls=len(crossings),
     )
+    if wall_profile:
+        report["wall_distance_profile"] = dict(
+            precision=wall_distance_profile(pw, tw, angle_deg, spacing),
+            recall=wall_distance_profile(tw, pw, angle_deg, spacing),
+        )
+    return report
 
 
 def main():
@@ -193,6 +264,9 @@ def main():
     )
     parser.add_argument("--tolerance", type=float, default=0.15)
     parser.add_argument("--angle", type=float, default=15)
+    parser.add_argument(
+        "--wall-profile", action="store_true", help="add fixed wall distance diagnostics"
+    )
     args = parser.parse_args()
     payload = (args.fixture / "fixture.json").read_bytes()
     fixture = json.loads(payload)
@@ -207,6 +281,7 @@ def main():
         plan["doors_xz_m"],
         args.tolerance,
         args.angle,
+        wall_profile=args.wall_profile,
     )
     print(
         json.dumps(
