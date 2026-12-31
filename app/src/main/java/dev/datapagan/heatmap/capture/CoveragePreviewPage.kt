@@ -15,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -32,7 +33,7 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun CoveragePreviewPage(source: File, uri: Uri, back: () -> Unit) {
     val resolver = LocalContext.current.contentResolver
-    var band by remember(source, uri) { mutableIntStateOf(0) }
+    var band by rememberSaveable(source, uri) { mutableIntStateOf(0) }
     var result by remember(source, uri, band) { mutableStateOf<ReadCoveragePackage?>(null) }
     var loading by remember(source, uri, band) { mutableStateOf(true) }
     LaunchedEffect(source, uri, band) {
