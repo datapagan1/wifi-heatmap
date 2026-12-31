@@ -33,6 +33,7 @@ export default defineConfig({
           {label: 'Real-photo evaluation', slug: 'developer/reconstruction-real-data'},
           {label: 'CID-SIMS native depth', slug: 'developer/reconstruction-cid-sims-native'},
           {label: 'RGB plane sweep', slug: 'developer/reconstruction-plane-sweep'},
+          {label: 'Learned depth for phones', slug: 'developer/reconstruction-learned-depth'},
           {label: 'Covariance-aware surfels', slug: 'developer/reconstruction-surfel-filter'},
           {label: 'Wall proposals', slug: 'developer/reconstruction-wall-proposals'},
           {label: 'Walls from observed height', slug: 'developer/reconstruction-observed-walls'},
