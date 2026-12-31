@@ -278,3 +278,35 @@ are still necessary. The reported historical scores and NIS counters exactly
 match the previous locked runs; the independent instrumented diagnostic
 report was repeated byte-identically (SHA-256
 `09958c9372b7156751a55aadc1182de91c6dcb56ecbcace82dd8ffa637e60b5f`).
+
+## Real trajectory drift-shape audit
+
+The [development protocol in #239](https://github.com/datapagan1/wifi-heatmap/issues/239#issuecomment-8255570233)
+reuses the exact fixed room1/room2/room3 camera+IMU windows above to
+characterize error **shape**, not to claim new validation or a phone drift
+distribution. It leaves all original estimator parameters unchanged.
+
+```sh
+python3 -m tools.evaluation.tumvi_drift_shape room1-visual.json \
+  mav0/imu0/data.csv mav0/mocap0/data.csv --out /tmp/room1-shape.json
+```
+
+The same initial mocap prefix, camera-only metric chain, inertial replay and
+three relative ESKF configurations are retained. The scorer acts only after
+the full predictions have been made. It reports no full-chain metrics for
+an incomplete camera chain, and does not fit alignment or scale.
+Position errors are estimated minus reference in the original world frame;
+rotation errors are the world-frame SO(3) logarithm of estimated orientation
+times reference transpose, projected onto the fixed initialized up direction
+for a signed heading-like component (not an Euler yaw determination).
+Post-initialization RMS, peak, endpoint and quarter-path components, adjacent
+changes, error correlation and peak/end ratio characterize the trajectory.
+The linear endpoint interpolation residual uses reference error for a
+**diagnostic decomposition only**, never to correct predictions. A small
+endpoint is not evidence that the whole path was good. The correlation is
+descriptive and not a causal model or calibrated independent measurement.
+Full per-timestamp error arrays and source digests accompany results.
+
+The lab stereo rig provides metric constraints a monocular phone lacks,
+and the three clips are short and previously used. This cannot determine
+actual ARCore error shape or justify an automated same-mark correction.
