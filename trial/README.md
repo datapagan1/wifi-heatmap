@@ -90,7 +90,17 @@ A Galaxy S24+ (SM-S926B, Android 17) with the original, all in one process:
 | 16 | 18.9 s | 4516 MB | 0.213% / 11.503% |
 
 It grows as on a computer without the block-wise path. The app closed with 25,
-most likely for lack of memory. block128 has not run on a phone yet.
+most likely for lack of memory. The same phone with block128, two runs:
+
+| Pictures | Time | Highest memory (RSS) | Typical / largest difference |
+| ---: | ---: | ---: | ---: |
+| 4 | 3.6 s, 5.1 s | 950 MB, 952 MB | 0.425% / 6.857% |
+| 8 | 7.2 s, 8.6 s | 1305 MB, 1305 MB | 0.262% / 6.053% |
+| 16 | 19.2 s, 24.7 s | 2286 MB, 2285 MB | 0.213% / 11.503% |
+| 25 | 57.4 s, 57.2 s | 3235 MB, 3244 MB | 0.379% / 10.881% |
+
+Android reported no heat in any run. This is one phone with simulated pictures.
+It says nothing about other phones, long sessions or how good the walls are.
 
 ## Test it on a computer
 

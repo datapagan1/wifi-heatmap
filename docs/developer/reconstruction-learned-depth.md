@@ -37,7 +37,7 @@ install `torch==2.16.0` and `torchvision==0.29.2` with
 
 [#294](https://github.com/datapagan1/wifi-heatmap/issues/294) follows the
 S24+ trial termination during the first network's 25-picture run. Memory
-pressure is plausible but the phone exit reason is not yet known. The
+pressure is plausible but the phone exit reason is not known. The
 [ORT v1.32.0 CPU implementation](https://github.com/microsoft/onnxruntime/blob/v1.32.0/onnxruntime/contrib_ops/cpu/bert/multihead_attention.cc#L205-L221)
 can fall back to a full score matrix when the efficient kernel is unavailable.
 
@@ -84,10 +84,9 @@ equivalence or metric geometry score.
 
 Chunking bounds score scratch under fallback, not the entire model's working
 memory. It can be slower and use somewhat more memory than the efficiently
-blocked original kernel. The smaller-view original trial remains the immediate
-phone test. No S24+ memory, latency or accuracy guarantees follow from a
-desktop run, and the variant must be independently reviewed and actually
-tested before phone use.
+blocked original kernel. A desktop run guarantees
+nothing about a phone. On a Galaxy S24+ block128 finished all 25 pictures, at
+3.2 GB instead of a closed app: see the [trial results](https://github.com/datapagan1/wifi-heatmap/blob/main/trial/README.md).
 
 The script prints each SHA-256 and fails if one is not the expected one. An Intel
 computer with Python 3.13 and an AMD computer with Python 3.12 and CPU-only
