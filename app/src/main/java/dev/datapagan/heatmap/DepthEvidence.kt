@@ -1,5 +1,6 @@
 package dev.datapagan.heatmap
 
+import dev.datapagan.heatmap.tracking.MAX_TRACKING_AGE_MS
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.max

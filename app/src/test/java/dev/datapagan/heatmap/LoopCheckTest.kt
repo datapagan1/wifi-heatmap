@@ -1,5 +1,7 @@
 package dev.datapagan.heatmap
 
+import dev.datapagan.heatmap.tracking.Tracking
+import dev.datapagan.heatmap.tracking.TrackingEvidence
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
