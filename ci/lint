@@ -3,9 +3,9 @@ set -euo pipefail
 mapfile -t shell_files < <(git grep -lE '^#!/usr/bin/env bash' -- ci)
 ci/tool shellcheck "${shell_files[@]}"
 ci/tool actionlint
-mapfile -d '' -t files < <(find app/src -name '*.kt' -print0)
+mapfile -d '' -t files < <(find app/src trial/src -name '*.kt' -print0)
 ci/tool ktfmt --kotlinlang-style --dry-run --set-exit-if-changed "${files[@]}"
-ci/tool detekt --input app/src --build-upon-default-config --baseline ci/detekt-baseline.xml
+ci/tool detekt --input app/src,trial/src --build-upon-default-config --baseline ci/detekt-baseline.xml
 # Check only versioned Python source: never generated or virtual-environment files.
 mapfile -d '' -t python_files < <(git ls-files -z -- '*.py')
 ci/tool ruff check "${python_files[@]}"

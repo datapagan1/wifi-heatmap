@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "WifiHeatmap"
-include(":app")
+include(":app", ":trial")
