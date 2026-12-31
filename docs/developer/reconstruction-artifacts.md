@@ -76,16 +76,16 @@ SHA-256 fingerprints against the **explicitly selected** segment. The manifest
 is itself read from the package, checked again after hashing, and limited to
 1 MiB of manifest metadata (not recording or geometry size). Hashing streams
 in 64 KiB blocks and accepts a cancellable checkpoint. For this first boundary,
-local directory and regular-file paths only are supported; provider content
-must first be deliberately staged into private app storage. Unknown package
+local directory and regular-file paths are supported; the separate document-tree
+adapter below reads selected provider content directly. Unknown package
 files/directories, symlinks, out-of-root paths, mixed roles, incomplete model
 metadata and source mismatch fail. Fingerprints are identity, not signatures.
 
 This is **not yet an Android reconstruction importer or plan validation**.
 Actual capture stream/segment observation counts and the candidate plan contents
-require separate validation before preview, as do transformations for refined
-poses. No UI, automatic acceptance, mutation, network access, permission, or
-engine launch is added. A partial candidate and appearance-only splat must
+require separate validation for a bounded preview, as do transformations for refined
+poses before any future acceptance. This fingerprint step alone does not accept,
+mutate, upload or launch an engine. A partial candidate and appearance-only splat must
 remain distinguishable from a metric plan. The checked result cannot certify
 geometry quality or replace confirmed/manual walls.
 
@@ -106,10 +106,9 @@ non-finite or quoted coordinates, degenerate segments (including endpoints that
 collapse at display precision), duplicate/reversed segments, malformed geometry
 and invalid coverage. Coordinates remain metres in the declared recording
 anchor's X/Z frame, **not** editable plan coordinates. A surface or appearance
-artifact alone cannot be opened as a metric plan. The checked result is still
-not authorized for preview or acceptance until the source recording and selected
-segment's actual observations have been validated; no UI or automatic writes
-are wired to this reader.
+artifact alone cannot be opened as a metric plan. The read-only preview uses the
+source index check below, displays recovered/partial source status, and does not
+authorize acceptance or automatic writes.
 
 The plan JSON has a separate metadata working bound (16 MiB) for parsing;
 recordings and binary geometry continue to use streamed fingerprinting without
@@ -191,14 +190,14 @@ This check is **not the full capture reader**: it does not decode depth/video
 or geometry payloads, validate every auxiliary or RF row, resolve every pose
 link, or prove registration or wall accuracy. A recovered source explicitly
 reports RECOVERED_UNVERIFIED; it must not be presented as complete (a matching
-valid-prefix recovery implementation remains work). No UI or candidate
-acceptance is enabled by this check. Before applying any future candidate,
+valid-prefix recovery implementation remains work). The read-only preview flags
+this status; no candidate acceptance is enabled by this check. Before applying any future candidate,
 reverify source identity and all required geometry/registration conditions.
 
 ### User-selected directory boundary
 
-The Android reader also supports a read-only document tree, for a future
-explicit directory picker using the Storage Access Framework. Document IDs
+The Android reader also supports a read-only document tree, chosen with the
+Storage Access Framework directory picker. Document IDs
 come from the selected provider's child listings, not from concatenated
 filesystem or manifest paths. The verifier rejects duplicate names, aliased
 document IDs, undeclared files/directories and missing artifacts, streams the
@@ -212,6 +211,11 @@ permission or broad storage permission is needed by the adapter. A directory
 provider can be mutable or unavailable; a failed check returns an invalid
 candidate, and cancellation/interruption is propagated. This is a bounded
 read-only verification pass, not an atomic snapshot of a remote provider or
-authentication. The future preview must show its limited verification and
-must not treat it as acceptance. No picker, floor revision or geometry
-rendering is wired in this step.
+authentication. The recordings page offers a read-only picker and preview that
+displays these limits rather than treating verification as acceptance.
+The chosen recording is matched against the candidate's declared segment
+(the segment is shown, not silently applied). Canvas uses equal aspect in
+anchor X/Z coordinates, shows numeric candidate extents, and distinguishes
+wall and door candidates. Optional declared coverage is inspectable by
+span/height band, retaining surface and free-space counts and provenance.
+No editable plan or floor revision is created.

@@ -126,13 +126,18 @@ private data class CheckedTree(
 private fun checkTree(
     source: File,
     tree: CandidateTree,
-    expectedSegment: Long,
+    expectedSegment: Long?,
     checkpoint: () -> Unit,
 ): CheckedTree {
     val document = manifestDocument(tree, checkpoint)
     val bytes = boundedDocument(tree, document.id, CANDIDATE_METADATA_LIMIT, checkpoint)
     val manifest = parseCandidateManifest(bytes.decodeToString(throwOnInvalidSequence = true))
-    checkCandidateSourceFingerprints(manifest.source, source, expectedSegment, checkpoint)
+    checkCandidateSourceFingerprints(
+        manifest.source,
+        source,
+        expectedSegment ?: manifest.source.segment,
+        checkpoint,
+    )
     val expected = manifest.artifacts.map { it.path }.toSet() + ROOT_MANIFEST
     val entries = snapshot(tree, expected, checkpoint)
     require(entries.getValue(ROOT_MANIFEST) == document) { "Manifest moved during verification" }
@@ -145,7 +150,7 @@ private fun checkTree(
 private fun treePlan(
     source: File,
     tree: CandidateTree,
-    expectedSegment: Long,
+    expectedSegment: Long?,
     checkpoint: () -> Unit,
 ): CandidatePlanRead {
     val checked = checkTree(source, tree, expectedSegment, checkpoint)
@@ -184,11 +189,11 @@ private fun treePlan(
     return result
 }
 
-/** Read-only verification from a selected document tree, with no staging of binary artifacts. */
+/** Read-only verification; a null expected segment means preview the declared segment. */
 internal fun readCandidateTreePlan(
     source: File,
     tree: CandidateTree,
-    expectedSegment: Long,
+    expectedSegment: Long?,
     checkpoint: () -> Unit = {},
 ): CandidatePlanRead = candidatePlanRead {
     treePlan(source, tree, expectedSegment, checkpoint)

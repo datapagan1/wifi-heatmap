@@ -58,3 +58,18 @@ The first valid automatic reading, periodic checkpoints (about every 5 seconds),
 A persistent save warning means the current snapshot was not durably written. Tap Retry save and wait for confirmation. Pending edits appear immediately and may still exist only in memory until a successful write. Ordinary pending writes do not resize the map. If the database cannot open, the app offers Retry and Start fresh while preserving the previous database file. Do not clear storage as troubleshooting unless you accept data loss. To report a bug, use **Settings → Report a bug**: nothing is sent until you tap **Open on GitHub** or **Share or copy**, and it adds no survey data. Do not type SSIDs, private layouts or raw identifiers into it.
 
 Delete a survey or floor only when intended; shared file references and unreadable database records can leave cleanup deferred for safety. A floor retains at least one survey slot.
+
+### Preview a reconstructed recording
+
+From Recordings, choose **Preview plan** on the recording you used for
+post-capture reconstruction. Select the unpacked candidate directory (the
+folder containing `reconstruction.json`, not the original recording ZIP).
+The app matches the package to the selected recording and checks its declared
+segment and artifact fingerprints. Verification can take time for large recordings;
+cancel or go back without changing any files.
+
+The read-only candidate preview shows estimated wall and door marks, metric
+extent and anchor directions, reconstruction engine and pose basis, partial
+or recovered status, and reported evidence counts when available. It is not
+a confirmed floor plan and does not change your current floor, readings or
+recording. No acceptance or automatic alignment is available at this stage.

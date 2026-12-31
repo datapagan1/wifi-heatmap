@@ -72,6 +72,21 @@ class CandidateTreeTest {
     }
 
     @Test
+    fun recordingSelectedPreviewVerifiesDeclaredSegmentAgainstTheIndex() {
+        val (source, root) = candidateFixture(folder)
+        val valid =
+            readCandidateTreePlan(source, TestCandidateTree(root), expectedSegment = null)
+                as CandidatePlanRead.FingerprintChecked
+        assertEquals(0L, valid.manifest.source.segment)
+        val manifest = File(root, "reconstruction.json")
+        manifest.writeText(manifest.readText().replace("\"segment\": 0", "\"segment\": 1"))
+        assertSame(
+            CandidatePlanRead.Invalid,
+            readCandidateTreePlan(source, TestCandidateTree(root), expectedSegment = null),
+        )
+    }
+
+    @Test
     fun wrongSegmentOrChangedSourceCannotLoad() {
         val (source, root) = candidateFixture(folder)
         val tree = TestCandidateTree(root)
