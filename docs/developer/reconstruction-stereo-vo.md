@@ -153,3 +153,32 @@ and camera geometry can all create dependence. Native component RMS also
 varies among clips, so these results do not fit a covariance, select a camera
 pair parity, or establish a phone accuracy claim. The earlier translational
 and rotational RMS scores were independently reproduced before this diagnostic.
+
+## Explicit longer camera windows (research only)
+
+The original fixed 5 s buffer and 12 s window remain the default; the
+same native timestamps, frame stride, calibration, feature thresholds
+and default estimate serialization are unchanged. For predeclared
+additional windows, specify integer seconds from the first camera
+timestamp and a complete duration:
+
+```sh
+python3 -m tools.reconstruction.stereo_vo estimate /data/dataset-room1_512_16 \
+  /data/pinhole-equi-512/camchain-imucam-imucalib.yaml /tmp/room1-25s-visual.json \
+  --start-seconds 25 --duration-seconds 30
+```
+
+The first native timestamp at or after the requested offset anchors the
+duration. Each fifth native stereo frame is retained as before. Both
+camera indices must match exactly, and missing/irregular native timestamps
+within a window or incomplete requested durations are refused, not
+silently shortened. The output for a non-default window records the
+explicit offset, duration and frame stride alongside the unmodified
+native index hashes and chosen timestamps.
+
+Choose windows and scoring before looking at reference errors; do not
+select clips by how well a trajectory scored. The subsequent
+camera/IMU replay still requires its own reference-covered prefix and
+may refuse a window whose sensor or mocap interval is incomplete. This
+is a host research mechanism, not a new Android engine or measured
+phone update rate.

@@ -47,17 +47,29 @@ def camera_index(path):
     return out
 
 
-def selected_timestamps(left, right):
-    """Fixed 12 seconds after an initial five-second buffer, each fifth frame."""
+def selected_timestamps(left, right, *, start_seconds=5, duration_seconds=12):
+    """Select a complete native time window, retaining each fifth frame."""
     import numpy as np
 
     if list(left) != list(right):
         raise ValueError("Native stereo timestamps differ; no nearest-time pairing")
+    if (
+        type(start_seconds) is not int
+        or start_seconds < 0
+        or type(duration_seconds) is not int
+        or duration_seconds <= 0
+        or not left
+    ):
+        raise ValueError("Require nonnegative integer start and positive integer duration")
     times = np.array(list(left), dtype=np.int64)
-    start = int(np.searchsorted(times, times[0] + 5_000_000_000))
-    if start == len(times) or times[-1] < times[start] + 12_000_000_000:
+    first = int(times[0]) + start_seconds * 1_000_000_000
+    if first > int(times[-1]):
         raise ValueError("Incomplete stereo evaluation window")
-    end = int(np.searchsorted(times, times[start] + 12_000_000_000, side="right"))
+    start = int(np.searchsorted(times, first))
+    final = int(times[start]) + duration_seconds * 1_000_000_000
+    if final > int(times[-1]):
+        raise ValueError("Incomplete stereo evaluation window")
+    end = int(np.searchsorted(times, final, side="right"))
     if not np.all(
         (np.diff(times[start:end]) > 40_000_000) & (np.diff(times[start:end]) < 60_000_000)
     ):
@@ -258,7 +270,7 @@ def monocular_relative(previous, current, k):
     return rigid(transform), dict(matches=len(previous), inliers=int(count))
 
 
-def estimate(root, calib_path):
+def estimate(root, calib_path, *, start_seconds=5, duration_seconds=12):
     import cv2
     import numpy as np
 
@@ -267,7 +279,9 @@ def estimate(root, calib_path):
     hashes = {str(p.relative_to(root)): identity(p) for p in index_paths}
     calib_hash = identity(calib_path)
     indices = [camera_index(p) for p in index_paths]
-    times = selected_timestamps(*indices)
+    times = selected_timestamps(
+        *indices, start_seconds=start_seconds, duration_seconds=duration_seconds
+    )
     cameras, t = calibration(calib_path)
     maps = [virtual_camera(c) for c in cameras]
     k = maps[0][0]
@@ -322,7 +336,7 @@ def estimate(root, calib_path):
         identity(root / p) != sha for p, sha in hashes.items()
     ):
         raise ValueError("Source changed during camera-only replay")
-    return dict(
+    result = dict(
         schema_version=1,
         coordinate_frame="left camera",
         calibration_sha256=calib_hash,
@@ -334,6 +348,11 @@ def estimate(root, calib_path):
         baseline_m=float(np.linalg.norm(t[:3, 3])),
         caveat="Relative visual edges share frames. No calibrated covariance or absolute pose observation.",
     )
+    if (start_seconds, duration_seconds) != (5, 12):
+        result["window"] = dict(
+            start_seconds=start_seconds, duration_seconds=duration_seconds, frame_stride=5
+        )
+    return result
 
 
 def score(estimate, mocap):
@@ -450,12 +469,19 @@ def main():
     a.add_argument("sequence", type=Path)
     a.add_argument("calibration", type=Path)
     a.add_argument("output", type=Path)
+    a.add_argument("--start-seconds", type=int, default=5)
+    a.add_argument("--duration-seconds", type=int, default=12)
     b = commands.add_parser("score")
     b.add_argument("estimate", type=Path)
     b.add_argument("mocap", type=Path)
     args = parser.parse_args()
     if args.action == "estimate":
-        result = estimate(args.sequence, args.calibration)
+        result = estimate(
+            args.sequence,
+            args.calibration,
+            start_seconds=args.start_seconds,
+            duration_seconds=args.duration_seconds,
+        )
         with args.output.open("x", encoding="utf-8") as stream:
             json.dump(result, stream, indent=2, allow_nan=False)
             stream.write("\n")
