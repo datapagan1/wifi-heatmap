@@ -3,7 +3,10 @@ package dev.datapagan.heatmap.capture
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.InputStream
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Rule
 import org.junit.Test
@@ -12,7 +15,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-private class CoverageFixtureTree(
+internal class CoverageFixtureTree(
     var header: ByteArray,
     var rows: ByteArray,
 ) : CandidateTree {
@@ -53,7 +56,7 @@ class CoveragePackageTest {
     fun hostGoldenPackageMatchesExactSourceAndBandCounts() {
         val (source, _) = candidateFixture(folder)
         val tree = tree()
-        val read = readCoveragePackage(source, tree, 0, 4)
+        val read = readCoveragePackage(source, tree, null, 4)
         assertEquals(CandidateSourceIndex.MATCHED_COMPLETE_INDEX, read.sourceIndex)
         assertEquals(CoverageCellCounts(8, 212, 72, 1756), read.counts.all)
         assertEquals(CoverageCellCounts(0, 36, 16, 204), read.counts.band)
@@ -91,6 +94,14 @@ class CoveragePackageTest {
         for (mutated in bad) {
             require(mutated != text)
             assertThrows(Exception::class.java) { parseCoveragePackageMetadata(mutated) }
+        }
+    }
+
+    @Test
+    fun providerFailureInPreviewDoesNotSwallowCancellation() {
+        assertNull(runBlocking { previewCoverageRead { throw NullPointerException("provider") } })
+        assertThrows(CancellationException::class.java) {
+            runBlocking { previewCoverageRead { throw CancellationException("cancelled") } }
         }
     }
 

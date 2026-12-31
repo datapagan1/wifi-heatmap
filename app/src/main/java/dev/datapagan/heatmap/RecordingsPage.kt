@@ -149,7 +149,7 @@ private fun SavedRecording.details() =
 
 @Suppress("FunctionNaming")
 @Composable
-internal fun RecordingsList(vm: Maps, back: () -> Unit, preview: ((File) -> Unit)?) {
+internal fun RecordingsList(vm: Maps, back: () -> Unit, preview: ((File, CandidateKind) -> Unit)?) {
     val root = remember(vm) { recordingsDirectory(vm.app) }
     val active by activeRecordings.collectAsStateWithLifecycle()
     val removing by vm.recordingDeletions.collectAsStateWithLifecycle()
@@ -182,7 +182,7 @@ internal fun RecordingsList(vm: Maps, back: () -> Unit, preview: ((File) -> Unit
                 export = export,
                 cancel = { vm.recordingExportJob?.cancel() },
                 save = { warning = id },
-                preview = preview?.let { choose -> { choose(run.directory) } },
+                preview = preview?.let { choose -> { kind -> choose(run.directory, kind) } },
                 delete = { deleting = id },
             )
         }
@@ -234,7 +234,7 @@ private fun RecordingEntry(
     export: RecordingExport?,
     cancel: () -> Unit,
     save: () -> Unit,
-    preview: (() -> Unit)?,
+    preview: ((CandidateKind) -> Unit)?,
     delete: () -> Unit,
 ) {
     val title = run.title()
@@ -261,14 +261,17 @@ private fun RecordingEntry(
                     Text("Export")
                 }
                 if (preview != null)
-                    TextButton(
-                        preview,
-                        Modifier.semantics {
-                            contentDescription = "Preview plan for recording of $title"
-                        },
-                        enabled = busy == null && export == null && run.state != RunState.DAMAGED,
-                    ) {
-                        Text("Preview plan")
+                    CandidateKind.entries.forEach { kind ->
+                        TextButton(
+                            { preview(kind) },
+                            Modifier.semantics {
+                                contentDescription = "Preview ${kind.label} for recording of $title"
+                            },
+                            enabled =
+                                busy == null && export == null && run.state != RunState.DAMAGED,
+                        ) {
+                            Text("Preview ${kind.label}")
+                        }
                     }
                 TextButton(
                     delete,
