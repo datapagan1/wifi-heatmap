@@ -1,4 +1,4 @@
-package dev.datapagan.heatmap
+package dev.datapagan.heatmap.walk
 
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
@@ -21,6 +21,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.*
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import dev.datapagan.heatmap.Floor
+import dev.datapagan.heatmap.Layer
+import dev.datapagan.heatmap.Maps
+import dev.datapagan.heatmap.Prefs
+import dev.datapagan.heatmap.Pt
+import dev.datapagan.heatmap.Sample
+import dev.datapagan.heatmap.Survey
+import dev.datapagan.heatmap.WALK_CHECKPOINT_INTERVAL_MS
+import dev.datapagan.heatmap.Wall
 import dev.datapagan.heatmap.capture.ArFeed
 import dev.datapagan.heatmap.capture.CaptureMode
 import dev.datapagan.heatmap.capture.RecordBar
@@ -30,6 +39,7 @@ import dev.datapagan.heatmap.capture.probed
 import dev.datapagan.heatmap.capture.recordingMessage
 import dev.datapagan.heatmap.capture.sourceStates
 import dev.datapagan.heatmap.capture.startRecording
+import dev.datapagan.heatmap.cloud
 import dev.datapagan.heatmap.evidence.clearOfPath
 import dev.datapagan.heatmap.evidence.estimatedWalls
 import dev.datapagan.heatmap.network.Diagnostics
@@ -38,12 +48,15 @@ import dev.datapagan.heatmap.network.networkLabel
 import dev.datapagan.heatmap.network.walkPing
 import dev.datapagan.heatmap.network.withIdentifiers
 import dev.datapagan.heatmap.overlay.FloorVisibility
+import dev.datapagan.heatmap.projectForWalk
 import dev.datapagan.heatmap.tracking.LandmarkProgress
 import dev.datapagan.heatmap.tracking.LoopCheck
 import dev.datapagan.heatmap.tracking.LoopCheckControls
 import dev.datapagan.heatmap.tracking.Tracking
 import dev.datapagan.heatmap.tracking.continuesAlignment
 import dev.datapagan.heatmap.tracking.freshPosition
+import dev.datapagan.heatmap.walkDraft
+import dev.datapagan.heatmap.writeCloud
 import kotlin.math.*
 import kotlinx.coroutines.*
 

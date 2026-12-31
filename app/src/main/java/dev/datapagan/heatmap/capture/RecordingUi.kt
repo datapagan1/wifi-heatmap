@@ -39,8 +39,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.datapagan.heatmap.Maps
 import dev.datapagan.heatmap.Pt
 import dev.datapagan.heatmap.Sample
-import dev.datapagan.heatmap.Walk
 import dev.datapagan.heatmap.network.WifiReading
+import dev.datapagan.heatmap.walk.Walk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext

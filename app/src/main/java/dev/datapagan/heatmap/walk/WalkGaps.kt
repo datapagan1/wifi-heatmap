@@ -1,5 +1,7 @@
-package dev.datapagan.heatmap
+package dev.datapagan.heatmap.walk
 
+import dev.datapagan.heatmap.Pt
+import dev.datapagan.heatmap.Wall
 import kotlin.math.abs
 
 // A small tolerance avoids flagging nearly joined corners in the provisional AR plane preview.

@@ -1,7 +1,7 @@
 package dev.datapagan.heatmap.capture
 
 import dev.datapagan.heatmap.Pt
-import dev.datapagan.heatmap.Registration
+import dev.datapagan.heatmap.walk.Registration
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import kotlin.concurrent.thread

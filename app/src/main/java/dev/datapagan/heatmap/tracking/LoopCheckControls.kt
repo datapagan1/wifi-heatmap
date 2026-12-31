@@ -5,7 +5,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import dev.datapagan.heatmap.Walk
+import dev.datapagan.heatmap.walk.Walk
 
 @Suppress("FunctionNaming") // Compose UI entry point.
 @Composable

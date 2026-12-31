@@ -1,4 +1,4 @@
-package dev.datapagan.heatmap
+package dev.datapagan.heatmap.walk
 
 import android.app.Activity
 import android.content.Context
@@ -13,6 +13,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.google.ar.core.*
 import com.google.ar.core.exceptions.NotYetAvailableException
+import dev.datapagan.heatmap.Point3
+import dev.datapagan.heatmap.Pt
+import dev.datapagan.heatmap.Wall
 import dev.datapagan.heatmap.capture.ArFeed
 import dev.datapagan.heatmap.capture.CODED_UV
 import dev.datapagan.heatmap.capture.depthIntrinsics

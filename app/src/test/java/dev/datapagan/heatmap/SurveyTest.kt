@@ -1,6 +1,10 @@
 package dev.datapagan.heatmap
 
 import dev.datapagan.heatmap.rendering.Field
+import dev.datapagan.heatmap.walk.Registration
+import dev.datapagan.heatmap.walk.Voxels
+import dev.datapagan.heatmap.walk.mergeScan
+import dev.datapagan.heatmap.walk.mergeWalls
 import java.io.*
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray

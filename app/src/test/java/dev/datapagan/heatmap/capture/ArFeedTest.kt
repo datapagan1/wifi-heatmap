@@ -15,7 +15,7 @@ import com.google.ar.core.TrackingFailureReason
 import com.google.ar.core.TrackingState
 import com.google.ar.core.exceptions.NotYetAvailableException
 import dev.datapagan.heatmap.Pt
-import dev.datapagan.heatmap.Registration
+import dev.datapagan.heatmap.walk.Registration
 import java.io.File
 import java.nio.FloatBuffer
 import java.nio.IntBuffer

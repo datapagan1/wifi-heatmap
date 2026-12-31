@@ -25,6 +25,7 @@ import dev.datapagan.heatmap.capture.merge
 import dev.datapagan.heatmap.capture.openEncoder
 import dev.datapagan.heatmap.capture.sourceStates
 import dev.datapagan.heatmap.capture.videoAvailable
+import dev.datapagan.heatmap.walk.WalkConfig
 import java.nio.ByteBuffer
 import javax.microedition.khronos.egl.EGL10
 import javax.microedition.khronos.egl.EGLContext

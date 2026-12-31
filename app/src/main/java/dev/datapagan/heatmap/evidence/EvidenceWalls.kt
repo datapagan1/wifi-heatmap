@@ -2,11 +2,11 @@ package dev.datapagan.heatmap.evidence
 
 import dev.datapagan.heatmap.DepthWalls
 import dev.datapagan.heatmap.Pt
-import dev.datapagan.heatmap.Walk
 import dev.datapagan.heatmap.Wall
 import dev.datapagan.heatmap.plan.length
-import dev.datapagan.heatmap.runsAlong
-import dev.datapagan.heatmap.tidyWalls
+import dev.datapagan.heatmap.walk.Walk
+import dev.datapagan.heatmap.walk.runsAlong
+import dev.datapagan.heatmap.walk.tidyWalls
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt

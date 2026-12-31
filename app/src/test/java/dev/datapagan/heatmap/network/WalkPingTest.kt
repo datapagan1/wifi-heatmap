@@ -1,8 +1,8 @@
-package dev.datapagan.heatmap
+package dev.datapagan.heatmap.network
 
-import dev.datapagan.heatmap.network.observedApChanges
-import dev.datapagan.heatmap.network.walkPing
-import dev.datapagan.heatmap.network.withIdentifiers
+import dev.datapagan.heatmap.PingOutcome
+import dev.datapagan.heatmap.Pt
+import dev.datapagan.heatmap.Sample
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals

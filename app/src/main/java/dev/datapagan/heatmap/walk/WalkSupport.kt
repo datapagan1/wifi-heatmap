@@ -1,4 +1,4 @@
-package dev.datapagan.heatmap
+package dev.datapagan.heatmap.walk
 
 import android.content.Context
 import com.google.ar.core.ArCoreApk

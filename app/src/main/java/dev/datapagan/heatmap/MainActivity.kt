@@ -41,6 +41,10 @@ import dev.datapagan.heatmap.settings.LightWalkSetting
 import dev.datapagan.heatmap.settings.NoticesPage
 import dev.datapagan.heatmap.settings.SettingsAppearance
 import dev.datapagan.heatmap.settings.SettingsPrivacy
+import dev.datapagan.heatmap.walk.WalkScreen
+import dev.datapagan.heatmap.walk.WalkSupport
+import dev.datapagan.heatmap.walk.checkWalkSupport
+import dev.datapagan.heatmap.walk.surveyStartMode
 import kotlinx.coroutines.*
 
 @AndroidEntryPoint
