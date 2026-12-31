@@ -85,8 +85,9 @@ equivalence or metric geometry score.
 Chunking bounds score scratch under fallback, not the entire model's working
 memory. It can be slower and use somewhat more memory than the efficiently
 blocked original kernel. A desktop run guarantees
-nothing about a phone. On a Galaxy S24+ block128 finished all 25 pictures, at
-3.2 GB instead of a closed app: see the [trial results](https://github.com/datapagan1/wifi-heatmap/blob/main/trial/README.md).
+nothing about a phone. On one Galaxy S24+ (processor only, 4 threads, networks
+`f19aa846` and `7b8224c1`) block128 finished 25 pictures in both runs. Sampled RSS
+was 3.19 and 3.12 GB, the highest since the app started 3.24 GB both times: see the [trial results](https://github.com/datapagan1/wifi-heatmap/blob/main/trial/README.md).
 
 The script prints each SHA-256 and fails if one is not the expected one. An Intel
 computer with Python 3.13 and an AMD computer with Python 3.12 and CPU-only
@@ -168,7 +169,9 @@ depth is about 4% too long, which moves two long walls 23 and 24 cm off. The sco
 accepts 15 cm, so they count as not found.
 
 **Six new homes, 31000 to 31005, scored once with rules fixed before.** Means of walls
-found / correct within 15 cm, and how far the found walls are off (up to 30 cm counted):
+found / correct within 15 cm, then a distance: from points along the true walls to the
+nearest found wall of about the same direction, weighted by length. Only points with such
+a wall within 30 cm count, so it leaves out missing walls and is not purely sideways error.
 
 | Camera path | All at once | Windows of 16, sharing 4 | Sharing 8 |
 | --- | ---: | ---: | ---: |
@@ -178,8 +181,13 @@ found / correct within 15 cm, and how far the found walls are off (up to 30 cm c
 The means are close, but one home fell from 94% to 44% correct with 4 shared pictures and
 to 77% with 8, more than the 15 points allowed before the run. So windows did not pass as
 no worse, and sharing 8 did not gain the 5 points that would justify its extra work. Drift
-costs far more than windows. All 36 results are in
+costs far more than windows. All at once stays the default of this experimental computer
+tool only. It is no choice for the app. All 36 results are in
 [#290](https://github.com/datapagan1/wifi-heatmap/issues/290#issuecomment-8253620546).
+
+Exploration afterwards on the same homes, not a held-out result: with the exact path, all
+at once and every depth divided by its true size error, 9.4 cm becomes 7.5 cm. A perfect
+size would remove only a part of the error.
 
 **Small depth errors move the result a lot.** Preparing the same decoded pictures with the
 original package changes the depth of 11002 by 0.9% (typical) and gives 65% / 88%. Making

@@ -89,8 +89,10 @@ A Galaxy S24+ (SM-S926B, Android 17) with the original, all in one process:
 | 8 | 7.3 s | 1821 MB | 0.262% / 6.053% |
 | 16 | 18.9 s | 4516 MB | 0.213% / 11.503% |
 
-It grows as on a computer without the block-wise path. The app closed with 25,
-most likely for lack of memory. The same phone with block128, two runs:
+It grows as on a computer without the block-wise path. The app
+ended while comparing 25 pictures. Lack of memory is plausible but not confirmed.
+The same phone with block128 (`f19aa846`, second part `7b8224c1`), processor only,
+4 threads, two runs:
 
 | Pictures | Time | Highest memory (RSS) | Typical / largest difference |
 | ---: | ---: | ---: | ---: |
