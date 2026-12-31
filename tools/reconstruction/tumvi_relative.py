@@ -9,7 +9,7 @@ import argparse
 import json
 from pathlib import Path
 
-from tools.reconstruction.eskf import ESKF, log_so3
+from tools.reconstruction.eskf import ESKF, TH, P, log_so3
 from tools.reconstruction.relative_eskf import RelativeESKF, camera_edge_to_imu
 from tools.reconstruction.stereo_vo import rigid
 from tools.reconstruction.tumvi import IMU_HEADER, POSE_HEADER, identity, read_csv
@@ -129,7 +129,15 @@ def world_pose(model):
     return transform
 
 
-def predict(estimate, imu_times, imu, initial, *, pair_parity=None):
+def pose_covariance(model):
+    """Current position/world and orientation/right-local 6D marginal."""
+    import numpy as np
+
+    indices = np.r_[np.arange(15)[P], np.arange(15)[TH]]
+    return model.cov[np.ix_(indices, indices)].copy()
+
+
+def predict(estimate, imu_times, imu, initial, *, pair_parity=None, pose_covariances=None):
     import numpy as np
 
     if estimate.get("schema_version") != 1 or estimate.get("coordinate_frame") != "left camera":
@@ -151,6 +159,8 @@ def predict(estimate, imu_times, imu, initial, *, pair_parity=None):
     camera_cov = np.diag(np.repeat([0.02, 0.01], 3) ** 2)
     result = {name: [world_pose(f.model)] for name, f in filters.items()}
     counters = {name: dict(accepted=0, rejected=0, missing=0, nis=[]) for name in filters}
+    if pose_covariances is not None:
+        pose_covariances.update({name: [pose_covariance(f.model)] for name, f in filters.items()})
     result["inertial"] = [world_pose(inertial)]
     result["camera_chain"] = [world_pose(inertial)]
     for i, (start, end, edge) in enumerate(zip(times, times[1:], edges)):
@@ -176,6 +186,8 @@ def predict(estimate, imu_times, imu, initial, *, pair_parity=None):
                 counter["accepted" if update["accepted"] else "rejected"] += 1
                 counter["nis"].append(update["nis"])
             result[name].append(world_pose(f.model))
+            if pose_covariances is not None:
+                pose_covariances[name].append(pose_covariance(f.model))
         last = result["camera_chain"][-1]
         result["camera_chain"].append(
             None if t is None or last is None else last @ np.linalg.inv(relative)
@@ -204,7 +216,58 @@ def score(times, predictions, mocap_times, mocap):
     return scores
 
 
-def evaluate(estimate_path, imu_path, mocap_path, *, pair_parity=None):
+def chi_square_description(values, dof):
+    """Descriptive marginal reference only, not a serial-independence test."""
+    import numpy as np
+    from scipy.stats import chi2
+
+    values = np.asarray(values, dtype=float)
+    q95, q99 = float(chi2.ppf(0.95, dof)), float(chi2.ppf(0.99, dof))
+    return dict(
+        n=len(values),
+        mean=float(values.mean()) if len(values) else None,
+        median=float(np.median(values)) if len(values) else None,
+        maximum=float(values.max()) if len(values) else None,
+        q95_reference=q95,
+        q99_reference=q99,
+        above95=int(np.sum(values > q95)),
+        above99=int(np.sum(values > q99)),
+    )
+
+
+def pose_consistency(times, predictions, covariances, counters, mocap_times, mocap):
+    """Compare ground-truth errors to reported pose marginals after replay."""
+    import numpy as np
+
+    verify_intervals(mocap_times, times[0], times[-1])
+    positions, rotations = pose_interpolator(mocap_times, mocap, times[0])(times)
+    result = {}
+    for name, history in covariances.items():
+        poses = predictions[name]
+        if len(poses) != len(history) or len(poses) != len(times):
+            raise ValueError("Incomplete pose covariance history")
+        full, pos, rot, sig_p, sig_r = [], [], [], [], []
+        for i, (pose, c) in enumerate(zip(poses[1:], history[1:]), 1):
+            ep = positions[i] - pose[:3, 3]
+            er = log_so3(pose[:3, :3].T @ rotations[i])
+            error = np.r_[ep, er]
+            full.append(float(error @ np.linalg.solve(c, error)))
+            pos.append(float(ep @ np.linalg.solve(c[:3, :3], ep)))
+            rot.append(float(er @ np.linalg.solve(c[3:, 3:], er)))
+            sig_p.append(float(np.sqrt(np.trace(c[:3, :3]) / 3)))
+            sig_r.append(float(np.degrees(np.sqrt(np.trace(c[3:, 3:]) / 3))))
+        result[name] = dict(
+            pose_nees=chi_square_description(full, 6),
+            position_nees=chi_square_description(pos, 3),
+            rotation_nees=chi_square_description(rot, 3),
+            median_position_sigma_m=float(np.median(sig_p)),
+            median_rotation_sigma_deg=float(np.median(sig_r)),
+            nis_agreement=chi_square_description(counters[name]["nis"], 6),
+        )
+    return result
+
+
+def evaluate(estimate_path, imu_path, mocap_path, *, pair_parity=None, consistency=False):
     files = [Path(p) for p in (estimate_path, imu_path, mocap_path)]
     hashes = [identity(p) for p in files]
     estimate = json.loads(files[0].read_text())
@@ -213,7 +276,10 @@ def evaluate(estimate_path, imu_path, mocap_path, *, pair_parity=None):
     first = estimate["timestamps_ns"][0]
     prefix = mocap_times <= first
     initial = initialize(imu_times, imu, mocap_times[prefix], mocap[prefix], first)
-    predictions, counters = predict(estimate, imu_times, imu, initial, pair_parity=pair_parity)
+    covariances = {} if consistency else None
+    predictions, counters = predict(
+        estimate, imu_times, imu, initial, pair_parity=pair_parity, pose_covariances=covariances
+    )
     if pair_parity is not None:
         del predictions["camera_chain"]  # Deliberately broken chain is not comparable.
     scores = score(estimate["timestamps_ns"], predictions, mocap_times, mocap)
@@ -243,6 +309,14 @@ def evaluate(estimate_path, imu_path, mocap_path, *, pair_parity=None):
             withheld_valid_edges=len(valid) - kept,
             caveat="Disjoint retained image pairs remove direct image reuse, not all correlation; fewer updates confound comparison.",
         )
+    if consistency:
+        result["pose_consistency"] = pose_consistency(
+            estimate["timestamps_ns"], predictions, covariances, counters, mocap_times, mocap
+        )
+        result["consistency_caveat"] = (
+            "Marginal chi-square references are descriptive only; initialization, "
+            "temporal dependence and illustrative covariance preclude calibration claims."
+        )
     return result
 
 
@@ -258,8 +332,17 @@ def main():
         choices=(0, 1),
         help="Diagnostic: retain only even or odd adjacent pairs; run both parities",
     )
+    parser.add_argument(
+        "--pose-consistency", action="store_true", help="Report pose marginal NEES and NIS"
+    )
     args = parser.parse_args()
-    result = evaluate(args.estimate, args.imu, args.mocap, pair_parity=args.pair_parity)
+    result = evaluate(
+        args.estimate,
+        args.imu,
+        args.mocap,
+        pair_parity=args.pair_parity,
+        consistency=args.pose_consistency,
+    )
     args.out.write_text(json.dumps(result, indent=2) + "\n")
 
 

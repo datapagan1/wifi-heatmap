@@ -2,8 +2,10 @@ import importlib.util
 import unittest
 
 from tools.reconstruction.tumvi_relative import (
+    chi_square_description,
     initialize,
     interval_samples,
+    pose_consistency,
     predict,
     score,
 )
@@ -131,6 +133,74 @@ class TumviRelativeTest(unittest.TestCase):
             )
         with self.assertRaises(ValueError):
             predict(estimate, times, imu, self.initial(), pair_parity=2)
+
+    def test_pose_consistency_uses_cross_covariance_and_local_rotation(self):
+        import numpy as np
+
+        from tools.reconstruction.eskf import exp_so3
+
+        stamps = [EPOCH, EPOCH + 10_000_000]
+        mocap = np.zeros((2, 7))
+        mocap[:, 3] = 1
+        mocap[1, 0] = 0.1
+        pose = np.eye(4)
+        pose[:3, :3] = exp_so3([0.0, 0.0, -0.2])
+        cov = np.eye(6)
+        cov[0, 5] = cov[5, 0] = 0.5
+        result = pose_consistency(
+            stamps,
+            {"f": [np.eye(4), pose]},
+            {"f": [np.eye(6), cov]},
+            {"f": {"nis": []}},
+            np.array(stamps, dtype=np.int64),
+            mocap,
+        )["f"]
+        self.assertAlmostEqual(result["pose_nees"]["mean"], 0.04)
+        self.assertAlmostEqual(result["position_nees"]["mean"], 0.01)
+        self.assertAlmostEqual(result["rotation_nees"]["mean"], 0.04)
+        self.assertEqual(result["pose_nees"]["n"], 1)
+        self.assertIsNone(result["nis_agreement"]["mean"])
+        self.assertEqual(chi_square_description([0.0, 20.0], 6)["above99"], 1)
+
+    def test_optional_covariance_history_includes_missing_edges_and_is_read_only(self):
+        import numpy as np
+
+        times = EPOCH + np.arange(51, dtype=np.int64) * 10_000_000
+        imu = np.zeros((len(times), 6))
+        imu[:, 5] = 9.81
+        edge = np.eye(4)
+        edge[:3, 3] = [-0.25, 0, 0]
+        stamps = [int(x) for x in times[::25]]
+        estimate = dict(
+            schema_version=1,
+            coordinate_frame="left camera",
+            timestamps_ns=stamps,
+            camera_to_imu=np.eye(4).tolist(),
+            edges=[
+                dict(
+                    previous_ns=a,
+                    current_ns=b,
+                    transform_current_from_previous=edge.tolist() if i == 0 else None,
+                )
+                for i, (a, b) in enumerate(zip(stamps, stamps[1:]))
+            ],
+        )
+        expected, expected_counts = predict(estimate, times, imu, self.initial())
+        histories = {}
+        actual, counts = predict(estimate, times, imu, self.initial(), pose_covariances=histories)
+        self.assertEqual(counts, expected_counts)
+        for name in actual:
+            for a, b in zip(actual[name], expected[name], strict=True):
+                if a is None:
+                    self.assertIsNone(b)
+                else:
+                    np.testing.assert_array_equal(a, b)
+        for name, history in histories.items():
+            self.assertEqual(len(history), len(stamps))
+            self.assertEqual(counts[name]["missing"], 1)
+            np.testing.assert_array_equal(history[0], np.eye(6) * 0.01)
+            self.assertFalse(np.shares_memory(history[0], history[1]))
+            self.assertTrue(all(np.all(np.linalg.eigvalsh(c) > 0) for c in history))
 
     def test_initialization_rejects_future_mocap(self):
         import numpy as np
