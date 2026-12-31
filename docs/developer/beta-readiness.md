@@ -13,27 +13,41 @@ published. Scope as discussed in [#40](https://github.com/datapagan1/wifi-heatma
 
 | In | Not in |
 | --- | --- |
-| Drawn, imported and walked surveys, heatmap, 3D view, comparison | Automatic walls as a default or a suggestion |
+| Drawn, imported and walked surveys, heatmap, 3D view, comparison | Automatic final walls from the new reconstruction. Walk & Scan keeps its marked, editable estimates |
 | Backup, restore, recovery, recording and export | Correction of the walked path |
 | Saving a reconstructed plan as a separate estimated floor, in test builds only | Splat training inside the app |
 | A rehearsed, unsigned release build | A tag, signing or publishing |
 
 **Known limits to state in its notes**
 
-- **Walls from a walk are incomplete.** Expect to draw or correct most of them.
+- **Walls from a walk can be missing or wrong.** An earlier build found few or no usable walls on the
+  S24+. The current one has not been tried there.
 - **Position can drift** during a walk. How much has not been measured on a phone.
 - Heatmap values between readings are estimates.
 - Camera walks have been tried on one phone model only.
 - Research recordings are not encrypted. Floor backups are, and a lost passphrase cannot be recovered.
 - A gate below without a result counts as **not tested**, not as passed.
 
+**How to scan**
+
+Walk slowly, pause at corners and doorways, and let each view overlap the last. The owner is
+[fine with a slow scan](https://github.com/datapagan1/wifi-heatmap/issues/40#issuecomment-8260069117)
+if it is reliable. We have not measured which speed is slow enough, and a failed scan is not
+automatically the user's mistake: record what the app reported.
+
 **Steps for the candidate commit**
 
-1. Finish the [short phone session](https://github.com/datapagan1/wifi-heatmap/issues/40) and fix
-   data loss and crashes it finds.
+1. Finish the [phone session](first-phone-trial.md) and fix data loss and crashes it finds.
 2. Freeze the commit. Every enabled check, the five emulators and the update rehearsal pass on it.
 3. Record commit, version, run and artifact SHA-256 under [Owner decision](#owner-decision).
-4. The owner installs that build and confirms that a backup restores and a walk can be finished.
+4. The owner installs an **installable test APK of the same commit** and confirms that a backup
+   restores and a walk can be finished. The unsigned rehearsal artifact cannot be installed.
+
+For step 4, back up first and
+[compare the signing certificates](testing-release.md#verify-and-migrate-safely). Debug builds from CI
+may each have another key, and Android then refuses the update. Do not uninstall or clear storage to
+get around that. [Repeatable test installs](testing-release.md#repeatable-internal-test-installs) avoid
+it, once the owner has set up the key; that signing job is skipped today.
 
 ## Evidence at the current development checkpoint
 
@@ -99,9 +113,9 @@ Duplicate this blank row for each physical model/OS/runtime combination and cand
   default build held too. This says nothing about drift.
 - **Details after a walk: pass.** The crash is gone
   ([#182](https://github.com/datapagan1/wifi-heatmap/issues/182)).
-- **Walls: fail.** Few or no usable walls
-  ([#198](https://github.com/datapagan1/wifi-heatmap/issues/198)). Not tested again since the later
-  changes to wall detection.
+- **Walls: failed on those builds.** Few or no usable walls
+  ([#198](https://github.com/datapagan1/wifi-heatmap/issues/198)). The current build has not been
+  tested.
 - The separate depth trial app ran there as well
   ([results](https://github.com/datapagan1/wifi-heatmap/issues/282#issuecomment-8252289873)). It
   measures memory and time with synthetic pictures and is no evidence for this app.
