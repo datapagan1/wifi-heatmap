@@ -79,6 +79,13 @@ class NetworkTest {
         assertThrows(CancellationException::class.java) {
             copyWithSha(endless, file, 5_000_000) { throw CancellationException() }
         }
+        val stuck =
+            object : InputStream() {
+                override fun read() = 0
+
+                override fun read(b: ByteArray, off: Int, len: Int) = 0
+            }
+        assertThrows(IOException::class.java) { copyWithSha(stuck, file, 5_000_000) {} }
         val abc = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         assertEquals(abc, copyWithSha("abc".byteInputStream(), file, 3) {})
         file.delete()

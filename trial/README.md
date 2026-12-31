@@ -16,8 +16,9 @@ permission, so it cannot reach the internet, the camera or your surveys.
    cancels the run.
 4. Tap **Copy result**. Uninstalling the app also removes the network files.
 
-For a clean measurement, close the app fully before each run. The result says
-how many runs there were since the app started. If the app is ended during a
+For a clean measurement, force-stop Depth trial in Android's app settings and
+open it again before each run. The result shows the process ID and the run number:
+a new ID means a fresh start, and the number restarts when the screen is rebuilt. If the app is ended during a
 run, the next start says at which step. Too little memory is then likely, but
 not certain.
 
@@ -30,8 +31,8 @@ on the processor with four threads. No graphics or AI chip is used.
 
 | File | SHA-256 |
 | --- | --- |
-| `s364_back_f_q8.onnx` | `4e3262e3649c89f803bb48e75274939ec4fbadd54f040fcdb41f1b678b651d45` |
-| `s364_head_f_q8.onnx` | `8c01fb353402cd5551a7ebff93b62d21b42a64dc02027e1496c0222cf1962b06` |
+| `s364_back_f_q8.onnx` | `5e350ec5ed8283a45b223f39e7f6cd37c0eef67ca2d4d9aa67fe1110719979a1` |
+| `s364_head_f_q8.onnx` | `7b8224c1b772df7901f30dda6475b9598867624609db5045639e0f6d3c99e303` |
 
 The files are not in the repository or the app. ONNX Runtime 1.32.0 is in the app
 under the MIT licence. Its licence and third-party notices are bundled.

@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
+import android.os.Process
 import android.os.SystemClock
 import android.view.WindowManager
 import android.widget.Button
@@ -165,10 +166,7 @@ class TrialActivity : Activity() {
     private fun startRun() =
         busy("${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}") {
             runs++
-            say("Run $runs since the app started")
-            say(
-                "Runtime ${OrtEnvironment.getEnvironment().version}, processor only, $THREADS threads"
-            )
+            say("Run $runs on this screen, process ${Process.myPid()}")
             val power = getSystemService(PowerManager::class.java)
             say("Heat level at the start: ${power.heat}")
             val begin = SystemClock.elapsedRealtime()
@@ -180,6 +178,9 @@ class TrialActivity : Activity() {
             step("Preparing the pictures")
             val meter = Meter(power)
             try {
+                // The first use of the runtime loads it, which belongs to the measurement.
+                val runtime = OrtEnvironment.getEnvironment().version
+                say("Runtime $runtime, processor only, $THREADS threads")
                 OrtSession.RunOptions().use { options ->
                     synchronized(this) { stop = options }
                     try {

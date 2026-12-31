@@ -11,10 +11,10 @@ import kotlin.math.abs
 
 internal const val WIDTH = 364
 internal const val HEIGHT = 252
-internal const val FIRST_SHA = "4e3262e3649c89f803bb48e75274939ec4fbadd54f040fcdb41f1b678b651d45"
+internal const val FIRST_SHA = "5e350ec5ed8283a45b223f39e7f6cd37c0eef67ca2d4d9aa67fe1110719979a1"
 // Size of the larger file. Nothing bigger is ever copied.
-internal const val LARGEST_FILE = 127_691_385L
-internal const val SECOND_SHA = "8c01fb353402cd5551a7ebff93b62d21b42a64dc02027e1496c0222cf1962b06"
+internal const val LARGEST_FILE = 125_903_455L
+internal const val SECOND_SHA = "7b8224c1b772df7901f30dda6475b9598867624609db5045639e0f6d3c99e303"
 private const val COLORS = 3
 private const val FEATURES = 4
 private const val PATCHES = 468

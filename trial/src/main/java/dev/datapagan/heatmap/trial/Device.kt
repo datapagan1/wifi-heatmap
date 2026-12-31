@@ -80,7 +80,7 @@ internal fun copyWithSha(
             .forEach { read ->
                 checkpoint()
                 size += read
-                if (size > limit) throw IOException("The file is too large to be right")
+                if (read == 0 || size > limit) throw IOException("Broken source or wrong file")
                 sha.update(buffer, 0, read)
                 output.write(buffer, 0, read)
             }
