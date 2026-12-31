@@ -64,6 +64,15 @@ class SizeTest(unittest.TestCase):
         self.assertAlmostEqual(math.exp(chain[2]), 0.5 / 1.1)
         self.assertGreater(left(solve([0, None, math.log(0.5)], found)), 0.02)
 
+    def test_extreme_depth_never_becomes_a_size(self):
+        import numpy as np
+
+        depths = [np.full((6, 3, 4), value, np.float32) for value in (1e30, 1e-30, 1)]
+        depth, report = combine(self.windows, depths, [None, None, 0], 14)
+        self.assertEqual([w["log_size"] is None for w in report["windows"]], [True, True, False])
+        self.assertTrue(all(math.isfinite(k["log_ratio"]) for k in report["links"]))
+        self.assertEqual([d is None for d in depth], [True] * 8 + [False] * 6)
+
     def test_a_picture_counts_once_whatever_its_pixels(self):
         depths = self.depths(1, 1, 1)
         depths[1][0] = 0

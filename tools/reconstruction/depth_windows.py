@@ -4,34 +4,45 @@ Every window has its own unknown size. The recorded camera path gives it for win
 that moved enough, and the pictures two windows share tie the sizes together. Needs NumPy.
 """
 
-import itertools
 import math
 
+# A network size beyond this is broken, not a scale.
+MAX_LOG_SIZE = math.log(1e6)
 
-def spans(count, window, overlap):
-    """Consecutive windows over all pictures. The last one overlaps more if it has to."""
+
+def spans(count, window, overlap, start=0):
+    """Consecutive windows over `count` pictures. The last one overlaps more if it has to."""
     if not 0 < overlap < window:
         raise ValueError("The overlap must be smaller than the window")
     if count <= window:
-        return [range(count)]
+        return [range(start, start + count)]
     starts = [*range(0, count - window, window - overlap), count - window]
-    return [range(start, start + window) for start in starts]
+    return [range(start + first, start + first + window) for first in starts]
 
 
 def links(windows, depths):
     """Log size of each window against each later one that shares pictures: the median of
-    each picture first, so that a picture counts once however many pixels it has."""
+    each picture first, so that a picture counts once however many pixels it has.
+    The windows must be in order."""
     import numpy as np
 
     found = []
-    for i, j in itertools.combinations(range(len(windows)), 2):
+    pairs = []
+    for i, window in enumerate(windows):
+        for j in range(i + 1, len(windows)):
+            if windows[j].start >= window.stop:
+                break
+            pairs.append((i, j))
+    for i, j in pairs:
         logs, pixels = [], 0
         for picture in range(windows[j].start, windows[i].stop):
             a = depths[i][picture - windows[i].start]
             b = depths[j][picture - windows[j].start]
             both = (a > 0) & (b > 0)
             if both.any():
-                logs.append(float(np.median(np.log(a[both] / b[both]))))
+                logs.append(
+                    float(np.median(np.log(a[both].astype(float)) - np.log(b[both].astype(float))))
+                )
                 pixels += int(both.sum())
         if logs:
             found.append(
@@ -77,7 +88,8 @@ def solve(paths, links):
         for column, value in entries.items():
             row[column] = value
     sizes = np.linalg.lstsq(matrix, np.array(values), rcond=None)[0]
-    return [float(sizes[order[i]]) if i in order else None for i in range(len(paths))]
+    result = [float(sizes[order[i]]) if i in order else None for i in range(len(paths))]
+    return [size if size is not None and abs(size) <= MAX_LOG_SIZE else None for size in result]
 
 
 def owners(windows, sizes, count):
@@ -104,12 +116,16 @@ def combine(windows, depths, paths, count):
     sizes = solve(paths, found)
     chosen = owners(windows, sizes, count)
     metric = [
-        None if i is None else depths[i][picture - windows[i].start] / math.exp(sizes[i])
+        None
+        if i is None
+        else depths[i][picture - windows[i].start].astype(float) / math.exp(sizes[i])
         for picture, i in enumerate(chosen)
     ]
     for link in found:
         i, j = link["windows"]
-        link["left_over"] = None if sizes[i] is None else link["log_ratio"] - sizes[i] + sizes[j]
+        link["left_over"] = (
+            None if None in (sizes[i], sizes[j]) else link["log_ratio"] - sizes[i] + sizes[j]
+        )
     report = [
         dict(
             first=window.start,

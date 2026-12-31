@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from tools.capture.reader import POSE_FIELDS, VIDEO_CLIP_FIELDS, VIDEO_FIELDS
+from tools.capture.reader import POSE_FIELDS, TRANSFORM, VIDEO_CLIP_FIELDS, VIDEO_FIELDS
 from tools.capture.rgb_replay import TIME_BASE
 from tools.capture.source import signature
 from tools.reconstruction import learned_recording as learned
@@ -214,8 +214,9 @@ class LearnedRecordingTest(unittest.TestCase):
         """A flat wall 2 m ahead stands in for the network."""
         import numpy as np
 
-        def wall(files, images, cameras, poses, window, overlap):
+        def wall(files, images, cameras, poses, stretches, window, overlap):
             self.seen = images, cameras, poses
+            self.stretches = stretches
             return np.full((len(images), *images[0].shape[:2]), 2.0), dict(ratio=1.0)
 
         with (
@@ -296,7 +297,7 @@ class LearnedRecordingTest(unittest.TestCase):
         self.assertEqual(settings["walls_crossing_route_rejected"], 1)
         self.assertEqual(settings["route_edges"], 5)
 
-    def windows(self, distances, **options):
+    def windows(self, distances, stretches=None):
         """A network whose every call has another size. Pictures are 1 m apart, walls 2 m away."""
         import numpy as np
 
@@ -311,7 +312,58 @@ class LearnedRecordingTest(unittest.TestCase):
         poses[:, 0, 3] = distances
         images = [np.zeros((*learned.SIZE, 3), np.uint8)] * len(distances)
         with patch.object(learned, "network_depth", network):
-            return learned.learned_depth({}, images, [CAMERA] * len(distances), poses, 6, 2)
+            return learned.learned_depth(
+                {},
+                images,
+                [CAMERA] * len(distances),
+                poses,
+                stretches or [0] * len(distances),
+                6,
+                2,
+            )
+
+    def test_no_window_reaches_across_lost_tracking(self):
+        depth, report = self.windows(range(8), [0] * 4 + [1] * 3 + [2])
+        self.assertEqual(
+            [(w["first"], w["last"]) for w in report["windows"]], [(0, 3), (4, 6), (7, 7)]
+        )
+        self.assertEqual(report["links"], [])
+        self.assertTrue(all(abs(d - 2).max() < 1e-9 for d in depth[:7]))
+        self.assertIsNone(depth[7])  # one picture alone never reaches the network
+
+    def test_a_short_walk_needs_less_movement_than_one_of_several_windows(self):
+        self.assertAlmostEqual(self.windows([0, 0.2, 0.4])[0][0].max(), 2)
+        with self.assertRaisesRegex(ValueError, "moved too little"):
+            self.windows([0, 0.2, 0.4] * 2, [0] * 3 + [1] * 3)
+        with self.assertRaisesRegex(ValueError, "moved too little"):
+            self.windows([0])
+
+    def test_lost_tracking_in_a_clip_parts_its_pictures(self):
+        write_recording(self.run, self.images, self.poses, CAMERA)
+        self.assertEqual(self.reconstruct()["pictures"], 3)
+        self.assertEqual(len(set(self.stretches)), 1)
+        shutil.rmtree(self.run)
+        shutil.rmtree(self.output)
+        # Pictures 0, 2 and 4 are used. Tracking is lost only at the unused picture 3.
+        write_recording(self.run, self.images, self.poses, CAMERA)
+        with (self.run / "poses.csv").open(newline="") as stream:
+            poses = list(csv.DictReader(stream))
+        poses[-3].update(
+            {key: "" for t in TRANSFORM for key in (t, f"anchor_{t}")}, tracking="PAUSED"
+        )
+        with (self.run / "poses.csv").open("w", newline="") as out:
+            writer = csv.DictWriter(out, POSE_FIELDS, lineterminator="\n")
+            writer.writeheader()
+            writer.writerows(poses)
+        with (self.run / "video.csv").open(newline="") as stream:
+            video = list(csv.DictReader(stream))
+        video[3]["pose_id"] = ""
+        with (self.run / "video.csv").open("w", newline="") as out:
+            writer = csv.DictWriter(out, VIDEO_FIELDS, lineterminator="\n")
+            writer.writeheader()
+            writer.writerows(video)
+        self.reconstruct()
+        self.assertEqual([s == self.stretches[0] for s in self.stretches], [True, True, False])
 
     def test_a_long_clip_gets_one_size(self):
         depth, report = self.windows(range(14))
@@ -330,7 +382,7 @@ class LearnedRecordingTest(unittest.TestCase):
     def test_pictures_without_a_size_make_the_result_partial(self):
         import numpy as np
 
-        def half(files, images, cameras, poses, window, overlap):
+        def half(files, images, cameras, poses, stretches, window, overlap):
             return [np.full((*learned.SIZE,), 2.0), None, None], {}
 
         write_recording(self.run, self.images, self.poses, CAMERA)
@@ -365,7 +417,7 @@ class LearnedRecordingTest(unittest.TestCase):
     def test_refusals_leave_nothing_behind(self):
         import numpy as np
 
-        def changes_source(files, images, cameras, poses, window, overlap):
+        def changes_source(files, images, cameras, poses, stretches, window, overlap):
             with (self.run / "video.bin").open("ab") as stream:
                 stream.write(b"x")
             return np.full((len(images), *learned.SIZE), 2.0), dict(ratio=1.0)

@@ -112,9 +112,12 @@ never changes a plan. `--floor-y` is the floor height in the recording's anchor 
   to the network's shape. Upright video needs the pair that `export_da3 --upright` makes.
 - The exported network takes at most 64 pictures at once. A longer clip is split into
   windows that share 4 pictures. `--window` and `--overlap` change that, for less memory.
-  The number of windows is not limited.
-- The size of the depth comes from the recorded camera path, in every window where the
-  camera got 0.5 m or more away from the middle of its path. The shared pictures tie the
+  There is no fixed number of windows, but memory grows with the clip: this reference
+  holds about 1 MB of depth per picture and solves all windows in one dense matrix.
+- No window reaches across lost tracking, a pose gap of more than 0.25 s or a jump of more
+  than 0.5 m. A stretch with a single picture is not used.
+- The size of the depth comes from the recorded camera path. The camera must get 0.1 m away
+  from the middle of its path, or 0.5 m if there are several windows. The shared pictures tie the
   windows together: one least-squares fit with equal weights gives each window its size.
   A window that turns on the spot gets its size from its neighbours.
 - A window no recorded path reaches has no size. Its pictures are left out and the result
