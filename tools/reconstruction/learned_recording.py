@@ -194,9 +194,9 @@ def learned_depth(files, images, cameras, poses, stretches, window, overlap):
         fits.append(
             dict(farthest_from_middle_m=spread, left_over_m=None if paths[-1] is None else left)
         )
-    if all(path is None for path in paths):
-        raise ValueError("The camera moved too little or its path does not fit: no size for depth")
     metric, report = depth_windows.combine(windows, depths, paths, len(images))
+    if all(depth is None for depth in metric):
+        raise ValueError("The camera moved too little or its path does not fit: no size for depth")
     for entry, fit in zip(report["windows"], fits):
         entry.update(fit)
     return metric, report

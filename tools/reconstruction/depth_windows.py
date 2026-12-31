@@ -62,9 +62,14 @@ def solve(paths, links):
 
     `paths` has the log size from the recorded path, or None. A chain with one path fits
     exactly even if a link in it is wrong, so a small remainder proves nothing there.
+    A window with a broken size gets None and passes no size on to others.
     """
     import numpy as np
 
+    def usable(size):
+        return size is not None and abs(size) <= MAX_LOG_SIZE
+
+    paths = [path if usable(path) else None for path in paths]
     reached = {i for i, path in enumerate(paths) if path is not None}
     for _ in paths:
         for link in links:
@@ -89,7 +94,13 @@ def solve(paths, links):
             row[column] = value
     sizes = np.linalg.lstsq(matrix, np.array(values), rcond=None)[0]
     result = [float(sizes[order[i]]) if i in order else None for i in range(len(paths))]
-    return [size if size is not None and abs(size) <= MAX_LOG_SIZE else None for size in result]
+    broken = {i for i in reached if not usable(result[i])}
+    if broken:
+        return solve(
+            [None if i in broken else path for i, path in enumerate(paths)],
+            [link for link in links if not broken & set(link["windows"])],
+        )
+    return result
 
 
 def owners(windows, sizes, count):

@@ -331,6 +331,13 @@ class LearnedRecordingTest(unittest.TestCase):
         self.assertTrue(all(abs(d - 2).max() < 1e-9 for d in depth[:7]))
         self.assertIsNone(depth[7])  # one picture alone never reaches the network
 
+    def test_only_broken_sizes_are_refused(self):
+        with (
+            patch.object(learned, "path_fit", lambda *_: (1e8, 0)),
+            self.assertRaisesRegex(ValueError, "no size for depth"),
+        ):
+            self.windows(range(8))
+
     def test_a_short_walk_needs_less_movement_than_one_of_several_windows(self):
         self.assertAlmostEqual(self.windows([0, 0.2, 0.4])[0][0].max(), 2)
         with self.assertRaisesRegex(ValueError, "moved too little"):

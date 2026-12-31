@@ -73,6 +73,17 @@ class SizeTest(unittest.TestCase):
         self.assertTrue(all(math.isfinite(k["log_ratio"]) for k in report["links"]))
         self.assertEqual([d is None for d in depth], [True] * 8 + [False] * 6)
 
+    def test_a_broken_window_passes_no_size_on(self):
+        def link(i, j, ratio):
+            return dict(windows=[i, j], log_ratio=ratio)
+
+        huge = math.log(1e8)
+        self.assertEqual(solve([huge, None], [link(0, 1, huge)]), [None, None])
+        self.assertEqual(solve([math.nan, None], [link(0, 1, 0)]), [None, None])
+        first, *others = solve([0, None, None], [link(0, 1, huge), link(1, 2, -huge)])
+        self.assertAlmostEqual(first, 0)
+        self.assertEqual(others, [None, None])
+
     def test_a_picture_counts_once_whatever_its_pixels(self):
         depths = self.depths(1, 1, 1)
         depths[1][0] = 0
