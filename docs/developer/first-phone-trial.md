@@ -2,8 +2,9 @@
 
 Allow about 20–30 minutes for this combined **smoke test**, not the full beta gate. Start with a
 supported phone; check the [Depth catalog](../user-guide/arcore-depth-devices.md), which
-is not proof of actual app compatibility. Use a non-private, well-lit indoor space
-with a visible wall and a single Wi-Fi network.
+is not proof of actual app compatibility. Use a safe, well-lit indoor space with a visible wall and a single Wi-Fi network.
+Home is fine: surveys and recordings stay on the phone unless you choose to export them.
+Do not record other people or share private data.
 
 ## 1. Install the exact test build
 
@@ -23,18 +24,47 @@ clear storage to resolve a signature mismatch: CI debug keys can differ. See
 
 ## 2. One combined normal-app session
 
-Use a disposable synthetic floor and avoid recording private spaces or people. Turn off
-**Ping while sampling** for this passive trial. You can stop at any point; mark tests that
-could not be run as not tested or unavailable rather than repeating an unsuccessful walk.
-The standalone Depth trial is separate and does not need repeating for this session.
+Use new disposable test floors, not your existing surveys; a manually drawn test floor can
+be synthetic, a camera walk uses the real space. Turn off **Ping while sampling** for this
+passive trial. You can stop at any point. A failed or unavailable step is a useful result:
+note it and go on to the next safe step. The standalone Depth trial is separate and does
+not need repeating for this session.
 
-| Step | Observe and note privately |
-| --- | --- |
-| 1. Manual + backup (#30, #150) | New survey → Draw, draw a rectangle in Edit → Room. In Survey tap a position and Measure; reopen the floor and check the sample is kept. Open Details → Back up floor; save the encrypted backup locally and keep its passphrase privately. From the first screen choose Restore floor from backup. Confirm that a new editable floor appears, original untouched, with the same walls, scale and readings. |
-| 2. Walk + loop (#23, #69, #92, #98, #198, #231) | New survey → Walk & Scan on a separate synthetic floor. Read the notice and allow the camera if comfortable. Wait for fresh tracking at a marked spot and tap **Mark loop start**. Walk a short safe loop, observe Dots and Field, return to that same spot and phone height, then tap **Mark loop return**. Note horizontal, vertical and 3D estimated displacement, duration and loss count. Keep the same Wi-Fi name; use Pause/Resume only outside the loop. Note whether walls, doorways, measured dots and estimated field look plausible, not a proof of metric accuracy. Finish to preserve the readings. If tracking fails, stop and optionally repeat with Dots and Field off; the unsupported or failed case still counts as a finding. |
-| 3. Interrupted walk (#17) | On a different disposable floor, start a short walk, wait for a valid reading and at least one checkpoint, then close the app mid-walk and reopen. Check that Keep survey / Discard is offered and choose Keep survey. Verify retained readings and existing walls/earlier surveys. If no prompt appears because the process remained alive, record not tested; process-kill, Discard and normal Finish are separate full-gate checks. Never clear app data or uninstall. |
-| 4. Edit + display (#184, #208, #209) | On the drawn floor drag a new wall or room, tap-select it, drag a shared corner or resize, undo and redo. Inspect snapping, door placement and exact dimensions. Look at the heatmap between several measured points and its edges. Details → View 3D model: check orbit/zoom, open door and distinction between confirmed versus estimated walls. Note any clipping, holes or false coverage. |
-| 5. Capture (#151) | Start a new Walk & Scan, tap Record data, review the disclosure, enable sources you are comfortable with, and tap **Start recording**. Record around one minute on a safe non-private route, stop, note source states and missed counts, then Finish. Settings → Recordings should show a completed or explicitly incomplete run. Leave it on the phone; export is optional and its ZIP is **unencrypted**. Never share recordings. |
+1. **Manual + backup (#30, #150).** New survey → Draw, draw a rectangle in Edit → Room.
+   In Survey tap a position and Measure; reopen the floor and check the sample is kept.
+   Open Details → Back up floor; save the encrypted backup locally and keep its passphrase
+   privately. From the first screen choose Restore floor from backup. Confirm that a new
+   editable floor appears, original untouched, with the same walls, scale and readings.
+
+2. **Walk + loop (#23, #69, #92, #98, #198, #231).** New survey → Walk & Scan on a new test
+   floor. Read the notice and allow the camera if comfortable. Wait for fresh tracking at a
+   physical mark and tap **Mark loop start**. Walk a short safe loop, observe Dots and Field,
+   return to that same mark and phone height, then tap **Mark loop return**. Note estimated
+   horizontal, vertical and 3D displacement, duration and loss count. Keep the same Wi-Fi
+   name; use Pause/Resume only outside the loop. Note whether walls, doorways, measured dots
+   and estimated field look plausible. Finish to preserve readings. If tracking fails, stop
+   and optionally repeat with Dots and Field off; the failure is still a finding.
+
+3. **Interrupted walk (#17).** Start a separate walk on a new test floor. After the first
+   valid reading, wait about ten seconds for checkpoints. Swipe the app away from recent
+   apps, or use Android Settings → Apps → WiFi Heatmap → **Force stop** to end its process.
+   Force stop is not Clear storage; never clear data or uninstall. Reopen, check that
+   Keep survey / Discard is offered and choose Keep survey. Verify retained readings and
+   the earlier test floor remains unchanged. If recents did not end the process, mark not
+   tested or use Force stop. Discard and normal Finish checks remain in the full gate.
+
+4. **Edit + display (#184, #208, #209).** On the drawn floor drag a new wall or room,
+   tap-select it, drag a shared corner or resize, undo and redo. Inspect snapping, door
+   placement and dimensions. Look at the heatmap between several measured points and its
+   edges. Details → View 3D model: check orbit/zoom, open door and distinction between
+   confirmed and estimated walls. Note any clipping, holes or false coverage.
+
+5. **Capture (#151).** Start a new Walk & Scan, tap Record data, review the disclosure,
+   enable sources you are comfortable with, and tap **Start recording**. Record around one
+   minute on a safe route where you have permission to record, stop, note source states and
+   missed counts, then Finish. Settings → Recordings should show a completed or explicitly
+   incomplete run. Leave it on the phone; export is optional and its ZIP is **unencrypted**.
+   Never share recordings.
 
 The full [measured walk protocol](../walk-validation.md) still needs known distances and
 multiple devices (including a Depth fallback); a small same-mark endpoint error does not
