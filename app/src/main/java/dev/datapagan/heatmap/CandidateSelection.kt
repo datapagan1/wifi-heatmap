@@ -12,9 +12,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.viewModelScope
 import dev.datapagan.heatmap.capture.CandidatePreviewPage
 import dev.datapagan.heatmap.capture.recordingsDirectory
 import java.io.File
+import kotlinx.coroutines.launch
 
 private data class CandidateRequest(val run: File, val uri: Uri)
 
@@ -38,7 +40,7 @@ private fun rememberCandidateSelection(vm: Maps, root: File): CandidateSelection
             if (uri == null) close()
             else if (selected.isEmpty() || !run.isDirectory || vm.inUse(run)) {
                 close()
-                vm.report("Recording is not available for preview.")
+                vm.viewModelScope.launch { vm.report("Recording is not available for preview.") }
             } else location = uri.toString()
         }
     val request = location?.let { CandidateRequest(File(root, selected), Uri.parse(it)) }
