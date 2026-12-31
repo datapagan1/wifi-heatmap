@@ -10,6 +10,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.room.Room
+import dev.datapagan.heatmap.backup.generated
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.OutputStream
