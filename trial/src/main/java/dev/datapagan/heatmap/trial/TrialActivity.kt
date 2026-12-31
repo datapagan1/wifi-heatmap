@@ -33,6 +33,7 @@ class TrialActivity : Activity() {
     private lateinit var choose: Button
     private lateinit var start: List<Button>
     private lateinit var cancel: Button
+    private lateinit var splat: Button
     @Volatile private var cancelled = false
     private var runs = 0
     private var stop: OrtSession.RunOptions? = null
@@ -86,6 +87,10 @@ class TrialActivity : Activity() {
             getSystemService(ClipboardManager::class.java)
                 .setPrimaryClip(ClipData.newPlainText("Depth trial", text.text))
         }
+        splat =
+            button("Gaussian splat trial") {
+                startActivity(Intent(this, SplatActivity::class.java))
+            }
         column.addView(text)
         setContentView(
             ScrollView(this).apply {
@@ -104,6 +109,8 @@ class TrialActivity : Activity() {
         choose.isEnabled = yes
         start.forEach { it.isEnabled = yes && first != null && second.exists() }
         cancel.isEnabled = !yes
+        // Two trials at once would measure each other.
+        splat.isEnabled = yes
         val awake = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
         if (yes) window.clearFlags(awake) else window.addFlags(awake)
     }

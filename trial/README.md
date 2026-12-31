@@ -67,6 +67,84 @@ walls.
 | Intel Xeon, which made the reference | 0.000% | 0.000% |
 | AMD EPYC 9V74 | 0.157% | 2.968% |
 
+## Gaussian splat trial
+
+A second question in the same app: can the phone train a Gaussian splat with
+[Brush](https://github.com/ArthurBrussee/brush), how long does it take, and
+what does it cost in memory and heat? See
+[#312](https://github.com/datapagan1/wifi-heatmap/issues/312). A splat is a 3D
+view. It is no floor plan and measures no walls.
+
+1. Copy the library (below) to the phone. Tap **Gaussian splat trial**, then
+   **Choose the Brush library**. The app keeps it only if its SHA-256 is the
+   expected one, and checks that again before every run.
+2. Close other apps, tap **Train 100 steps** and leave the screen on. Leaving
+   the screen ends the run, because Brush itself cannot stop.
+3. Go back and open the screen again. **Train 500 steps** is there once the
+   short run has finished with this library.
+4. Tap **Copy result**. **Save the splat** exports the last finished run as a
+   PLY file, which splat viewers can open. A run that fails or is ended leaves
+   the last finished splat as it was.
+
+Brush sets up the graphics chip once per process, so each run gets a new
+process. Memory and heat are read from before the preparation; its time and the
+training time are shown apart. What Android or the driver keeps between two
+processes, such as compiled shaders or a warm phone, still counts for the second
+run.
+
+It runs in a process of its own, so that a crash of the graphics driver does
+not take the main screen with it. Brush's own log, with the graphics chip and
+the reason of a panic, is part of the result. That is no security boundary: the library is
+code with the same rights as this app, which has no permissions and no user data.
+If a run ended early, the next start of the screen shows how far it came.
+
+The input is the same synthetic home. `assets/sparse` holds its cameras in
+metres and 29,295 start points from `reference-depth.f32`. Every seventh
+picture is held out: it gives no start point and no training, and Brush scores
+it at the end. The depth network had seen all 25 pictures, so this score only
+shows that the phone does the same as a computer. Reference: the same library
+built for a PC, called through the same two functions, on one core without a
+graphics card.
+
+| Steps | Time | Held-out pictures | Splat file |
+| ---: | ---: | --- | ---: |
+| 10 | 12 s | 20.0 dB, SSIM 0.762 | 6.9 MB |
+| 100 | 94 s | 20.6 dB, SSIM 0.782 | 6.9 MB |
+| 500 | 628 s | 21.0 dB, SSIM 0.784 | 9.2 MB |
+
+The start points already carry most of the picture. These short runs measure
+cost, not how good a splat can get.
+
+### Build the library
+
+It is not in the repository or the app: 164 MB, from Brush `9ce208b` (Apache 2.0)
+with `brush.patch`. The patch adds the two functions the app calls, keeps the name of
+the graphics chip for the log, and replaces a file picker that does not compile
+for Android. Used here: Rust 1.100.1, NDK r27c.
+
+```sh
+git clone https://github.com/ArthurBrussee/brush && cd brush
+git checkout 9ce208beca10fadf427af5e4a9eb0bdaf84dc240
+git apply /path/to/wifi-heatmap/trial/brush.patch
+rustup target add aarch64-linux-android
+N=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin
+export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$N/aarch64-linux-android29-clang
+export CC_aarch64_linux_android=$N/aarch64-linux-android29-clang
+export CXX_aarch64_linux_android=$N/aarch64-linux-android29-clang++
+export AR_aarch64_linux_android=$N/llvm-ar CARGO_PROFILE_RELEASE_DEBUG=0
+export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384 -C strip=symbols"
+cargo build --release --locked -p brush-c --target aarch64-linux-android
+```
+
+| | SHA-256 |
+| --- | --- |
+| `Cargo.lock` | `73144d2c6de357f8615cb6861c6ec4da9904e6f844b45de70cbbeed589e92179` |
+| `libbrush_c.so` | `460eabef85e14685629e1887a1d48fa7beb207f6006fb836e2740c7fff39ae35` |
+
+The build contains local paths, so yours will have another SHA-256. Put it and
+the file size into `Splat.kt` to use it. All load segments are aligned to 16 KB.
+It has not run on a 16 KB system; the result shows the page size of the phone.
+
 ## What the memory tells
 
 ONNX Runtime has a block-wise path for the attention between pictures. It takes
