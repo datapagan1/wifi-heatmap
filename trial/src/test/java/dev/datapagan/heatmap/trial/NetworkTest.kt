@@ -18,7 +18,7 @@ import org.junit.Test
 class NetworkTest {
     private val assets = File("src/main/assets")
 
-    private fun scene(): Scene {
+    private fun scene(count: Int = 25): Scene {
         val picture = ImageIO.read(File(assets, "pictures.png"))
         val rgb = ByteArray(picture.width * picture.height * 3)
         picture
@@ -30,6 +30,7 @@ class NetworkTest {
             rgb,
             File(assets, "cameras.f32").readBytes(),
             File(assets, "reference-depth.f32").readBytes(),
+            count,
         )
     }
 
@@ -49,6 +50,13 @@ class NetworkTest {
         for (i in 0 until image.remaining()) assertTrue(image.get(i) in -2.2f..2.7f)
         assertEquals(1f, scene.poses().get(15))
         assertEquals(1f, scene.intrinsics().get(8))
+        for (count in COUNTS) {
+            val part = scene(count)
+            assertEquals(count * 3 * WIDTH * HEIGHT, part.image().remaining())
+            assertEquals(scene.poses().get(3 * 16 + 3), part.poses().get(3 * 16 + 3))
+            assertEquals(scene.intrinsics().get(3 * 9), part.intrinsics().get(3 * 9))
+        }
+        assertThrows(IllegalArgumentException::class.java) { scene(5) }
     }
 
     @Test
@@ -94,12 +102,15 @@ class NetworkTest {
     @Test
     fun networksGiveUsableDepth() {
         val files = networks()
-        val scene = scene()
-        val result = scene.compare(OrtSession.RunOptions().use { depth(files, scene, 4, it) {} })
-        println(result)
-        // Processors round differently, so the size of the difference is printed, not judged.
-        assertEquals(0, result.invalid)
-        assertEquals(25 * 31 * 45, result.differences.size)
+        for (count in COUNTS) {
+            val scene = scene(count)
+            val depth = OrtSession.RunOptions().use { depth(files, scene, 4, it) {} }
+            val result = scene.compare(depth)
+            println("$count pictures. $result")
+            // Processors round differently, so the size of the difference is printed, not judged.
+            assertEquals(0, result.invalid)
+            assertEquals(count * 31 * 45, result.differences.size)
+        }
     }
 
     @Test

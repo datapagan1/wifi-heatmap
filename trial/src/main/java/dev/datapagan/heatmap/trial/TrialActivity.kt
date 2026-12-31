@@ -1,8 +1,8 @@
 package dev.datapagan.heatmap.trial
 
-import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import android.app.Activity
+import android.app.ActivityManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
@@ -30,7 +30,7 @@ private const val MILLIS = 1000f
 class TrialActivity : Activity() {
     private lateinit var text: TextView
     private lateinit var choose: Button
-    private lateinit var start: Button
+    private lateinit var start: List<Button>
     private lateinit var cancel: Button
     @Volatile private var cancelled = false
     private var runs = 0
@@ -40,6 +40,11 @@ class TrialActivity : Activity() {
 
     // Written before each step. Still there on the next start if Android ended the app.
     private val progress by lazy { TrialProgress(File(filesDir, "progress.txt")) }
+
+    // Every measurement and how it ended, for good.
+    private val results by lazy { File(filesDir, "results.txt") }
+    private val finished
+        get() = if (results.exists()) results.readText() else ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -54,8 +59,24 @@ class TrialActivity : Activity() {
                 setOnClickListener { action() }
                 column.addView(this)
             }
-        choose = button("Choose the two network files", ::chooseFiles)
-        start = button("Start", ::startRun)
+        val request =
+            Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("*/*")
+                .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        choose =
+            button("Choose the two network files") {
+                @Suppress("DEPRECATION") startActivityForResult(request, 1)
+            }
+        start = COUNTS.map {
+            val note =
+                when (it) {
+                    COUNTS.first() -> ". Start here"
+                    COUNTS[1] -> ""
+                    else -> ". May close the app"
+                }
+            button("Run $it pictures$note") { startRun(it) }
+        }
         cancel = button("Cancel", ::cancelWork)
         button("Copy result") {
             getSystemService(ClipboardManager::class.java)
@@ -69,16 +90,18 @@ class TrialActivity : Activity() {
             }
         )
         text.text =
-            progress.previous()?.let { previousTrialReport(this, it) }
-                ?: "This runs a depth network on a bundled, made-up home. Nothing is sent."
-        idle()
+            finished +
+                (progress.previous()?.let { previousTrialReport(this, it) }
+                    ?: "This runs a depth network on a bundled, made-up home. Nothing is sent.")
+        ready(true)
     }
 
-    private fun idle() {
-        choose.isEnabled = true
-        start.isEnabled = first.exists() && second.exists()
-        cancel.isEnabled = false
-        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    private fun ready(yes: Boolean) {
+        choose.isEnabled = yes
+        start.forEach { it.isEnabled = yes && first.exists() && second.exists() }
+        cancel.isEnabled = !yes
+        val awake = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+        if (yes) window.clearFlags(awake) else window.addFlags(awake)
     }
 
     private fun say(line: String) = runOnUiThread { text.append("\n$line") }
@@ -86,11 +109,15 @@ class TrialActivity : Activity() {
     /** Runs [task] in the background with the screen on. Its text, or what went wrong, is shown. */
     private fun busy(title: String, task: () -> String) {
         cancelled = false
-        text.text = title
-        choose.isEnabled = false
-        start.isEnabled = false
-        cancel.isEnabled = true
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // What is known about a run that Android ended goes to the results before its marker goes.
+        progress.previous()?.let {
+            if (it.run?.pid != Process.myPid()) {
+                results.appendText(previousTrialReport(this, it) + "\n\n")
+                progress.clear()
+            }
+        }
+        text.text = "$finished$title"
+        ready(false)
         thread {
             // Any failure is the result of this measurement, including too little memory.
             @Suppress("TooGenericExceptionCaught")
@@ -100,9 +127,11 @@ class TrialActivity : Activity() {
                 } catch (e: Throwable) {
                     if (cancelled) "Cancelled" else "Failed: $e"
                 }
+            // Only a run leaves a marker.
+            if (progress.previous() != null) results.appendText("$result\n\n")
             progress.clear()
             say(result)
-            runOnUiThread(::idle)
+            runOnUiThread { ready(true) }
         }
     }
 
@@ -116,15 +145,6 @@ class TrialActivity : Activity() {
         cancelWork()
     }
 
-    private fun chooseFiles() {
-        val request =
-            Intent(Intent.ACTION_OPEN_DOCUMENT)
-                .addCategory(Intent.CATEGORY_OPENABLE)
-                .setType("*/*")
-                .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-        @Suppress("DEPRECATION") startActivityForResult(request, 1)
-    }
-
     @Deprecated("The replacement needs a library this app does not otherwise use")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         val clip = data?.clipData
@@ -132,7 +152,7 @@ class TrialActivity : Activity() {
             if (clip != null) List(clip.itemCount) { clip.getItemAt(it).uri }
             else listOfNotNull(data?.data)
         if (resultCode != RESULT_OK || files.isEmpty()) return
-        if (files.size > 2) text.text = "Choose only the two network files"
+        if (files.size > 2) text.text = "${finished}Choose only the two network files"
         else busy("Copying and checking") { files.joinToString("\n", transform = ::keep) }
     }
 
@@ -159,40 +179,53 @@ class TrialActivity : Activity() {
         }
     }
 
-    private fun startRun() =
-        busy("${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}") {
-            runs++
-            say("Run $runs on this screen, process ${Process.myPid()}")
-            val power = getSystemService(PowerManager::class.java)
-            say("Heat level at the start: ${power.heat}")
-            val begin = SystemClock.elapsedRealtime()
-            val run = TrialRun(Process.myPid(), System.currentTimeMillis())
-            fun step(name: String) {
-                if (cancelled) throw CancellationException()
-                progress.record(run, name)
-                say("%.1f s: %s".format((SystemClock.elapsedRealtime() - begin) / MILLIS, name))
+    private fun startRun(count: Int) =
+        busy("") {
+            // Kept in a file at once, so that it is still there if Android ends the app.
+            fun keep(line: String) {
+                results.appendText("$line\n")
+                say(line)
             }
-            step("Preparing the pictures")
+            runs++
+            val run = TrialRun(Process.myPid(), System.currentTimeMillis())
+            progress.record(run, "$count pictures: Starting")
+            keep(
+                "$count pictures on ${Build.MANUFACTURER} ${Build.MODEL}, " +
+                    "Android ${Build.VERSION.RELEASE}"
+            )
+            keep("Run $runs on this screen, process ${run.pid}")
+            val power = getSystemService(PowerManager::class.java)
+            // The first use of the runtime loads it, which belongs to the measurement.
+            keep("Processor only, $THREADS threads. Heat level at the start: ${power.heat}")
+            keep(getSystemService(ActivityManager::class.java).freeMemory())
             val meter = Meter(power)
             try {
-                // The first use of the runtime loads it, which belongs to the measurement.
-                val runtime = OrtEnvironment.getEnvironment().version
-                say("Runtime $runtime, processor only, $THREADS threads")
-                OrtSession.RunOptions().use { options ->
-                    synchronized(this) { stop = options }
-                    try {
-                        val scene = assets.scene()
-                        val found = depth(first to second, scene, THREADS, options, ::step)
-                        step("Comparing with the computer")
-                        val result = scene.compare(found).toString()
-                        step("Finished")
-                        result
-                    } finally {
-                        synchronized(this) { stop = null }
-                    }
-                }
+                keep(measure(count) { progress.record(run, "$count pictures: $it") })
             } finally {
-                say(meter.stop())
+                keep(meter.stop())
+            }
+            "Finished"
+        }
+
+    private fun measure(count: Int, record: (String) -> Unit): String {
+        val begin = SystemClock.elapsedRealtime()
+        fun timed(line: String) =
+            "%.1f s: %s".format((SystemClock.elapsedRealtime() - begin) / MILLIS, line)
+        fun step(name: String) {
+            if (cancelled) throw CancellationException()
+            record(name)
+            say(timed(name))
+        }
+        OrtSession.RunOptions().use { options ->
+            synchronized(this) { stop = options }
+            try {
+                step("Preparing")
+                val scene = assets.scene(count)
+                val found = depth(first to second, scene, THREADS, options, ::step)
+                return timed(scene.compare(found).toString())
+            } finally {
+                synchronized(this) { stop = null }
             }
         }
+    }
 }

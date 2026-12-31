@@ -12,8 +12,10 @@ permission, so it cannot reach the internet, the camera or your surveys.
 1. Install `trial-debug.apk`. It needs a 64-bit ARM phone.
 2. Copy the two network files to the phone, tap **Choose the two network files**
    and select both. The app checks their SHA-256 and keeps a private copy.
-3. Close other apps, tap **Start** and leave the screen on. Leaving the app
-   cancels the run.
+3. Close other apps, tap **Run 4 pictures** and leave the screen on. Leaving
+   the app cancels the run. If that works, try 8. With 16 or all 25,
+   Android may close the app. Finished results stay on the screen,
+   also after that.
 4. Tap **Copy result**. Uninstalling the app also removes the network files.
 
 For a clean measurement, force-stop Depth trial in Android's app settings and
@@ -46,7 +48,8 @@ under the MIT licence. Its licence and third-party notices are bundled.
 
 The bundled input is the synthetic home `random-11000`: 25 pictures one below
 the other in `pictures.png`, camera positions and lens values in `cameras.f32`,
-and in `reference-depth.f32` the depth a computer found for every eighth pixel.
+and in `reference-depth.f32` the depth a computer found for every eighth pixel:
+first from the first 4 pictures alone, then from 8, 16 and all 25.
 The app compares its own result with that reference. Processors round
 differently, so a small difference is normal; the app shows it and does not
 judge it. It says nothing about accuracy in a real home, and the app draws no
@@ -56,6 +59,22 @@ walls.
 | --- | --- | --- |
 | Intel Xeon, which made the reference | 0.000% | 0.000% |
 | AMD EPYC 9V74 | 0.157% | 2.968% |
+
+## What the memory tells
+
+ONNX Runtime has a block-wise path for the attention between pictures. It takes
+that path only if it knows the size of the processor's second-level cache.
+Otherwise memory grows with the square of the number of pictures. Highest
+memory of the first network part on a computer:
+
+| Pictures | Block-wise | Without it |
+| ---: | ---: | ---: |
+| 8 | 1.6 GB | 2.1 GB |
+| 16 | 2.5 GB | 5.1 GB |
+| 25 | 3.1 GB | killed with 7 GB free |
+
+The first phone trial, on a Galaxy S24+, ended while comparing 25 pictures. The
+cause is not known yet.
 
 ## Test it on a computer
 

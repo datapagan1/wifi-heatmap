@@ -15,6 +15,9 @@ internal const val FIRST_SHA = "5e350ec5ed8283a45b223f39e7f6cd37c0eef67ca2d4d9aa
 // Size of the larger file. Nothing bigger is ever copied.
 internal const val LARGEST_FILE = 125_903_455L
 internal const val SECOND_SHA = "7b8224c1b772df7901f30dda6475b9598867624609db5045639e0f6d3c99e303"
+/** How many pictures a run can use. The last is all of them. */
+@Suppress("MagicNumber") internal val COUNTS = listOf(4, 8, 16, 25)
+private val ALL = COUNTS.last()
 private const val COLORS = 3
 private const val FEATURES = 4
 private const val PATCHES = 468
@@ -49,17 +52,28 @@ private fun FloatArray.direct(start: Int, size: Int): FloatBuffer =
         it.rewind()
     }
 
-/** The bundled synthetic home, and the depth a computer found for every eighth pixel of it. */
-internal class Scene(private val rgb: ByteArray, cameras: ByteArray, reference: ByteArray) {
+/**
+ * The first [pictures] of the bundled synthetic home. For each of [COUNTS] the reference holds the
+ * depth a computer found from exactly those pictures, for every eighth pixel.
+ */
+internal class Scene(
+    private val rgb: ByteArray,
+    cameras: ByteArray,
+    references: ByteArray,
+    val pictures: Int,
+) {
     private val cameras = cameras.floats()
-    private val reference = reference.floats()
-    val pictures = this.cameras.size / (POSE + INTRINSICS)
+    private val reference: FloatArray
 
     init {
-        require(pictures > 0 && rgb.size == pictures * COLORS * WIDTH * HEIGHT)
-        require(this.cameras.size == pictures * (POSE + INTRINSICS))
-        require(this.reference.size == pictures * (HEIGHT / GRID) * (WIDTH / GRID))
-        require(this.reference.all { it.isFinite() && it > 0 })
+        val cells = (HEIGHT / GRID) * (WIDTH / GRID)
+        val all = references.floats()
+        require(rgb.size == ALL * COLORS * WIDTH * HEIGHT)
+        require(this.cameras.size == ALL * (POSE + INTRINSICS))
+        require(pictures in COUNTS && all.size == COUNTS.sum() * cells)
+        val start = COUNTS.takeWhile { it < pictures }.sum() * cells
+        reference = all.copyOfRange(start, start + pictures * cells)
+        require(reference.all { it.isFinite() && it > 0 })
     }
 
     private fun ByteArray.floats() =
@@ -68,9 +82,9 @@ internal class Scene(private val rgb: ByteArray, cameras: ByteArray, reference: 
         }
 
     fun image(): FloatBuffer {
-        val out = floats(rgb.size)
         val size = WIDTH * HEIGHT
-        for (i in rgb.indices) {
+        val out = floats(pictures * COLORS * size)
+        for (i in 0 until pictures * COLORS * size) {
             val pixel = i / COLORS
             val c = i % COLORS
             val value = ((rgb[i].toInt() and BYTE) / BYTE.toFloat() - mean[c]) / deviation[c]
@@ -81,7 +95,7 @@ internal class Scene(private val rgb: ByteArray, cameras: ByteArray, reference: 
 
     fun poses(): FloatBuffer = cameras.direct(0, pictures * POSE)
 
-    fun intrinsics(): FloatBuffer = cameras.direct(pictures * POSE, pictures * INTRINSICS)
+    fun intrinsics(): FloatBuffer = cameras.direct(ALL * POSE, pictures * INTRINSICS)
 
     /** Compares [depth] with the computer's. Impossible depth is counted, not compared. */
     fun compare(depth: List<FloatBuffer>): Comparison {
