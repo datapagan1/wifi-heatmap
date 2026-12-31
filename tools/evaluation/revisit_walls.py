@@ -33,15 +33,30 @@ def _score(walls, doors, frames, floor_y):
 
 
 def compare(walls, doors, pictures, baseline, candidate, world_anchor, floor_y=0.0):
-    """pictures: (measured axial depth in metres, intrinsics) per camera-to-anchor pose or None."""
-    if any((a is None) != (b is None) for a, b in zip(baseline, candidate, strict=True)):
+    """pictures: (measured axial depth in metres, intrinsics), None only where the pose is None.
+
+    Both paths are camera-to-first-camera, so they must start at exactly the identity.
+    harm_passed says only that nothing got worse than allowed, not that the walls are good.
+    """
+    import numpy as np
+
+    if not (len(pictures) == len(baseline) == len(candidate)):
+        raise ValueError("Expected one picture and two poses per time")
+    if any((a is None) != (b is None) for a, b in zip(baseline, candidate)):
         raise ValueError("Candidate coverage changed")
+    if any(
+        not path or path[0] is None or not np.array_equal(path[0], np.eye(4))
+        for path in (baseline, candidate)
+    ):
+        raise ValueError("Missing or moved first anchor")
+    if any(picture is None and pose is not None for picture, pose in zip(pictures, baseline)):
+        raise ValueError("Missing picture for a known pose")
     anchor = rigid(world_anchor)
 
     def frames(poses):
         return [
-            (depth, camera, anchor @ rigid(pose))
-            for (depth, camera), pose in zip(pictures, poses, strict=True)
+            (*picture, anchor @ rigid(pose))
+            for picture, pose in zip(pictures, poses)
             if pose is not None
         ]
 
@@ -55,5 +70,5 @@ def compare(walls, doors, pictures, baseline, candidate, world_anchor, floor_y=0
         after=after,
         harm=harm,
         newly_closed_doors=newly_closed,
-        passed=max(harm.values()) <= 0.05 and not newly_closed,
+        harm_passed=max(harm.values()) <= 0.05 and not newly_closed,
     )
