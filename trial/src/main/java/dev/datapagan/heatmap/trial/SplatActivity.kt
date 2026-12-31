@@ -24,7 +24,7 @@ import java.io.IOException
 import kotlin.concurrent.thread
 
 private const val CHOOSE = 1
-private const val SAVE = 2
+internal const val SAVE = 2
 private const val PADDING = 48
 private const val SECOND = 1000L
 private const val LETTERS = 8
@@ -109,7 +109,13 @@ class SplatActivity : Activity() {
             if (results.exists()) results.readText()
             else
                 "This trains a 3D view of a bundled, made-up home. Leaving this screen ends the run.\n"
-        ready(true)
+        ready(!Splat.working.get())
+        // A copy of an earlier screen goes on in this process.
+        if (Splat.working.get())
+            thread {
+                while (Splat.working.get()) Thread.sleep(SECOND)
+                runOnUiThread { ready(true) }
+            }
     }
 
     private fun ready(yes: Boolean) {
@@ -132,7 +138,7 @@ class SplatActivity : Activity() {
     }
 
     private fun busy(show: (String) -> Unit, task: () -> String) {
-        if (!Splat.working.compareAndSet(false, true)) return say("Still copying. Try again")
+        check(Splat.working.compareAndSet(false, true))
         ready(false)
         thread {
             // Any failure is a result of this measurement.
@@ -155,7 +161,7 @@ class SplatActivity : Activity() {
     }
 
     private fun train(steps: Int) {
-        training = !Splat.working.get()
+        training = true
         busy(::keep) {
             val run = TrialRun(Process.myPid(), System.currentTimeMillis())
             fun record(stage: String) = progress.record(run, "Splat, $steps steps: $stage")
@@ -236,6 +242,13 @@ class SplatActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         val uri = data?.data
         if (resultCode != RESULT_OK || uri == null) return
+        // Work only starts on the main thread, so this cannot change before busy.
+        if (Splat.working.get()) {
+            say("Still copying. Try again")
+            // The picker has already made an empty file.
+            if (requestCode == SAVE) say(discard(uri))
+            return
+        }
         busy(::say) {
             if (requestCode == SAVE) export(splat, uri)
             else
@@ -246,19 +259,18 @@ class SplatActivity : Activity() {
     }
 }
 
-private fun Activity.export(splat: File, uri: Uri): String {
-    var saved = false
-    try {
-        val target = contentResolver.openOutputStream(uri) ?: throw IOException("No access")
-        target.use { to -> splat.inputStream().use { it.copyTo(to) } }
-        saved = true
-    } finally {
-        // Half a file is worse than none.
-        if (!saved) {
-            val _ = runCatching { DocumentsContract.deleteDocument(contentResolver, uri) }
-        }
-    }
-    return "Saved"
+private fun Activity.export(splat: File, uri: Uri): String = runCatching {
+    val target = contentResolver.openOutputStream(uri) ?: throw IOException("No access")
+    target.use { to -> splat.inputStream().use { it.copyTo(to) } }
+    "Saved"
+}
+    .getOrElse { "Failed: $it\n${discard(uri)}" }
+
+/** Half a file is worse than none. */
+private fun Activity.discard(uri: Uri): String {
+    val gone = runCatching { DocumentsContract.deleteDocument(contentResolver, uri) }
+    return if (gone.getOrDefault(false)) "Nothing was saved"
+    else "An incomplete file is left where you chose to save. Please delete it"
 }
 
 private fun <T> timed(name: String, show: (String) -> Unit, task: () -> T): T {

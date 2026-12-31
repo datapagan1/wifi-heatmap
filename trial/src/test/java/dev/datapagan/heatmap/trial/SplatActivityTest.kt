@@ -59,6 +59,22 @@ class SplatActivityTest {
         shadowOf(this).receiveResult(request, Activity.RESULT_OK, Intent().setData(uri))
     }
 
+    /** What the file picker answers. The screen need not have asked for it. */
+    private fun SplatActivity.saved(uri: Uri) {
+        @Suppress("DEPRECATION")
+        val method =
+            Activity::class
+                .java
+                .getDeclaredMethod(
+                    "onActivityResult",
+                    Int::class.java,
+                    Int::class.java,
+                    Intent::class.java,
+                )
+        method.isAccessible = true
+        method.invoke(this, SAVE, Activity.RESULT_OK, Intent().setData(uri))
+    }
+
     private fun killed() = ShadowProcess.wasKilled(Process.myPid())
 
     /** A file that is not the library, so that a run fails, and a splat of an earlier run. */
@@ -130,11 +146,15 @@ class SplatActivityTest {
         copying.get().choose(slow)
         copying.pause().stop()
         val second = open()
-        second.choose("other".byteInputStream())
-        ShadowLooper.idleMainLooper()
-        assertTrue("Still copying" in second.shown())
+        val actions = listOf("Choose", "Train 100", "Train 500", "Save").map { second.button(it) }
+        assertTrue(actions.none { it.isEnabled })
+        // A file made by the picker before the copy began.
+        second.saved(Uri.parse("content://trial/late.ply"))
+        assertTrue("An incomplete file is left" in second.shown())
         go.countDown()
         assertTrue("Not the expected library" in copying.get().done())
+        second.done()
+        assertTrue(actions.filter { "500" !in it.text }.all { it.isEnabled })
         assertFalse(killed())
         val training = Robolectric.buildActivity(SplatActivity::class.java).setup()
         training.get().button("Train 100").performClick()
@@ -148,17 +168,16 @@ class SplatActivityTest {
     @Test
     fun failedSaveIsReported() {
         val screen = earlierRun().let { open() }
-        screen.button("Save").performClick()
-        val request = shadowOf(screen).nextStartedActivityForResult.intent
         val uri = Uri.parse("content://trial/splat.ply")
         val broken =
             object : OutputStream() {
                 override fun write(b: Int) = throw IOException("Full")
             }
         shadowOf(screen.contentResolver).registerOutputStream(uri, broken)
-        shadowOf(screen).receiveResult(request, Activity.RESULT_OK, Intent().setData(uri))
+        screen.saved(uri)
         val shown = screen.done()
-        assertTrue(shown, "Full" in shown && "Saved" !in shown)
+        assertTrue(shown, "Full" in shown && "An incomplete file is left" in shown)
+        assertFalse("Saved" in shown)
     }
 
     @Test
