@@ -4,8 +4,10 @@ import tempfile
 import unittest
 from dataclasses import asdict
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
+from tools.evaluation import revisit_score
 from tools.reconstruction import revisit_run, rgbd_chain, rgbd_export
 from tools.reconstruction.revisit_graph import Scales
 
@@ -120,3 +122,49 @@ class RevisitRunTest(unittest.TestCase):
             self.proposals["pairs"] = []
             with self.assertRaisesRegex(ValueError, "denominator"):
                 self.run_graph()
+
+    def test_explicit_non_fr1_graph_and_score_lock(self):
+        # Fabricated metadata only. No held-out publisher images or poses.
+        sequence = "freiburg3_long_office_household"
+        calibration, digest = rgbd_chain.calibration(sequence)
+        self.manifest.update(sequence=sequence, calibration=calibration, calibration_sha256=digest)
+        _, self.manifest_sha = self.write("manifest.json", self.manifest)
+        self.proposals["source"].update(
+            manifest_sha256=self.manifest_sha, calibration_sha256=digest
+        )
+        result = self.run_graph()
+        result["tools_commit"] = "a" * 64
+        graph, graph_sha = self.write("graph.json", result)
+        proposals, proposals_sha = self.write("revisits.json", self.proposals)
+        reference = self.directory / "synthetic-reference.txt"
+        reference.write_text(
+            "".join(f"{1 + i / 10:.1f} {i / 100:.2f} 0 0 0 0 0 1\n" for i in range(201))
+        )
+        reference_sha = hashlib.sha256(reference.read_bytes()).hexdigest()
+        args = SimpleNamespace(
+            export=self.directory,
+            proposals=proposals,
+            proposals_sha256=proposals_sha,
+            settings=self.settings,
+            settings_sha256=self.settings_sha,
+            graph=graph,
+            graph_sha256=graph_sha,
+            reference=reference,
+        )
+        native_sha = self.manifest["native_report_sha256"]
+        # These failures must happen before the reference path is accessed.
+        args.reference = self.directory / "nonexistent.txt"
+        with self.assertRaisesRegex(ValueError, "Native digest"):
+            revisit_score.score_locked(args, "b" * 64, self.manifest_sha, "0" * 64, reference_sha)
+        args.reference = reference
+        with self.assertRaises(ValueError):
+            revisit_score.score_locked(args, "b" * 64, self.manifest_sha, native_sha, "0" * 64)
+        scored = revisit_score.score_locked(
+            args, "b" * 64, self.manifest_sha, native_sha, reference_sha
+        )
+        self.assertEqual(scored["manifest_sha256"], self.manifest_sha)
+        self.assertEqual(scored["native_sha256"], native_sha)
+        self.assertEqual(scored["reference_sha256"], reference_sha)
+        self.assertEqual(scored["before"]["scored"], 21)
+        self.assertEqual(scored["revisit_verdict"]["applied"]["correct"], 1)
+        self.assertEqual(scored["graph_status"], "candidate")

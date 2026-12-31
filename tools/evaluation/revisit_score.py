@@ -1,4 +1,4 @@
-"""Independently score a locked development graph result; never optimize it (#239)."""
+"""Independently score a locked RGB-D graph result; never optimize it (#239)."""
 
 import argparse
 import json
@@ -113,40 +113,23 @@ def evaluate(native_times, keyframes, baseline, candidate, proposals, selection,
     )
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("export", type=Path)
-    parser.add_argument("proposals", type=Path)
-    parser.add_argument("proposals_sha256")
-    parser.add_argument("settings", type=Path)
-    parser.add_argument("settings_sha256")
-    parser.add_argument("graph", type=Path)
-    parser.add_argument("graph_sha256")
-    parser.add_argument("reference", type=Path)
-    parser.add_argument("output", type=Path)
-    args = parser.parse_args()
-    revision = rgbd_export.tools_revision(
-        __file__,
-        revisit_graph.__file__,
-        revisit_run.__file__,
-        revisit.__file__,
-        score.__file__,
-        verdict.__file__,
-    )
+def score_locked(args, revision, manifest_sha, native_sha, reference_sha):
     verified = revisit_run.verified_input(
-        args.export, score.MANIFEST_SHA, args.proposals, args.proposals_sha256
+        args.export, manifest_sha, args.proposals, args.proposals_sha256
     )
+    if verified["native_sha"] != native_sha:
+        raise ValueError("Native digest differs from explicit score lock")
     settings = revisit_graph.Scales(
         **json.loads(revisit.checked_bytes(args.settings, args.settings_sha256))
     )
     graph = json.loads(revisit.checked_bytes(args.graph, args.graph_sha256))
     candidate, selection = verify_candidate(
-        verified, graph, score.MANIFEST_SHA, args.proposals_sha256, settings, args.settings_sha256
+        verified, graph, manifest_sha, args.proposals_sha256, settings, args.settings_sha256
     )
-    manifest = json.loads(score.pinned_bytes(args.export / "manifest.json", score.MANIFEST_SHA))
-    native = json.loads(score.pinned_bytes(args.export / "native.json", score.NATIVE_SHA))
+    manifest = json.loads(score.pinned_bytes(args.export / "manifest.json", manifest_sha))
+    native = json.loads(score.pinned_bytes(args.export / "native.json", native_sha))
     # Reference only accessed AFTER graph identity, coverage, settings and selection verified.
-    times, poses = score.reference_rows(score.pinned_bytes(args.reference, score.REFERENCE_SHA))
+    times, poses = score.reference_rows(score.pinned_bytes(args.reference, reference_sha))
     native_times = [r["rgb_ns"] for r in native]
     cache = {t: score.reference_at(times, poses, t) for t in native_times}
     result = evaluate(
@@ -159,17 +142,54 @@ def main():
         cache.get,
     )
     result.update(
-        manifest_sha256=score.MANIFEST_SHA,
-        native_sha256=score.NATIVE_SHA,
+        manifest_sha256=manifest_sha,
+        native_sha256=native_sha,
         proposals_sha256=args.proposals_sha256,
         graph_sha256=args.graph_sha256,
         settings_sha256=args.settings_sha256,
-        reference_sha256=score.REFERENCE_SHA,
+        reference_sha256=reference_sha,
         tools_commit=revision,
         implementation_sha256=rgbd_export.digest(__file__),
         graph_status=graph["result"]["status"],
         graph_tools_commit=graph["tools_commit"],
     )
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("export", type=Path)
+    parser.add_argument("proposals", type=Path)
+    parser.add_argument("proposals_sha256")
+    parser.add_argument("settings", type=Path)
+    parser.add_argument("settings_sha256")
+    parser.add_argument("graph", type=Path)
+    parser.add_argument("graph_sha256")
+    parser.add_argument("reference", type=Path)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--manifest-sha256")
+    parser.add_argument("--native-sha256")
+    parser.add_argument("--reference-sha256")
+    args = parser.parse_args()
+    explicit = (args.manifest_sha256, args.native_sha256, args.reference_sha256)
+    if any(v is not None for v in explicit) and not all(v is not None for v in explicit):
+        parser.error(
+            "Provide all three explicit score digests or none for the FR1 development lock"
+        )
+    manifest_sha, native_sha, reference_sha = (
+        explicit
+        if all(v is not None for v in explicit)
+        else (score.MANIFEST_SHA, score.NATIVE_SHA, score.REFERENCE_SHA)
+    )
+    revision = rgbd_export.tools_revision(
+        __file__,
+        revisit_graph.__file__,
+        revisit_run.__file__,
+        revisit.__file__,
+        score.__file__,
+        verdict.__file__,
+    )
+    result = score_locked(args, revision, manifest_sha, native_sha, reference_sha)
     with args.output.open("x", encoding="utf-8") as stream:
         json.dump(result, stream, indent=2, allow_nan=False)
         stream.write("\n")
