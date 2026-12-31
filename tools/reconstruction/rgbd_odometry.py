@@ -66,6 +66,22 @@ def track_pixels(previous, current):
     return before[valid].reshape(-1, 2), after[valid].reshape(-1, 2)
 
 
+def weak_spread(pixels, width, height):
+    """Minor-axis RMS in normalized image coordinates, trimming the farthest 10%.
+
+    A few distant corners cannot rescue a localized cluster. Exactly collinear
+    support has zero weak-axis spread even when it spans the whole image.
+    """
+    import numpy as np
+
+    xy = np.asarray(pixels, dtype=float) / [width, height]
+    center = np.median(xy, axis=0)
+    order = np.argsort(np.linalg.norm(xy - center, axis=1), kind="stable")
+    core = xy[order[: len(xy) - len(xy) // 10]]
+    centered = core - core.mean(axis=0)
+    return float(np.linalg.svd(centered, compute_uv=False)[-1] / np.sqrt(len(core)))
+
+
 def solve_factor(before, after, previous_depth, current_depth, calibration):
     """Estimate a proper rigid source→destination pose, or return an explicit refusal."""
     import cv2
@@ -117,7 +133,33 @@ def solve_factor(before, after, previous_depth, current_depth, calibration):
     points = unit_rays[calibrated] * z[valid][calibrated, None]
     target = np.ascontiguousarray(target[calibrated])
     target_z = target_z[valid][calibrated]
+    # Rectified point coordinates, not rectified images. Distorted image lines
+    # can bend, so assess both source and destination on ideal pinhole pixels.
+    source_ideal = rays[calibrated] * [fx, fy] + [cx, cy]
+    target_ideal = cv2.undistortPoints(target.reshape(-1, 1, 2), k, distortion, P=k).reshape(-1, 2)
+    if not np.isfinite(target_ideal).all():
+        return None, dict(metrics, reason="invalid_target_rays")
+
+    def spread(mask):
+        return min(
+            weak_spread(source_ideal[mask], width, height),
+            weak_spread(target_ideal[mask], width, height),
+        )
+
+    metrics["weak_axis_spread"] = spread(np.ones(len(points), dtype=bool))
+    if metrics["weak_axis_spread"] < 0.03:
+        return None, dict(metrics, reason="concentrated_support")
     cv2.setRNGSeed(20261230)
+
+    def validate_pose(rv, tv):
+        rotation = cv2.Rodrigues(rv)[0]
+        transformed = points @ rotation.T + tv.ravel()
+        projected = cv2.projectPoints(points, rv, tv, k, distortion)[0].reshape(-1, 2)
+        error = np.linalg.norm(projected - target, axis=1)
+        depth_error = np.abs(transformed[:, 2] - target_z)
+        consistent = (transformed[:, 2] > 0) & (error < 2.0) & (depth_error <= 0.10)
+        return rotation, error, depth_error, consistent
+
     try:
         success, rv, tv, inliers = cv2.solvePnPRansac(
             points,
@@ -139,22 +181,47 @@ def solve_factor(before, after, previous_depth, current_depth, calibration):
         )
         if not success:
             return None, dict(metrics, reason="refit_failed")
-        rotation = cv2.Rodrigues(rv)[0]
-        transformed = points @ rotation.T + tv.ravel()
-        projected = cv2.projectPoints(points, rv, tv, k, distortion)[0].reshape(-1, 2)
+        _, _, _, consistent = validate_pose(rv, tv)
+        count = int(consistent.sum())
+        metrics["initial_depth_inliers"] = count
+        if count < 16 or count / len(points) < 0.35:
+            return None, dict(metrics, reason="depth_reprojection_rejected")
+        if spread(consistent) < 0.03:
+            return None, dict(metrics, reason="concentrated_support")
+        # Refit only depth/reprojection-consistent pairs, then check every gate again.
+        success, rv, tv = cv2.solvePnP(
+            points[consistent],
+            target[consistent],
+            k,
+            distortion,
+            rv,
+            tv,
+            True,
+            cv2.SOLVEPNP_ITERATIVE,
+        )
+        if not success:
+            return None, dict(metrics, reason="depth_refit_failed")
+        rotation, error, depth_error, consistent = validate_pose(rv, tv)
     except cv2.error:
         return None, dict(metrics, reason="pnp_solver_failed")
-    error = np.linalg.norm(projected - target, axis=1)
-    depth_error = np.abs(transformed[:, 2] - target_z)
-    consistent = (transformed[:, 2] > 0) & (error < 2.0) & (depth_error <= 0.10)
     count = int(consistent.sum())
     metrics["inliers"] = count
     if count < 16 or count / len(points) < 0.35:
         return None, dict(metrics, reason="depth_reprojection_rejected")
-    # Require visibly distributed support rather than a tiny textured patch.
-    spread = np.ptp(target[consistent], axis=0)
-    if spread[0] < 0.125 * width or spread[1] < 0.125 * height:
+    metrics["weak_axis_spread"] = spread(consistent)
+    if metrics["weak_axis_spread"] < 0.03:
         return None, dict(metrics, reason="concentrated_support")
+    # Provisional conservative native-neighbour limits for deliberate slow scanning.
+    # Refusals break the chain; do not clamp a large motion to the limit.
+    translation_m = float(np.linalg.norm(tv))
+    rotation_deg = float(np.rad2deg(np.arccos(np.clip((np.trace(rotation) - 1) / 2, -1, 1))))
+    metrics.update(translation_m=translation_m, rotation_deg=rotation_deg)
+    if (
+        not np.isfinite([translation_m, rotation_deg]).all()
+        or translation_m > 0.15
+        or rotation_deg > 10
+    ):
+        return None, dict(metrics, reason="implausible_native_motion")
     transform = np.eye(4)
     transform[:3, :3] = rotation
     transform[:3, 3] = tv.ravel()

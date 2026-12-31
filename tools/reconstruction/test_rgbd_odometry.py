@@ -15,7 +15,7 @@ class RGBDOdometryTest(unittest.TestCase):
         cls.cv = cv2
         cls.np = np
 
-    def fixture(self):
+    def fixture(self, r=None, t=None):
         cv, np = self.cv, self.np
         cal, _ = calibration("freiburg1_room")
         fx, fy, cx, cy = cal["intrinsics_fx_fy_cx_cy"]
@@ -29,8 +29,8 @@ class RGBDOdometryTest(unittest.TestCase):
                 for z in [2 + ((i + j) % 3) * 0.2]
             ]
         )
-        r = np.array([0.008, -0.013, 0.005])
-        t = np.array([0.025, 0.01, -0.015])
+        r = np.array([0.008, -0.013, 0.005] if r is None else r, dtype=float)
+        t = np.array([0.025, 0.01, -0.015] if t is None else t, dtype=float)
         before = cv.projectPoints(points, np.zeros(3), np.zeros(3), k, d)[0].reshape(-1, 2)
         after = cv.projectPoints(points, r, t, k, d)[0].reshape(-1, 2)
         q = points @ cv.Rodrigues(r)[0].T + t
@@ -77,6 +77,31 @@ class RGBDOdometryTest(unittest.TestCase):
         pose, metrics = solve_factor(pixels, pixels, depth, depth, cal)
         self.assertIsNone(pose)
         self.assertEqual(metrics["reason"], "concentrated_support")
+
+    def test_line_and_patch_with_stray_corners_refuse_noise(self):
+        cal, _ = calibration("freiburg3_long_office_household")
+        np = self.np
+        depth = np.full((480, 640), 10000, dtype=np.uint16)
+        line = np.column_stack((np.linspace(70, 570, 50), np.linspace(40, 440, 50)))
+        patch = np.array(
+            [[x, y] for x in range(300, 330, 5) for y in range(220, 250, 5)], dtype=float
+        )
+        patch = np.vstack([patch, [70, 40], [570, 440]])
+        rng = np.random.default_rng(42)
+        for points in (line, patch):
+            for _ in range(100):
+                target = points + [5.354, 0] + rng.normal(0, 0.3, points.shape)
+                pose, m = solve_factor(points, target, depth, depth, cal)
+                self.assertIsNone(pose)
+                self.assertEqual(m["reason"], "concentrated_support")
+                self.assertLess(m["weak_axis_spread"], 0.03)
+
+    def test_implausible_native_translation_and_rotation_refuse(self):
+        for r, t in (([0, 0, 0], [0.20, 0, 0]), ([0, 0, 0.22], [0.01, 0, 0])):
+            cal, a, b, depths, _, _ = self.fixture(r, t)
+            pose, m = solve_factor(a, b, *depths, cal)
+            self.assertIsNone(pose)
+            self.assertEqual(m["reason"], "implausible_native_motion")
 
     def test_adjacent_flow_translation(self):
         cv, np = self.cv, self.np
