@@ -4,7 +4,9 @@ import unittest
 from tools.evaluation.tumvi_masked_drift import availability, masked_score, reference_mask
 
 
-@unittest.skipUnless(importlib.util.find_spec("numpy"), "Requires numpy")
+@unittest.skipUnless(
+    all(importlib.util.find_spec(x) for x in ("numpy", "scipy")), "Requires numpy/scipy"
+)
 class MaskedDriftTest(unittest.TestCase):
     def test_strict_bracket_at_epoch_and_no_initialization(self):
         import numpy as np

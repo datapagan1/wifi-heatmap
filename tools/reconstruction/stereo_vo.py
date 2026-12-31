@@ -27,7 +27,9 @@ def rigid(value):
     return t
 
 
-def camera_index(path):
+def camera_index(path, *, filename_offset_ns=0):
+    if type(filename_offset_ns) is not int:
+        raise ValueError("Invalid filename timestamp offset")
     out = {}
     with Path(path).open(newline="", encoding="utf-8") as file:
         rows = csv.reader(file)
@@ -38,7 +40,11 @@ def camera_index(path):
             if len(row) != 2 or not row[0].isascii() or not row[0].isdigit():
                 raise ValueError("Invalid native camera row")
             t = int(row[0])
-            if not prev < t <= 2**63 - 1 or row[1] != f"{t}.png":
+            if (
+                not prev < t <= 2**63 - 1
+                or not 0 < t + filename_offset_ns <= 2**63 - 1
+                or row[1] != f"{t + filename_offset_ns}.png"
+            ):
                 raise ValueError("Invalid camera timestamp or filename")
             out[t] = row[1]
             prev = t
@@ -121,13 +127,16 @@ def virtual_camera(camera):
     return k, mx, my, valid
 
 
-def features(path, mapping, sift):
+def features(path, mapping, sift, *, native_size=(512, 512), native_bits=16):
     import cv2
     import numpy as np
 
     raw = cv2.imread(str(path), cv2.IMREAD_UNCHANGED)
-    if raw is None or raw.shape != (512, 512) or raw.dtype != np.uint16:
-        raise ValueError(f"Expected native 16-bit grayscale image: {path.name}")
+    if native_bits not in (8, 16):
+        raise ValueError("Expected 8 or 16-bit native image")
+    dtype = np.uint16 if native_bits == 16 else np.uint8
+    if raw is None or raw.shape != native_size[::-1] or raw.dtype != dtype:
+        raise ValueError(f"Expected native {native_bits}-bit grayscale image: {path.name}")
     high = float(np.percentile(raw, 99.5))
     if high <= 0:
         return np.empty((0, 2)), np.empty((0, 128), dtype=np.float32)
@@ -270,20 +279,11 @@ def monocular_relative(previous, current, k):
     return rigid(transform), dict(matches=len(previous), inliers=int(count))
 
 
-def estimate(root, calib_path, *, start_seconds=5, duration_seconds=12):
+def estimate_edges(root, indices, times, maps, t, hashes, *, load_features=features):
+    """Fixed camera-only matching/gating shared across calibrated stereo inputs."""
     import cv2
     import numpy as np
 
-    root = Path(root)
-    index_paths = [root / "mav0" / name / "data.csv" for name in ("cam0", "cam1")]
-    hashes = {str(p.relative_to(root)): identity(p) for p in index_paths}
-    calib_hash = identity(calib_path)
-    indices = [camera_index(p) for p in index_paths]
-    times = selected_timestamps(
-        *indices, start_seconds=start_seconds, duration_seconds=duration_seconds
-    )
-    cameras, t = calibration(calib_path)
-    maps = [virtual_camera(c) for c in cameras]
     k = maps[0][0]
     cv2.setNumThreads(1)
     cv2.setRNGSeed(20261230)
@@ -296,7 +296,7 @@ def estimate(root, calib_path, *, start_seconds=5, duration_seconds=12):
             rel = Path("mav0") / f"cam{i}" / "data" / indices[i][time]
             p = root / rel
             hashes[str(rel)] = identity(p)
-            fs.append(features(p, mp, sift))
+            fs.append(load_features(p, mp, sift))
         (left, ld), (right, rd) = fs
         stereo = mutual_ratio(ld, rd)
         if stereo:
@@ -332,6 +332,24 @@ def estimate(root, calib_path, *, start_seconds=5, duration_seconds=12):
                 )
             )
         previous = (time, xyz, ld[idx], left, ld)
+    return edges
+
+
+def estimate(root, calib_path, *, start_seconds=5, duration_seconds=12):
+    import cv2
+    import numpy as np
+
+    root = Path(root)
+    index_paths = [root / "mav0" / name / "data.csv" for name in ("cam0", "cam1")]
+    hashes = {str(p.relative_to(root)): identity(p) for p in index_paths}
+    calib_hash = identity(calib_path)
+    indices = [camera_index(p) for p in index_paths]
+    times = selected_timestamps(
+        *indices, start_seconds=start_seconds, duration_seconds=duration_seconds
+    )
+    cameras, t = calibration(calib_path)
+    maps = [virtual_camera(c) for c in cameras]
+    edges = estimate_edges(root, indices, times, maps, t, hashes)
     if calib_hash != identity(calib_path) or any(
         identity(root / p) != sha for p, sha in hashes.items()
     ):
