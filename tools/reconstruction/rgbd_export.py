@@ -33,18 +33,24 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def tools_revision():
+def tools_revision(*extra):
     """Record the exact checkout; refuse modified estimator/export source files."""
     root = Path(__file__).resolve().parents[2]
     files = [
         str(Path(source).resolve().relative_to(root))
-        for source in (rgbd_chain.__file__, rgbd_odometry.__file__, stereo_vo.__file__, __file__)
+        for source in (
+            rgbd_chain.__file__,
+            rgbd_odometry.__file__,
+            stereo_vo.__file__,
+            __file__,
+            *extra,
+        )
     ]
     sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
     if not re.fullmatch(r"[a-f0-9]{40}|[a-f0-9]{64}", sha):
         raise ValueError("Invalid tools Git revision")
     subprocess.run(["git", "diff", "HEAD", "--quiet", "--", *files], cwd=root, check=True)
-    # A diff cannot detect an untracked file. Require all four to exist in HEAD.
+    # A diff cannot detect an untracked file. Require all of them to exist in HEAD.
     for file in files:
         subprocess.run(["git", "cat-file", "-e", f"HEAD:{file}"], cwd=root, check=True)
     return sha
