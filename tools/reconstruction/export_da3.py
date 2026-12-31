@@ -21,6 +21,7 @@ WEIGHTS = {
     "model.safetensors": "e01067dc1659613083d9145a9a2547ccdbe6ccbbf83c4fe7b3e8a4e2bdae78b5",
 }
 SIZE = (252, 364)  # height, width
+UPRIGHT = (364, 252)
 # Published without weights: extra outputs of the auxiliary ray branch, which depth does not use.
 UNUSED = {
     f"model.head.scratch.output_conv2_aux.{level}.2.{kind}"
@@ -40,6 +41,22 @@ RESULTS = {
         0,
         "7b8224c1b772df7901f30dda6475b9598867624609db5045639e0f6d3c99e303",
     ),
+}
+# The same weights for each picture shape. The phone trial uses the first pair.
+NETWORKS = {
+    SIZE: RESULTS,
+    UPRIGHT: {
+        "back": (
+            "s252x364_back_f_q8.onnx",
+            16,
+            "ec9bb8838f3d80da32b950f2d6ba8dee7a7e8b0d5cf7520fafce47ef8c53bfcc",
+        ),
+        "head": (
+            "s252x364_head_f_q8.onnx",
+            0,
+            "b54acf2b8361cc43cb77c8e75231b8f5189c1136959aa2220f1116782eb47f35",
+        ),
+    },
 }
 
 
@@ -90,11 +107,11 @@ def load_network(source, weights):
     return network.eval().float().model
 
 
-def export_parts(network, folder):
+def export_parts(network, folder, size):
     import torch
     from addict import Dict
 
-    height, width = SIZE
+    height, width = size
 
     class Back(torch.nn.Module):
         def __init__(self):
@@ -286,14 +303,16 @@ def main():
     parser.add_argument("source", type=Path, help="Depth-Anything-3 checkout")
     parser.add_argument("weights", type=Path, help="folder with DA3-BASE weights and config")
     parser.add_argument("output", type=Path, help="new folder for the two files")
+    parser.add_argument("--upright", action="store_true", help="for upright pictures")
     args = parser.parse_args()
+    size = UPRIGHT if args.upright else SIZE
     check_inputs(args.source, args.weights)
     args.output.mkdir()
     with tempfile.TemporaryDirectory(dir=args.output) as folder:
         folder = Path(folder)
-        export_parts(load_network(args.source, args.weights), folder)
+        export_parts(load_network(args.source, args.weights), folder, size)
         wrong = []
-        for part, (name, blocks, expected) in RESULTS.items():
+        for part, (name, blocks, expected) in NETWORKS[size].items():
             replaced = finish(folder / f"{part}.onnx", args.output / name)
             found = sha256(args.output / name)
             print(f"{name}: {replaced} attention blocks replaced, SHA-256 {found}")
@@ -302,7 +321,7 @@ def main():
             if found != expected:
                 wrong.append(f"{name}: expected SHA-256 {expected}")
     if wrong:
-        sys.exit("\n".join(["Not the files the trial app expects:", *wrong]))
+        sys.exit("\n".join(["Not the expected files:", *wrong]))
 
 
 if __name__ == "__main__":

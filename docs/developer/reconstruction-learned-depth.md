@@ -30,7 +30,8 @@ install `torch==2.16.0` and `torchvision==0.29.2` with
   script replaces it with ONNX Runtime's own operation, which can use a
   block-wise implementation on supported CPUs.
 - **8 bits.** Weights are stored in 8 bits per channel, activations stay float.
-- **Fixed size.** 364 × 252 pixels, 2 to 64 pictures.
+- **Fixed size.** 364 × 252 pixels, 2 to 64 pictures. With `--upright` it writes a second
+  pair with the same weights for 252 × 364 pixels. The trial app does not use that pair.
 
 ## Experimental bounded query attention fallback
 
@@ -108,8 +109,7 @@ The result is a `wall_proposals` package marked `learned_assisted`. It is a cand
 never changes a plan. `--floor-y` is the floor height in the recording's anchor axes.
 
 - Pictures, intrinsics and poses are turned upright together, then cropped at the centre
-  to the network's shape. Upright phone video is refused for now, because the exported
-  network only takes landscape pictures.
+  to the network's shape. Upright video needs the pair that `export_da3 --upright` makes.
 - A clip that needs more than 64 pictures is refused, not shortened. This is a limit of
   the exported network, not of recordings.
 - The size of the depth comes only from the recorded camera path. No scale correction is
@@ -131,6 +131,19 @@ direct run on the original pictures at the same network size (walls found / corr
 | 11004 | 81% / 99% | 80% / 100% |
 
 These homes were used before, so this checks the chain and is no new evidence of quality.
+
+Upright video: three of these homes rendered upright (308 × 444, about 53° wide), written
+as sideways video with rotation 90. The original network is DA3 BASE in PyTorch with full
+weights on the same prepared pictures. Walls found / correct:
+
+| Home | From the recording | Exported pair, direct | Original network, direct | Depth, exported against original: typical / 95% |
+| --- | ---: | ---: | ---: | ---: |
+| 11000 | 59% / 100% | 59% / 100% | 58% / 100% | 0.8% / 1.7% |
+| 11001 | 72% / 93% | 71% / 90% | 72% / 92% | 0.6% / 2.2% |
+| 11002 | 45% / 76% | 49% / 84% | 45% / 75% | 0.6% / 1.7% |
+
+Upright pictures see less to the sides, so the two tables are not a comparison of holding
+the phone upright or sideways.
 
 **Small depth errors move the result a lot.** Preparing the same decoded pictures with the
 original package changes the depth of 11002 by 0.9% (typical) and gives 65% / 88%. Making
