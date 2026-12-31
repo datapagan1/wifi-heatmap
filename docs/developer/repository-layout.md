@@ -28,7 +28,9 @@ the local research utilities are not part of its APK.
 
 - App behavior and its tests belong under `app/`. Keep feature code with its
   related domain rather than introducing a new general-purpose utility for each
-  feature.
+  feature. Put focused JVM tests in the matching domain under
+  `app/src/test/java/dev/datapagan/heatmap/`; shared fixtures, format/native
+  regressions and cross-feature UI tests may remain at the package root.
 - Host maintenance and physical validation commands belong in their named tool
   directory, with adjacent tests. Capture reads and fingerprints immutable inputs; reconstruction produces candidate outputs; evaluation creates fixtures and scores outputs. Place new commands and adjacent tests in the relevant package. Invoke host commands from the repository root with `python3 -m tools.<domain>.<module>` (not a custom import path).
 - App-facing and developer-facing instructions belong in the canonical
