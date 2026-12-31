@@ -53,6 +53,9 @@ The `reconstruction.json` envelope contains:
 
 The package must be distinct from the recording, contain only declared files
 (and the manifest), avoid symlinks, and use unique kinds and relative paths.
+Relative path metadata is limited to 4,096 UTF-8 bytes and 64 components,
+with no control characters. This protects provider traversal bookkeeping;
+it does not limit artifact bytes, recording size or recording duration.
 Verification recomputes source and artifact hashes, refuses missing, changed,
 duplicate or unlisted artifacts, changed role/metadata and invalid plan segment
 shape. Hashes are **not authentication** or proof of sensor correctness,

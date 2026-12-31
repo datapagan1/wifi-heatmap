@@ -16,6 +16,9 @@ import com.google.ar.core.exceptions.NotYetAvailableException
 import dev.datapagan.heatmap.capture.ArFeed
 import dev.datapagan.heatmap.capture.CODED_UV
 import dev.datapagan.heatmap.capture.depthIntrinsics
+import dev.datapagan.heatmap.evidence.EvidencePath
+import dev.datapagan.heatmap.evidence.RawDepthInput
+import dev.datapagan.heatmap.evidence.plausibleEvidenceFloor
 import dev.datapagan.heatmap.overlay.ArFloorOverlay
 import dev.datapagan.heatmap.overlay.SignalOverlay
 import dev.datapagan.heatmap.tracking.CameraStates

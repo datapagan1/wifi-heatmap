@@ -118,3 +118,38 @@ Runtime approximately 5.8 s for the 48 pairs on the development CPU,
 excluding archive download/extraction. This is one short development window
 with an actual known stereo baseline; not a model comparison, S24+ validation,
 or proof that an independent camera constraint fusion will improve the app.
+
+## Residual dependence diagnostic
+
+On a frozen camera estimate, optionally score native residuals and their
+lag-1/2/3 vector correlations against independent mocap:
+
+```bash
+python -m tools.reconstruction.stereo_residuals estimate.json \
+  dataset/mav0/mocap0/data.csv --out residuals.json
+```
+
+The diagnostic uses the original edge indices, excludes missing pairs without
+filling them, and reports counts, component RMS, vector RMS and per-room
+mean-centered normalized vector dot products. Translation residuals live in
+the current camera orientation; right-local rotation residuals live in the
+previous camera orientation. Both are also rotated to a common world
+orientation using the scoring reference, never fed to the estimator.
+
+[Before this test](https://github.com/datapagan1/wifi-heatmap/issues/240#issuecomment-8244408456),
+the three previously locked TUM-VI room windows were kept fixed:
+
+| Clip | Translation lag 1/2/3 | Rotation lag 1/2/3 |
+| --- | --- | --- |
+| room1 | +0.050 / +0.045 / −0.219 | −0.159 / +0.025 / −0.222 |
+| room2 | −0.003 / −0.042 / −0.279 | −0.144 / +0.069 / −0.207 |
+| room3 | +0.063 / +0.062 / −0.226 | +0.032 / −0.006 / −0.232 |
+
+These common-world correlations use 42–46 valid edge pairs per lag. In each
+short clip, direct image sharing at lag 1 is not uniformly more strongly
+associated with residuals than lag 3. This is **descriptive, not evidence of
+statistical significance or independence**: shared truth, serial motion, scene
+and camera geometry can all create dependence. Native component RMS also
+varies among clips, so these results do not fit a covariance, select a camera
+pair parity, or establish a phone accuracy claim. The earlier translational
+and rotational RMS scores were independently reproduced before this diagnostic.

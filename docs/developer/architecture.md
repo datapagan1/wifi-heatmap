@@ -15,7 +15,7 @@ In text: Compose screens collect state from Maps, the persistence-oriented ViewM
 | Measurement | `network/Diagnostics.kt`, `network/Connection.kt`, `network/RssiTracker.kt` | Connected Wi-Fi readings, SSID/AP identity, stale-RSSI warnings and network-bound ping/throughput; reject changed connections. |
 | Camera mapping | WalkSupport.kt, Walk.kt, WalkScreen.kt | Optional ARCore compatibility, lifecycle and frame tracking, plane/depth capture, fresh pose gating and alignment. |
 | Tracking & diagnostics | `tracking/` | Pose freshness, frame and tracking durations, local IMU listener delivery counts. |
-| Geometry | Mapping.kt, RawDepthInput.kt, DepthEvidence.kt, EvidenceWalls.kt, WalkGaps.kt, WalkDraft.kt, native evidence.cpp | Separate survey cloud and evidence grid, wall fitting, path vetoes, conservative preview gaps, plan transform and drafts. |
+| Geometry | Mapping.kt, `evidence/`, WalkGaps.kt, WalkDraft.kt, native evidence.cpp | Separate survey cloud and evidence grid, wall fitting, path vetoes, conservative preview gaps, plan transform and drafts. |
 | Rendering | plan/PlanCanvas.kt, Raster.kt | Compose plan canvas, accessibility controls and legend, off-main heat raster and export rendering. |
 | AR signal overlay | `overlay/` | Anchor-local measured signal marks, observed-floor field tiles, placement, background raster work and GL rendering. |
 | Persistence | Store.kt, FloorWrite.kt, SaveStatus.kt | Room storage, immutable floor snapshots, ordered writes/retries, file ownership, durable recovery/deletion and UI save status. |

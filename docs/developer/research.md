@@ -25,6 +25,7 @@ for implementation locations.
 | [Covariance-aware surfels](reconstruction-surfel-filter.md) | Point fusion uncertainty and shared pose error |
 | [Wall-face proposals](reconstruction-wall-proposals.md) | Estimated metric walls with opening/route constraints |
 | [Walls from observed height](reconstruction-observed-walls.md) | Wall candidates for furnished rooms, using rays that see past them |
+| [Independent spatial observation coverage](reconstruction-coverage.md) | Raw ray/endpoint support and unknown area within an explicit ROI |
 | [Recorded depth to plan package](reconstruct-recording.md) | End-to-end measured-depth candidate generation |
 | [Result envelope](reconstruction-artifacts.md) | Source fingerprints, provenance, derived artifacts and candidate status |
 

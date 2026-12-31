@@ -5,6 +5,7 @@ import java.io.File
 import java.io.InputStream
 import java.io.InterruptedIOException
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -84,6 +85,29 @@ class CandidateTreeTest {
             CandidatePlanRead.Invalid,
             readCandidateTreePlan(source, TestCandidateTree(root), expectedSegment = null),
         )
+    }
+
+    @Test
+    fun rejectsOversizedOrDeepArtifactPathsBeforeTreeTraversal() {
+        val (source, root) = candidateFixture(folder)
+        val manifest = File(root, "reconstruction.json")
+        val original = manifest.readText()
+        for (path in listOf("a/".repeat(64) + "plan.json", "x".repeat(4097), "é".repeat(2049))) {
+            assertFalse(safeCandidatePath(path))
+            manifest.writeText(original.replace("plan.json", path))
+            val tree = TestCandidateTree(root)
+            var listings = 0
+            tree.list = { _, docs ->
+                listings++
+                docs
+            }
+            assertSame(CandidatePlanRead.Invalid, readCandidateTreePlan(source, tree, 0))
+            assertEquals(1, listings)
+        }
+        assertFalse(safeCandidatePath("name\u001f.json"))
+        assertFalse(safeCandidatePath("name\u0085.json"))
+        assertTrue(safeCandidatePath("a/".repeat(63) + "plan.json"))
+        assertTrue(safeCandidatePath("é".repeat(2048)))
     }
 
     @Test
