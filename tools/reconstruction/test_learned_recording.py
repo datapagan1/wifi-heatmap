@@ -140,11 +140,12 @@ class MovementTest(unittest.TestCase):
 
 class NetworkFilesTest(unittest.TestCase):
     def test_other_files_are_refused(self):
-        with tempfile.TemporaryDirectory() as folder:
-            for name, _, _ in learned.RESULTS.values():
-                (Path(folder) / name).write_bytes(b"other")
-            with self.assertRaisesRegex(ValueError, "not the expected network file"):
-                learned.network_files(folder)
+        for size, parts in learned.NETWORKS.items():
+            with tempfile.TemporaryDirectory() as folder:
+                for name, _, _ in parts.values():
+                    (Path(folder) / name).write_bytes(b"other")
+                with self.assertRaisesRegex(ValueError, "not the expected network file"):
+                    learned.network_files(folder, size)
 
 
 @unittest.skipUnless(importlib.util.find_spec("numpy"), "Optional NumPy required")
@@ -223,10 +224,10 @@ class LearnedRecordingTest(unittest.TestCase):
 
         def wall(files, images, cameras, poses):
             self.seen = images, cameras, poses
-            return np.full((len(images), *learned.SIZE), 2.0), dict(ratio=1.0)
+            return np.full((len(images), *images[0].shape[:2]), 2.0), dict(ratio=1.0)
 
         with (
-            patch.object(learned, "network_files", lambda folder: {}),
+            patch.object(learned, "network_files", lambda folder, size: {}),
             patch.object(learned, "learned_depth", network or wall),
             patch.object(learned, "runtime", dict),
         ):
@@ -266,6 +267,27 @@ class LearnedRecordingTest(unittest.TestCase):
         result = self.reconstruct()
         self.assertEqual(
             (result["status"], result["partial_reasons"]), ("partial", ["recovered_recording"])
+        )
+
+    def test_upright_video_uses_the_upright_network(self):
+        import numpy as np
+
+        # The phone is turned, so its picture is coded sideways.
+        write_recording(self.run, self.images, self.poses, CAMERA, rotation=90)
+        self.assertEqual(self.reconstruct()["pictures"], 3)
+        images, cameras, poses = self.seen
+        self.assertEqual({image.shape for image in images}, {(*learned.UPRIGHT, 3)})
+        turned = learned.upright(self.images[0], CAMERA, self.poses[0], 90)
+        expected, camera = learned.fitted(*turned[:2])
+        self.assertLess(np.abs(images[0].astype(int) - expected).mean(), 3)
+        self.assertEqual(cameras[0], camera)
+        np.testing.assert_allclose(poses[0], turned[2], atol=1e-9)
+        settings = json.loads((self.output / "reconstruction.json").read_text())["result"][
+            "settings"
+        ]
+        self.assertEqual(settings["network_size"], [252, 364])
+        self.assertEqual(
+            settings["network_sha256"]["back"], learned.NETWORKS[learned.UPRIGHT]["back"][2]
         )
 
     def test_no_candidate_crosses_the_walked_path(self):
@@ -316,10 +338,6 @@ class LearnedRecordingTest(unittest.TestCase):
                 stream.write(b"x")
             return np.full((len(images), *learned.SIZE), 2.0), dict(ratio=1.0)
 
-        write_recording(self.run, self.images, self.poses, CAMERA, rotation=90)
-        with self.assertRaisesRegex(ValueError, "only landscape"):
-            self.reconstruct()
-        shutil.rmtree(self.run)
         write_recording(self.run, self.images, self.poses, dict.fromkeys(CAMERA, ""))
         with self.assertRaisesRegex(ValueError, "No eligible"):
             self.reconstruct()
