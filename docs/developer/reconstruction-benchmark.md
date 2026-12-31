@@ -495,3 +495,56 @@ views; per-home median consecutive visibility is 59.0%, 63.3%, 65.1%, 57.6%,
 60.9%, 59.9%, and minimum is 49.2%, 46.6%, 52.1%, 33.3%, 40.4%, 49.2%.
 This is geometric overlap, not correspondence matching or learned-model
 accuracy; some turns and openings still have poor overlap.
+
+### Locked endpoint position-factor sensitivity (#239)
+
+A separate fixed synthetic experiment, agreed before rendering seeds
+42000–42005 in [#239](https://github.com/datapagan1/wifi-heatmap/issues/239),
+isolates translation-only endpoint correction from learned depth:
+
+```sh
+python3 -m tools.evaluation.loop_suite /tmp/loop-42000 --workers 2
+```
+
+All six furnished 64 × 48 directional-light homes have distributed sparse
+RAW depth and an out-and-back camera path. The original open walking path is
+a separate false-return negative control. The prior TSDF suite's fixed
+common ROI, 15 cm voxel, 30 cm truncation and 0.7 minimum weight are retained;
+the ROI is a declared synthetic evaluation crop, not a practical estimate of
+room bounds. The wall proposal stage gets the **estimated** route, not truth.
+Each fixture's unchanged depth files and exact truth are used for scoring
+and synthetic injection only.
+
+For each home, compare exact poses, distance-linear 0.5 m translation and 6°
+yaw drift, the same injection plus position error
+(0.20 sin(2πf), 0, 0.15 sin(πf)) at route fraction f, a 0.50 m global X step
+at the first frame with f ≥ 0.35, and heading drift integrated over the
+true increments (midpoint yaw ramps 0 to +6°, same ramp applied to camera
+orientation). Report each shape separately; a mean across shapes would
+assume a real phone drift distribution we do not know.
+
+For each return compare raw, hard time-uniform correction, and the soft
+Gaussian endpoint factor. A genuine return observes (0,0,0) m; separately
+use (+0.20,0,0) m as a wrong observation. Raw is shared between those
+observations. The soft factor has 0.25 m² total per-axis increment variance
+distributed by **estimated** step length (minimum 1 mm for repeated/very
+short steps) and 0.01 m² independent observation variance per axis.
+Neither correction changes orientation or fits a scale. The false-return
+control starts with an exact non-returning trajectory and imposes a false
+zero displacement solely to quantify damage, never as an eligible app loop.
+
+Primary metric is per-home full-trajectory absolute RMS position error,
+without alignment. A condition helps only when the mean of per-home RMS
+errors decreases by at least 25% **and** no home worsens by more than 2 cm.
+An exactly correct raw path has no relative improvement denominator.
+Intermediate and endpoint errors, relative translation and rotation,
+absolute rotation, horizontal Wi-Fi projection, 10/20 cm surface metrics,
+15 cm wall precision/recall, predicted/true wall length, opening obstruction,
+path crossings and per-stage Linux resource costs accompany that metric.
+The endpoint is not independent validation: it is the measurement used for
+correction. The 4% difference in total hard versus soft endpoint gain is
+not itself a finding. Out-and-back views may draw the same walls twice and
+are kinder than independent multi-room circuits; the wall-length ratio
+helps detect this, but does not by itself identify duplicate walls.
+The results are sensitivity experiments, not calibrated phone noise,
+established loop detection, or a recommendation to set an app default.
