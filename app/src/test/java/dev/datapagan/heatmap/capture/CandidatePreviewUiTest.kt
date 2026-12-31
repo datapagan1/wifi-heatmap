@@ -29,7 +29,7 @@ class CandidatePreviewUiTest {
         val checked = readCandidatePlan(source, root, 0) as CandidatePlanRead.FingerprintChecked
         val recovered = checked.copy(sourceIndex = CandidateSourceIndex.RECOVERED_UNVERIFIED)
         ui.setContent { MaterialTheme { PageColumn { CandidatePlanContent(recovered) } } }
-        ui.onNodeWithText("Estimated candidate only").assertIsDisplayed()
+        ui.onNodeWithText("Estimated plan, not confirmed").assertIsDisplayed()
         ui.onNodeWithText("Recovered source: selected indices are unverified.")
             .performScrollTo()
             .assertIsDisplayed()

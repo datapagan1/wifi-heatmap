@@ -4,6 +4,8 @@ import java.io.File
 import java.io.IOException
 import java.io.InterruptedIOException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 // Preview plan JSON is metadata. Raw/derived binary recording sizes remain streamed and uncapped.
 internal const val MAX_PLAN_METADATA_BYTES = 16 shl 20
@@ -78,5 +80,18 @@ internal inline fun candidatePlanRead(read: () -> CandidatePlanRead): CandidateP
     } catch (_: NoSuchElementException) {
         CandidatePlanRead.Invalid
     } catch (_: SecurityException) {
+        CandidatePlanRead.Invalid
+    }
+
+// A document provider can throw unexpected exceptions. At the optional screen
+// boundary, surface an unavailable candidate without swallowing cancellation.
+@Suppress("TooGenericExceptionCaught")
+internal suspend fun previewCandidateRead(read: () -> CandidatePlanRead): CandidatePlanRead =
+    try {
+        read()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        currentCoroutineContext().ensureActive()
         CandidatePlanRead.Invalid
     }

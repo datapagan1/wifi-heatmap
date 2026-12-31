@@ -4,6 +4,9 @@ import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.InputStream
 import java.io.InterruptedIOException
+import java.net.SocketTimeoutException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
@@ -108,6 +111,30 @@ class CandidateTreeTest {
         assertFalse(safeCandidatePath("name\u0085.json"))
         assertTrue(safeCandidatePath("a/".repeat(63) + "plan.json"))
         assertTrue(safeCandidatePath("é".repeat(2048)))
+    }
+
+    @Test
+    fun providerTimeoutAndUnexpectedErrorsBecomeInvalidPreviewButCancellationPropagates() {
+        val (source, root) = candidateFixture(folder)
+        val tree = TestCandidateTree(root)
+        for (error in
+            listOf(
+                SocketTimeoutException(),
+                NullPointerException(),
+                UnsupportedOperationException(),
+            )) {
+            tree.list = { _, _ -> throw error }
+            assertSame(
+                CandidatePlanRead.Invalid,
+                runBlocking {
+                    previewCandidateRead { readCandidateTreePlan(source, tree, 0) }
+                },
+            )
+        }
+        tree.list = { _, _ -> throw CancellationException("cancelled") }
+        assertThrows(CancellationException::class.java) {
+            runBlocking { previewCandidateRead { readCandidateTreePlan(source, tree, 0) } }
+        }
     }
 
     @Test

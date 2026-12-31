@@ -214,8 +214,12 @@ permission or broad storage permission is needed by the adapter. A directory
 provider can be mutable or unavailable; a failed check returns an invalid
 candidate, and cancellation/interruption is propagated. This is a bounded
 read-only verification pass, not an atomic snapshot of a remote provider or
-authentication. The recordings page offers a read-only picker and preview that
-displays these limits rather than treating verification as acceptance.
+authentication. In debuggable builds only, Recordings offers **Preview plan**.
+Use the selected source recording and unpacked candidate folder containing
+`reconstruction.json`, produced by the host tools. This experimental screen
+shows the limits rather than treating verification as acceptance; release builds
+do not offer it until geometry and workflow validation. Provider errors at the
+screen boundary report an invalid candidate; coroutine cancellation still propagates.
 The chosen recording is matched against the candidate's declared segment
 (the segment is shown, not silently applied). Canvas uses equal aspect in
 anchor X/Z coordinates, shows numeric candidate extents, and distinguishes

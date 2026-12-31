@@ -1,5 +1,6 @@
 package dev.datapagan.heatmap
 
+import android.content.pm.ApplicationInfo
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -63,7 +64,9 @@ internal fun RecordingsPage(vm: Maps, back: () -> Unit) {
     val root = remember { recordingsDirectory(context) }
     val candidate = rememberCandidateSelection(vm, root)
     val request = candidate.request
-    if (request == null) RecordingsList(vm, back, candidate.choose)
+    val debug = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+    if (!debug) RecordingsList(vm, back, null)
+    else if (request == null) RecordingsList(vm, back, candidate.choose)
     else if (vm.inUse(request.run) || !request.run.isDirectory) {
         BackHandler(onBack = candidate.close)
         PageColumn {

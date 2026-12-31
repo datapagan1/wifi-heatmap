@@ -47,7 +47,7 @@ internal fun CandidatePreviewPage(source: File, uri: Uri, back: () -> Unit) {
     LaunchedEffect(source, uri) {
         result =
             withContext(Dispatchers.IO) {
-                candidatePlanRead {
+                previewCandidateRead {
                     readCandidateTreePlan(
                         source,
                         DocumentCandidateTree(resolver, uri),
@@ -63,7 +63,7 @@ internal fun CandidatePreviewPage(source: File, uri: Uri, back: () -> Unit) {
         Header("Reconstructed plan preview", back)
         when (val value = result) {
             null -> {
-                Text("Checking recording and candidate fingerprints…")
+                Text("Checking the files…")
                 LinearProgressIndicator(Modifier.fillMaxWidth())
                 TextButton(back) { Text("Cancel verification") }
             }
@@ -86,7 +86,7 @@ internal fun CandidatePlanContent(value: CandidatePlanRead.FingerprintChecked) {
     val manifest = value.manifest
     val artifact = manifest.artifacts.single { it.kind == "wall_proposals" }
     val bounds = remember(value.plan) { value.plan.previewBounds() }
-    Text("Estimated candidate only", style = MaterialTheme.typography.titleMedium)
+    Text("Estimated plan, not confirmed", style = MaterialTheme.typography.titleMedium)
     Text("Recording segment " + manifest.source.segment + " · result " + manifest.result.status)
     Text(
         "Engine: " +
@@ -174,7 +174,7 @@ private fun CandidateCoverageDetails(coverage: CandidateCoverage) {
     Text(
         String.format(
             Locale.ROOT,
-            "Height %.2f–%.2f m above declared floor",
+            "Height %.2f–%.2f m above estimated floor",
             coverage.heightEdges[band],
             coverage.heightEdges[band + 1],
         )

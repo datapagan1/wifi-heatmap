@@ -149,7 +149,7 @@ private fun SavedRecording.details() =
 
 @Suppress("FunctionNaming")
 @Composable
-internal fun RecordingsList(vm: Maps, back: () -> Unit, preview: (File) -> Unit) {
+internal fun RecordingsList(vm: Maps, back: () -> Unit, preview: ((File) -> Unit)?) {
     val root = remember(vm) { recordingsDirectory(vm.app) }
     val active by activeRecordings.collectAsStateWithLifecycle()
     val removing by vm.recordingDeletions.collectAsStateWithLifecycle()
@@ -182,7 +182,7 @@ internal fun RecordingsList(vm: Maps, back: () -> Unit, preview: (File) -> Unit)
                 export = export,
                 cancel = { vm.recordingExportJob?.cancel() },
                 save = { warning = id },
-                preview = { preview(run.directory) },
+                preview = preview?.let { choose -> { choose(run.directory) } },
                 delete = { deleting = id },
             )
         }
@@ -234,7 +234,7 @@ private fun RecordingEntry(
     export: RecordingExport?,
     cancel: () -> Unit,
     save: () -> Unit,
-    preview: () -> Unit,
+    preview: (() -> Unit)?,
     delete: () -> Unit,
 ) {
     val title = run.title()
@@ -260,15 +260,16 @@ private fun RecordingEntry(
                 ) {
                     Text("Export")
                 }
-                TextButton(
-                    preview,
-                    Modifier.semantics {
-                        contentDescription = "Preview plan for recording of $title"
-                    },
-                    enabled = busy == null && export == null && run.state != RunState.DAMAGED,
-                ) {
-                    Text("Preview plan")
-                }
+                if (preview != null)
+                    TextButton(
+                        preview,
+                        Modifier.semantics {
+                            contentDescription = "Preview plan for recording of $title"
+                        },
+                        enabled = busy == null && export == null && run.state != RunState.DAMAGED,
+                    ) {
+                        Text("Preview plan")
+                    }
                 TextButton(
                     delete,
                     Modifier.semantics { contentDescription = "Delete recording of $title" },
