@@ -35,6 +35,7 @@ class TrialActivity : Activity() {
     private lateinit var start: List<Button>
     private lateinit var cancel: Button
     private lateinit var splat: Button
+    private lateinit var cameras: Button
     @Volatile private var cancelled = false
     private var runs = 0
     private var stop: OrtSession.RunOptions? = null
@@ -92,7 +93,13 @@ class TrialActivity : Activity() {
             button("Gaussian splat trial") {
                 startActivity(Intent(this, SplatActivity::class.java))
             }
-        button("Check the cameras") { say(getSystemService(CameraManager::class.java).report()) }
+        cameras =
+            button("Check the cameras") {
+                // Shown, but not kept with the depth results.
+                busy("") {
+                    getSystemService(CameraManager::class.java)?.report() ?: "No camera service"
+                }
+            }
         column.addView(text)
         setContentView(
             ScrollView(this).apply {
@@ -113,6 +120,7 @@ class TrialActivity : Activity() {
         cancel.isEnabled = !yes
         // Two trials at once would measure each other.
         splat.isEnabled = yes
+        cameras.isEnabled = yes
         val awake = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
         if (yes) window.clearFlags(awake) else window.addFlags(awake)
     }
