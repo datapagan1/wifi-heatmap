@@ -1,4 +1,4 @@
-package dev.datapagan.heatmap
+package dev.datapagan.heatmap.settings
 
 import android.content.res.AssetManager
 import androidx.activity.compose.BackHandler
@@ -13,6 +13,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import dev.datapagan.heatmap.Header
+import dev.datapagan.heatmap.PageColumn
 
 internal fun AssetManager.noticeInventory(): String {
     val name = list("")!!.single { it.startsWith("runtime-licenses-") && it.endsWith(".csv") }
