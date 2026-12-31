@@ -124,13 +124,15 @@ def thickness_for(layout, thickness):
 def validate_geometry(manifest):
     layout = manifest.get("layout", "development")
     definition = layout_definition(layout)
+    camera = manifest.get("camera_profile", "stations")
     if (
         not manifest.get("synthetic")
         or manifest.get("schema_version") != 1
         or any(
             manifest[key] != json.loads(json.dumps(definition[key]))
-            for key in ("walls_xz_m", "doors_xz_m", "route_xyz_m", "wall_height_m", "door_height_m")
+            for key in ("walls_xz_m", "doors_xz_m", "wall_height_m", "door_height_m")
         )
+        or manifest["route_xyz_m"] != json.loads(json.dumps(fixture_route(definition, camera)))
         or manifest.get("random_seed_base", definition["seed"]) != definition["seed"]
         or (
             layout.startswith("random-")
@@ -166,10 +168,9 @@ def validate_geometry(manifest):
             or manifest.get("lights") != json.loads(json.dumps(definition["lights"]))
         ):
             raise ValueError("Gradient light definition mismatch")
-    camera = manifest.get("camera_profile", "stations")
     texture = manifest.get("texture_profile", "checker")
     validate_profiles(camera, texture, manifest["textured"])
-    if camera == "walking":
+    if camera in ("walking", "walking-return"):
         expected = frame_poses(definition, camera)
         if len(manifest["frames"]) != len(expected) or any(
             (f["position_xyz_m"], f["yaw_deg"], f["pitch_deg"]) != (list(pos), yaw, pitch)
@@ -193,18 +194,29 @@ def fixture_condition(manifest):
 
 
 def validate_profiles(camera, texture, textured):
-    if camera not in ("stations", "walking") or texture not in ("checker", "material"):
+    if camera not in ("stations", "walking", "walking-return") or texture not in (
+        "checker",
+        "material",
+    ):
         raise ValueError("Invalid fixture camera or texture profile")
     if texture == "material" and not textured:
         raise ValueError("Material texture requires --textured")
 
 
+def fixture_route(definition, camera):
+    """The return retraces the original route, never invents a shortcut."""
+    route = definition["route_xyz_m"]
+    if camera == "walking-return":
+        return [*route, *reversed(route[:-1])]
+    return route
+
+
 def frame_poses(definition, camera):
     """Fixed route keyframes; walking never shortcuts a route corner."""
-    route = definition["route_xyz_m"]
+    route = fixture_route(definition, camera)
     if camera == "stations":
         return [(p, yaw, pitch) for p in route for yaw, pitch in definition["views"]]
-    if camera != "walking":
+    if camera not in ("walking", "walking-return"):
         raise ValueError("Unknown camera profile")
     positions = [route[0]]
     distances = [0.0]
@@ -753,7 +765,7 @@ def write_fixture(
         partition_thickness_m=partition_thickness,
         walls_xz_m=definition["walls_xz_m"],
         doors_xz_m=definition["doors_xz_m"],
-        route_xyz_m=definition["route_xyz_m"],
+        route_xyz_m=fixture_route(definition, camera),
         random_seed_base=definition["seed"],
         axis_convention="anchor X/Z horizontal, Y up; camera OpenCV",
         depth_encoding="uint16_le_axial_mm; zero invalid",
@@ -877,7 +889,9 @@ def main():
     parser.add_argument(
         "--illumination", choices=("directional", "gradient"), default="directional"
     )
-    parser.add_argument("--camera", choices=("stations", "walking"), default="stations")
+    parser.add_argument(
+        "--camera", choices=("stations", "walking", "walking-return"), default="stations"
+    )
     parser.add_argument("--texture-profile", choices=("checker", "material"), default="checker")
     args = parser.parse_args()
     if args.split_manifest:

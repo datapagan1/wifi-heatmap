@@ -1,4 +1,6 @@
+import copy
 import json
+import math
 import statistics
 import struct
 import tempfile
@@ -12,10 +14,13 @@ from tools.evaluation.fixture import (
     HELDOUT_WALLS,
     WALLS,
     dot,
+    frame_poses,
+    layout_definition,
     pose,
     render,
     scene,
     trace,
+    validate_geometry,
     write_fixture,
 )
 
@@ -132,6 +137,37 @@ class FixtureTest(unittest.TestCase):
                     self.assertAlmostEqual(got[3], want)
             with self.assertRaisesRegex(ValueError, "Unknown"):
                 write_fixture(Path(temp) / "bad", layout="invalid")
+
+    def test_walking_return_retraces_and_verifies_exact_endpoint(self):
+        definition = layout_definition("random-41000")
+        outward = frame_poses(definition, "walking")
+        returning = frame_poses(definition, "walking-return")
+        self.assertEqual(len(returning), 2 * len(outward) - 1)
+        self.assertEqual(returning[0][0], returning[-1][0])
+        for (a, _, _), (b, _, _) in zip(returning, reversed(returning)):
+            self.assertLess(math.dist(a, b), 1e-12)
+        self.assertTrue(
+            all(math.dist(a[0], b[0]) <= 0.30 + 1e-12 for a, b in zip(returning, returning[1:]))
+        )
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "return"
+            write_fixture(path, 8, 8, layout="random-41000", camera="walking-return")
+            manifest = json.loads((path / "fixture.json").read_text())
+            validate_geometry(manifest)
+            self.assertEqual(manifest["route_xyz_m"][0], manifest["route_xyz_m"][-1])
+            self.assertEqual(
+                manifest["frames"][0]["position_xyz_m"], manifest["frames"][-1]["position_xyz_m"]
+            )
+            for field in ("route", "position", "profile"):
+                broken = copy.deepcopy(manifest)
+                if field == "route":
+                    broken["route_xyz_m"].pop()
+                elif field == "position":
+                    broken["frames"][-1]["position_xyz_m"][0] += 0.1
+                else:
+                    broken["camera_profile"] = "walking"
+                with self.subTest(field=field), self.assertRaises(ValueError):
+                    validate_geometry(broken)
 
     def test_texture_does_not_change_truth_geometry(self):
         blank = render((-2, 1.5, 0), 0, 32, 24, True, False, 42)
