@@ -23,6 +23,7 @@ for implementation locations.
 | [Public real-photo evaluation](reconstruction-real-data.md) | Calibrated posed imagery and reference depth |
 | [CID-SIMS native depth baseline](reconstruction-cid-sims-native.md) | Public real-home recorded-depth geometry in the publisher world frame |
 | [RGB plane-sweep baseline](reconstruction-plane-sweep.md) | Conservative multi-view depth without reference input |
+| [Learned depth for phones](reconstruction-learned-depth.md) | Exporting the network that the depth trial app measures |
 | [Covariance-aware surfels](reconstruction-surfel-filter.md) | Point fusion uncertainty and shared pose error |
 | [Wall-face proposals](reconstruction-wall-proposals.md) | Estimated metric walls with opening/route constraints |
 | [Walls from observed height](reconstruction-observed-walls.md) | Wall candidates for furnished rooms, using rays that see past them |
