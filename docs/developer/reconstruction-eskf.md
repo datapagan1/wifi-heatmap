@@ -141,3 +141,39 @@ endpoints, intermediate and endpoint pose error, and Wi-Fi projection plus
 wall/door/path metrics. An improved endpoint alone is not evidence of
 better mapping. Keep this translation-only baseline independent of
 future ESKF/relative-pose and full pose-graph smoothers (#239).
+
+## Independent relative-heading endpoint factor (experimental baseline)
+
+The separate `tools.reconstruction.loop_yaw.smooth_loop_yaw` accepts
+estimated positions and yaw, independent observed end-minus-start yaw, and
+positive angular increment/measurement variances in radians squared.
+It is a scalar small-error angular random-walk correction, not an ESKF
+integrated into the phone. The shortest wrapped endpoint innovation assumes
+the correct angular branch; exactly ambiguous half-turn innovations are
+rejected. Same position is **not** evidence of same heading. No yaw measurement
+is synthesized from a loop claim, and the original start gauge stays fixed.
+
+With cumulative angular variance `Q_i`, total `Q_N`, and independent
+measurement variance `R`, the yaw correction is
+`Q_i / (Q_N + R)` times the wrapped innovation. The conditional yaw correction
+variance is `Q_i * (1 - Q_i / (Q_N + R))`.
+Each **estimated** position increment is rotated in the horizontal X/Z plane
+by the midpoint of the two neighboring yaw corrections and accumulated from
+the original start. This is equivalent to reprojecting estimated local
+increments with corrected heading in the declared Y-up, positive
+forward-to-right yaw convention. It does not derive a metric trajectory
+from truth or from heading alone. Roll/pitch are not estimated; the vertical
+and step-length components are preserved through this rotation. A separate
+position factor can be applied afterward, but its variances do not become
+joint pose covariance.
+
+The model does not resolve nonmonotonic heading drift with zero endpoint
+error, bad observations, unmeasured yaw ambiguity, or correlation between
+translation and orientation. It lacks real observation gating and has not
+been evaluated on a locked home split or phone; no app setting changes.
+Toy tests check the independent dense information solution, branch crossing,
+midpoint integration and harm from an erroneous yaw observation.
+
+```sh
+python3 -W error -m unittest tools.reconstruction.test_loop_yaw
+```
