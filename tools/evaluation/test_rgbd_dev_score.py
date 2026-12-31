@@ -103,3 +103,33 @@ class ScoreTest(unittest.TestCase):
         self.assertEqual(result["total"], 3)
         self.assertEqual(result["scored"], 1)
         self.assertAlmostEqual(result["translation_per_walk"]["median"], 0.2 / 2.2)
+
+    def test_recognizer_direction_walk_and_true_return_group(self):
+        np = self.np
+        times = [1_000_000_000, 11_000_000_000, 21_000_000_000]
+        truth = np.array(
+            [[0, 0, 0, 0, 0, 0, 1], [1, 1, 0, 0, 0, 0, 1], [0.8, 0, 0, 0, 0, 0, 1]], dtype=float
+        )
+        poses = [np.eye(4) for _ in times]
+        poses[1][:3, 3] = [1, 1, 0]
+        poses[2][0, 3] = 0.8
+        # The late camera has wrong orientation but its position in the first
+        # optical frame is right. Reverse-direction translation would not be zero.
+        poses[2][:3, :3] = self.rotation.from_euler("z", 20, degrees=True).as_matrix()
+        native = [
+            dict(
+                rgb_ns=t,
+                camera_to_anchor=pose,
+                factor="anchor" if i == 0 else "accepted",
+                previous_paired_rgb_ns=None if i == 0 else times[i - 1],
+                source_to_destination=None if i == 0 else np.linalg.inv(pose) @ poses[i - 1],
+            )
+            for i, (t, pose) in enumerate(zip(times, poses))
+        ]
+        keys = [native[0], native[2]]
+        result = evaluate(native, keys, times, truth)["long_pairs"]
+        self.assertEqual(result["true_returns"]["total"], 1)
+        self.assertEqual(result["other_reference_pairs"]["total"], 0)
+        self.assertAlmostEqual(result["rows"][0]["walked_m"], 0.8)
+        self.assertAlmostEqual(result["rows"][0]["translation_m"], 0)
+        self.assertAlmostEqual(result["rows"][0]["rotation_deg"], 20)

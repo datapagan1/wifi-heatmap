@@ -145,8 +145,6 @@ def evaluate(native, keyframes, reference_times, reference_poses):
     # broke. Source→destination convention, no comparison across missing factors.
     edge_rows = []
     counts = Counter()
-    distance = {times[0]: 0.0}
-    walked = 0.0
     for row in native:
         counts[row["factor"]] += 1
         t, prev = row["rgb_ns"], row["previous_paired_rgb_ns"]
@@ -154,9 +152,6 @@ def evaluate(native, keyframes, reference_times, reference_poses):
         if factor is None:
             continue
         transform = rigid(factor)
-        walked += float(np.linalg.norm(transform[:3, 3]))
-        if row["camera_to_anchor"] is not None:
-            distance[t] = walked
         if at(prev) is not None and at(t) is not None:
             pair = errors(transform, np.linalg.inv(at(t)) @ at(prev))
             edge_rows.append(
@@ -171,8 +166,20 @@ def evaluate(native, keyframes, reference_times, reference_poses):
         rows=edge_rows,
     )
 
-    # All >=20s 1Hz key pairs, not a match detector. Normalization uses estimated
-    # native path length, preserving the missing pair denominator.
+    # Match the recognizer: sum known 1 Hz chain poses, not native hand-shake.
+    # An unpaired key picture can have a null pose without breaking the native chain.
+    # Actual native-chain loss is irreversible, so there is no later anchored pose.
+    known = [
+        (i, rigid(row["camera_to_anchor"]))
+        for i, row in enumerate(keyframes)
+        if row["camera_to_anchor"] is not None
+    ]
+    walked = dict.fromkeys([known[0][0]], 0.0) if known else {}
+    for (i, a), (j, b) in zip(known, known[1:]):
+        walked[j] = walked[i] + errors(a, b)[0]
+
+    # All >=20s key pairs; true return opportunity is a separate reference-only label,
+    # even when an estimate is unavailable. Not an image recognizer.
     long_pairs = []
     for i, a in enumerate(keyframes):
         for j, b in enumerate(keyframes[i + 1 :], i + 1):
@@ -191,21 +198,26 @@ def evaluate(native, keyframes, reference_times, reference_poses):
                 translation_m=None,
                 rotation_deg=None,
                 translation_per_walk=None,
+                true_return=None,
             )
             long_pairs.append(row)
+            truth_relative = None
+            if at(t0) is not None and at(t1) is not None:
+                truth_relative = np.linalg.inv(at(t0)) @ at(t1)
+                distance, turn = errors(np.eye(4), truth_relative)
+                row["true_return"] = distance <= 1.0 and turn <= 30.0
             if (
                 a["camera_to_anchor"] is None
                 or b["camera_to_anchor"] is None
-                or at(t0) is None
-                or at(t1) is None
-                or t0 not in distance
-                or t1 not in distance
+                or truth_relative is None
+                or i not in walked
+                or j not in walked
             ):
                 continue
-            length = distance[t1] - distance[t0]
+            length = walked[j] - walked[i]
             dr, angle = errors(
-                np.linalg.inv(rigid(b["camera_to_anchor"])) @ rigid(a["camera_to_anchor"]),
-                np.linalg.inv(at(t1)) @ at(t0),
+                np.linalg.inv(rigid(a["camera_to_anchor"])) @ rigid(b["camera_to_anchor"]),
+                truth_relative,
             )
             row.update(
                 walked_m=length,
@@ -213,25 +225,32 @@ def evaluate(native, keyframes, reference_times, reference_poses):
                 rotation_deg=angle,
                 translation_per_walk=dr / length if length > 1e-9 else None,
             )
+
+    def pair_summary(rows):
+        return dict(
+            total=len(rows),
+            scored=sum(r["translation_m"] is not None for r in rows),
+            translation=distribution(
+                [r["translation_m"] for r in rows if r["translation_m"] is not None]
+            ),
+            rotation=distribution(
+                [r["rotation_deg"] for r in rows if r["rotation_deg"] is not None]
+            ),
+            translation_per_walk=distribution(
+                [r["translation_per_walk"] for r in rows if r["translation_per_walk"] is not None]
+            ),
+        )
+
     return dict(
         native=native_score,
         keyframes=key_score,
         relative=relative,
         long_pairs=dict(
-            total=len(long_pairs),
-            scored=sum(r["translation_m"] is not None for r in long_pairs),
-            translation=distribution(
-                [r["translation_m"] for r in long_pairs if r["translation_m"] is not None]
-            ),
-            rotation=distribution(
-                [r["rotation_deg"] for r in long_pairs if r["rotation_deg"] is not None]
-            ),
-            translation_per_walk=distribution(
-                [
-                    r["translation_per_walk"]
-                    for r in long_pairs
-                    if r["translation_per_walk"] is not None
-                ]
+            **pair_summary(long_pairs),
+            reference_unavailable=sum(r["true_return"] is None for r in long_pairs),
+            true_returns=pair_summary([r for r in long_pairs if r["true_return"] is True]),
+            other_reference_pairs=pair_summary(
+                [r for r in long_pairs if r["true_return"] is False]
             ),
             rows=long_pairs,
         ),
