@@ -98,3 +98,42 @@ give this diagnostic, summed across bands:
 
 No model was tuned. The ROI includes areas outside the home; these raw counts
 are not room completeness, wall recall, or phone accuracy.
+
+## Streaming local package (optional)
+
+For large grids or many height bands, retain the same measured RAW evidence without
+building the standalone JSON's cell and band arrays:
+
+```bash
+python -m tools.reconstruction.coverage_stream /path/to/recording /path/to/new-package \
+  --segment 0 --origin -2 -2 -4 --shape 16 8 16 --cell-m .25 --band-m .5
+```
+
+This is a distinct local observation transport (format `raw_coverage_rows`,
+schema 2), not a new reconstruction-envelope version. The original JSON
+command and values are unchanged. The new directory has exactly two regular
+files: `coverage.json` (small metadata, recording fingerprints, RAW replay
+selection, counts, row length and SHA-256) and `cells.csv` (no header). Each
+canonical ASCII row is `linear_index,surface_pictures,free_pictures\n`.
+Index = `(x * ny + y) * nz + z`, strictly increasing, zero-based; only cells
+with at least one observation appear. Both counts are nonnegative and at most
+the selected picture count. Missing cells are unknown, not free. The header
+is written last and neither source nor an existing output is overwritten.
+
+To verify a stream and summarize the entire grid plus one zero-based height
+band without materializing its rows:
+
+```python
+from tools.reconstruction.coverage_stream import read_package
+print(read_package("/path/to/recording", "/path/to/new-package", band=4))
+```
+
+This verifies exact recording fingerprints, independently reproduces the fresh
+RAW frame-selection hash/counts, checks the exact row bytes and digest while
+parsing, and computes four disjoint cell counts. It does not independently
+replay every ray, measure registration accuracy, establish a room outline, or
+assert that an entire cell is observed. Recovered recordings remain identified.
+Coordinates are the recorded anchor's metric frame, not a refined pose solution.
+The existing working-grid bound applies; no new recording-size cap. The
+metadata-only limit is 1 MiB. The stream is currently host-only; do not treat it
+as an Android candidate plan or automatically import it.

@@ -181,6 +181,14 @@ class Coverage:
                 )
             )
         return dict(
+            **self.metadata(),
+            row_fields=["x", "y", "z", "surface_pictures", "free_pictures"],
+            observed_cells=rows,
+            bands=summaries,
+        )
+
+    def metadata(self):
+        return dict(
             schema_version=1,
             coordinates="observed_anchor_relative_metres",
             source_kind="RAW",
@@ -193,17 +201,12 @@ class Coverage:
             pictures=self.frames,
             valid_pixels=self.valid_pixels,
             invalid_pixels=self.invalid_pixels,
-            row_fields=["x", "y", "z", "surface_pictures", "free_pictures"],
-            observed_cells=rows,
-            bands=summaries,
         )
 
 
-def observe_recording(source, output, *, segment, origin, shape, cell_m, band_m, **settings):
-    """Standalone report, not a reconstruction envelope or accepted plan."""
-    source, output = Path(source), Path(output)
-    if output.resolve().is_relative_to(source.resolve()) or output.exists():
-        raise ValueError("Choose a new report file outside the recording")
+def collect_recording(source, *, segment, origin, shape, cell_m, band_m, **settings):
+    """Collect the same locked RAW evidence for either output representation."""
+    source = Path(source)
     identity = source_identity(source, segment, ["raw_depth"])
     coverage = Coverage(origin, shape, cell_m, band_m, **settings)
     ids = hashlib.sha256()
@@ -219,12 +222,29 @@ def observe_recording(source, output, *, segment, origin, shape, cell_m, band_m,
         raise ValueError("No fresh tracked RAW depth in selected segment")
     if source_identity(source, segment, ["raw_depth"]) != identity:
         raise ValueError("Recording changed during coverage replay")
-    result = dict(
-        **coverage.report(),
+    provenance = dict(
         source=identity,
         depth_replay=report,
         selected_ids_sha256_le_u64=ids.hexdigest(),
     )
+    return coverage, provenance
+
+
+def observe_recording(source, output, *, segment, origin, shape, cell_m, band_m, **settings):
+    """Standalone report, not a reconstruction envelope or accepted plan."""
+    source, output = Path(source), Path(output)
+    if output.resolve().is_relative_to(source.resolve()) or output.exists():
+        raise ValueError("Choose a new report file outside the recording")
+    coverage, provenance = collect_recording(
+        source,
+        segment=segment,
+        origin=origin,
+        shape=shape,
+        cell_m=cell_m,
+        band_m=band_m,
+        **settings,
+    )
+    result = dict(**coverage.report(), **provenance)
     created = False
     try:
         with output.open("x", encoding="utf-8") as stream:
