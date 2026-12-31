@@ -1,5 +1,9 @@
 package dev.datapagan.heatmap
 
+import dev.datapagan.heatmap.evidence.DepthEvidence
+import dev.datapagan.heatmap.evidence.EvidencePath
+import dev.datapagan.heatmap.evidence.EvidencePoint
+import dev.datapagan.heatmap.evidence.clearOfPath
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

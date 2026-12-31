@@ -25,6 +25,8 @@ import dev.datapagan.heatmap.capture.ArFeed
 import dev.datapagan.heatmap.capture.CaptureMode
 import dev.datapagan.heatmap.capture.sourceStates
 import dev.datapagan.heatmap.capture.startRecording
+import dev.datapagan.heatmap.evidence.clearOfPath
+import dev.datapagan.heatmap.evidence.estimatedWalls
 import dev.datapagan.heatmap.network.Diagnostics
 import dev.datapagan.heatmap.network.bindSsid
 import dev.datapagan.heatmap.network.networkLabel
