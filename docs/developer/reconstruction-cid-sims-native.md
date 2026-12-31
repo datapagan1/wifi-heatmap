@@ -38,3 +38,31 @@ uint16 depth decoding, depth range and negative-voxel coordinates. The
 recovered source calibration/association/pose hashes and first/last selection
 were checked, but the original reference score still awaits the fully
 publisher-verified laser file. Data and derived arrays are not redistributed.
+
+## Pose basis and projective TSDF comparison
+
+The publisher [trajectory description](https://cid-sims.github.io/groundtruth/index.html)
+defines the supplied pose as camera-to-world. Its
+[ROS converter](https://cid-sims.github.io/download/data2bag.py) assigns the
+trajectory directly to the reference frame, uses identity for its transform
+to `left_cam`, and associates both color and aligned depth with that camera.
+The [calibration](https://cid-sims.github.io/calibration/index.html) gives
+identity depth-to-color extrinsics. The older converter reads `pose.txt`
+rather than V6 `groundtruth.txt`; these sources support the optical color
+camera interpretation, but do not independently eliminate a residual pose
+or calibration offset.
+
+```sh
+python3 -m tools.evaluation.cid_sims_tsdf /private/apartment1_2 /private/tsdf-output
+```
+
+This reuses the same locked 44 native frames and camera poses. Fixed ROI
+(minimum -4.6, -9.9, -4.1 m; maximum 14.8, 9.2, 2.9 m) was selected before
+laser evaluation from the untrimmed native depth extent with a margin.
+The 10 cm voxel, 25 cm truncation, equal observation weights, valid 0.6–6 m
+range and minimum support 1 and 2 were predeclared in issue #216. Projection
+uses the native distortion, nearest integer-centred pixel, and the same
+positive-in-front TSDF convention as the scalar reference. Supported
+zero crossings reuse the reference extractor, with unknown neighbours never
+bridged. Outputs are separate private `tsdf-weight1.npy`, `tsdf-weight2.npy`
+and a source/hash/count report. There is no reference fit or confidence image.
