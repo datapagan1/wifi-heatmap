@@ -194,8 +194,7 @@ or geometry payloads, validate every auxiliary or RF row, resolve every pose
 link, or prove registration or wall accuracy. A recovered source explicitly
 reports RECOVERED_UNVERIFIED; it must not be presented as complete (a matching
 valid-prefix recovery implementation remains work). The read-only preview flags
-this status; no candidate acceptance is enabled by this check. Before applying any future candidate,
-reverify source identity and all required geometry/registration conditions.
+this status; recovered candidates cannot create a floor copy. Fingerprints alone still do not establish geometry accuracy or registration.
 
 ### User-selected directory boundary
 
@@ -225,4 +224,15 @@ The chosen recording is matched against the candidate's declared segment
 anchor X/Z coordinates, shows numeric candidate extents, and distinguishes
 wall and door candidates. Optional declared coverage is inspectable by
 span/height band, retaining surface and free-space counts and provenance.
-No editable plan or floor revision is created.
+The preview itself creates nothing. In debuggable builds, **Save as new
+editable floor** requires explicit confirmation, a complete matched recording
+index and a plan with wall geometry. It rechecks local recording fingerprints
+while reserving that recording against export or deletion. The verified
+in-memory plan is copied into a new floor under **Reconstructed plans** with
+a new identifier, empty survey, estimated wall/door flags and metric X/Z
+mapped to plan X/Y without snapping or scaling. Existing opening precedence
+and editable floor size bounds apply. Its display name records the candidate segment and a short plan artifact digest; the floor keeps structured engine, evidence, model weight hashes, full artifact digest, segment, pose basis and partial/complete provenance in Details and version-2 backups. It does not keep the recording identity or local path.
+The database transaction must succeed before the new floor is listed.
+Verification is cancellable before the transaction. This is a separate
+editable estimate, not geometry acceptance, registration or replacement of
+an existing plan; no Wi-Fi readings or original recording are changed. Old floor records and version-1 backups remain readable. The preview and copy remain internal-test-only.

@@ -41,7 +41,7 @@ Scale changes rescale floor dimensions, origin, wall endpoints and the horizonta
 
 | Entry | Contents | Limit (decompressed) |
 | --- | --- | --- |
-| `floor.json` | `{"version":1,"floor":Floor}`, the same serialized model as the database | 16 MiB |
+| `floor.json` | `{"version":1 or 2,"floor":Floor}`, the same serialized model as the database | 16 MiB |
 | `plan.png` | The plan image, present only if `floor.image` | 32 MiB, at most 2400 pixels per side |
 | `geometry-<n>.xyz` | Depth points of `floor.surveys[n]` (from 0), present only if its `geometry` is true; big-endian float triples | 180,000 points x 12 bytes |
 
@@ -50,6 +50,8 @@ The whole archive is limited to 64 MiB and 256 entries. A floor may have at most
 Backup removes `Sample.bssid`, `Sample.target`, `Survey.ssid` and `walkDraft`, and sets `hasUnverifiedReadings` on surveys with readings. It refuses a floor with an unfinished walk draft. App settings are not included.
 
 Restore validates every entry before writing, removes the same private fields again in case the file was edited, gives the floor and surveys new IDs, writes the files and then the record, and removes its own files if the record is not stored. Entry names are only compared with the expected ones, never used as paths. Other entries are ignored, except that path-like names (`..`, a leading `/` or a backslash) and duplicates are rejected. If the process is killed during a restore, unused files can remain in private storage; no floor appears.
+
+Version 2 adds optional reconstruction provenance (engine/version, segment, pose basis, result status, evidence, artifact SHA-256 and model names/weights hashes), without recording identifiers or paths. Ordinary floors remain version 1; both versions restore. The encryption container version is unchanged.
 
 Raise `version` when an older app could not read a new backup, including when a serialized field is added. Keep reading older versions.
 

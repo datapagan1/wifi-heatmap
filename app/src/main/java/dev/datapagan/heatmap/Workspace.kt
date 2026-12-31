@@ -736,6 +736,7 @@ private fun Details(
             "are flagged as possibly stale, but a steady signal can also stay unchanged.",
         style = MaterialTheme.typography.bodySmall,
     )
+    f.reconstructionOrigin?.let { ReconstructionDetails(it) }
     Text("Surveys · ${f.property}", style = MaterialTheme.typography.titleMedium)
     Choices(f.surveys.indices.map { "#${it+1}" }, "#${f.surveys.indexOf(s)+1}") {
         select(it.drop(1).toInt() - 1)
@@ -857,4 +858,18 @@ internal fun ExportDisclosure(identifiers: Boolean) {
             "CSV files omit access point IDs and test destinations. Exported survey positions " +
                 "and measurements can still be sensitive."
         )
+}
+
+@Suppress("FunctionNaming")
+@Composable
+private fun ReconstructionDetails(origin: ReconstructionOrigin) {
+    Text("Reconstructed estimate", style = MaterialTheme.typography.titleMedium)
+    Text("${origin.engine} ${origin.engineVersion} · ${origin.status} · segment ${origin.segment}")
+    Text("Evidence: ${origin.evidence.replace('_', ' ')} · poses: ${origin.poseBasis}")
+    Text("Plan SHA-256: ${origin.artifactSha256}")
+    origin.models.forEach { model -> Text("${model.name}: ${model.weightsSha256}") }
+    Text(
+        "Source Wi-Fi readings were not copied. This is the original geometry provenance, " +
+            "not a verification of later edits."
+    )
 }

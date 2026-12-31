@@ -11,8 +11,8 @@ import kotlinx.coroutines.ensureActive
 internal const val MAX_PLAN_METADATA_BYTES = 16 shl 20
 
 /**
- * No result here is authorized for acceptance; full source/media and geometry acceptance remain
- * separate.
+ * A fingerprint-checked snapshot is not an accuracy or registration check. A separate explicit copy
+ * action rechecks the recording before creating an estimated floor.
  */
 internal sealed interface CandidatePlanRead {
     data class FingerprintChecked(

@@ -231,6 +231,7 @@ data class Floor(
     val surveys: List<Survey> = listOf(Survey()),
     val origin: Pt = Pt(0f, 0f),
     val walkDraft: WalkDraft? = null,
+    val reconstructionOrigin: ReconstructionOrigin? = null,
 ) {
     /**
      * Multiplies the size, origin, walls and horizontal sample positions of every survey by [f].

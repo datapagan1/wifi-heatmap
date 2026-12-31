@@ -72,7 +72,7 @@ internal fun RecordingsPage(vm: Maps, back: () -> Unit) {
     val debug = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
     if (!debug) RecordingsList(vm, back, null)
     else if (request == null) RecordingsList(vm, back, candidate.choose)
-    else if (vm.inUse(request.run) || !request.run.isDirectory) {
+    else if (vm.inUse(request.run, includeCandidateSave = false) || !request.run.isDirectory) {
         BackHandler(onBack = candidate.close)
         PageColumn {
             Header("Recording preview", candidate.close)
@@ -80,7 +80,8 @@ internal fun RecordingsPage(vm: Maps, back: () -> Unit) {
         }
     } else
         when (request.kind) {
-            CandidateKind.PLAN -> CandidatePreviewPage(request.run, request.uri, candidate.close)
+            CandidateKind.PLAN ->
+                CandidatePreviewPage(vm, request.run, request.uri, candidate.close)
             CandidateKind.COVERAGE -> CoveragePreviewPage(request.run, request.uri, candidate.close)
         }
 }
