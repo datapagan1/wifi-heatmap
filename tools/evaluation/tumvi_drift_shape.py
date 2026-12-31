@@ -74,6 +74,7 @@ def drift_shape(times, estimates, truth_p, truth_r, world_up):
         position_rms_m=rms(distance[1:]),
         position_peak_m=float(distance[1:].max()),
         position_end_m=float(distance[-1]),
+        position_end_m_per_minute=float(distance[-1] * 60 / elapsed[-1]),
         position_start_m=float(distance[0]),
         position_peak_to_end=float(distance[1:].max() / distance[-1])
         if distance[-1] > 1e-12
@@ -101,6 +102,30 @@ def drift_shape(times, estimates, truth_p, truth_r, world_up):
     )
 
 
+def prediction_only(times, events):
+    """Intervals without an accepted camera correction, including trailing gaps."""
+    if len(events) != len(times) - 1:
+        raise ValueError("Update trace does not match timeline")
+    total = longest = run = gap = max_gap = 0
+    for start, end, status in zip(times, times[1:], events):
+        step = end - start
+        gap += step
+        max_gap = max(max_gap, gap)
+        if status == "accepted":
+            run = gap = 0
+        elif status in ("missing", "rejected"):
+            total += step
+            run += step
+            longest = max(longest, run)
+        else:
+            raise ValueError("Invalid update status")
+    return dict(
+        total_uncorrected_s=total / 1e9,
+        longest_uncorrected_s=longest / 1e9,
+        max_between_corrections_s=max_gap / 1e9,
+    )
+
+
 def evaluate(estimate_path, imu_path, mocap_path):
     files = [Path(p) for p in (estimate_path, imu_path, mocap_path)]
     hashes = [identity(p) for p in files]
@@ -111,7 +136,8 @@ def evaluate(estimate_path, imu_path, mocap_path):
     first = times[0]
     prefix = mocap_times <= first
     initial = initialize(imu_times, imu, mocap_times[prefix], mocap[prefix], first)
-    predictions, counters = predict(estimate, imu_times, imu, initial)
+    events = {}
+    predictions, counters = predict(estimate, imu_times, imu, initial, update_events=events)
     # Scoring only after the estimate is complete.
     verify_intervals(mocap_times, times[0], times[-1])
     truth_p, truth_r = pose_interpolator(mocap_times, mocap, first)(times)
@@ -125,9 +151,11 @@ def evaluate(estimate_path, imu_path, mocap_path):
         source_sha256=dict(zip(("visual_estimate", "imu", "mocap"), hashes)),
         timestamps_ns=times,
         updates=counters,
+        update_events=events,
+        prediction_only={name: prediction_only(times, e) for name, e in events.items()},
         original_score=score(times, predictions, mocap_times, mocap),
         drift=reports,
-        caveat="Previously used clips; stereo+IMU lab reference, no phone drift inference. "
+        caveat="Stereo+IMU lab reference; within-room windows, no phone drift inference. "
         "Endpoint-linear decomposition uses truth only for scoring; no alignment.",
     )
 

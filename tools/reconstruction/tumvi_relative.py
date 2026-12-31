@@ -137,7 +137,16 @@ def pose_covariance(model):
     return model.cov[np.ix_(indices, indices)].copy()
 
 
-def predict(estimate, imu_times, imu, initial, *, pair_parity=None, pose_covariances=None):
+def predict(
+    estimate,
+    imu_times,
+    imu,
+    initial,
+    *,
+    pair_parity=None,
+    pose_covariances=None,
+    update_events=None,
+):
     import numpy as np
 
     if estimate.get("schema_version") != 1 or estimate.get("coordinate_frame") != "left camera":
@@ -159,6 +168,8 @@ def predict(estimate, imu_times, imu, initial, *, pair_parity=None, pose_covaria
     camera_cov = np.diag(np.repeat([0.02, 0.01], 3) ** 2)
     result = {name: [world_pose(f.model)] for name, f in filters.items()}
     counters = {name: dict(accepted=0, rejected=0, missing=0, nis=[]) for name in filters}
+    if update_events is not None:
+        update_events.update({name: [] for name in filters})
     if pose_covariances is not None:
         pose_covariances.update({name: [pose_covariance(f.model)] for name, f in filters.items()})
     result["inertial"] = [world_pose(inertial)]
@@ -181,10 +192,14 @@ def predict(estimate, imu_times, imu, initial, *, pair_parity=None, pose_covaria
             if t is None:
                 f.clone_current()
                 counter["missing"] += 1
+                status = "missing"
             else:
                 update = f.update(relative, covariance * inflation)
-                counter["accepted" if update["accepted"] else "rejected"] += 1
+                status = "accepted" if update["accepted"] else "rejected"
+                counter[status] += 1
                 counter["nis"].append(update["nis"])
+            if update_events is not None:
+                update_events[name].append(status)
             result[name].append(world_pose(f.model))
             if pose_covariances is not None:
                 pose_covariances[name].append(pose_covariance(f.model))
