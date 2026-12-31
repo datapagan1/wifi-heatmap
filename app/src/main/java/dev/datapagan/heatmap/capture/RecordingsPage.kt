@@ -1,4 +1,4 @@
-package dev.datapagan.heatmap
+package dev.datapagan.heatmap.capture
 
 import android.net.Uri
 import android.provider.DocumentsContract
@@ -32,12 +32,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
-import dev.datapagan.heatmap.capture.RunState
-import dev.datapagan.heatmap.capture.SavedRecording
-import dev.datapagan.heatmap.capture.activeRecordings
-import dev.datapagan.heatmap.capture.listRecordings
-import dev.datapagan.heatmap.capture.recordingsDirectory
-import dev.datapagan.heatmap.capture.zipRecording
+import dev.datapagan.heatmap.CandidateKind
+import dev.datapagan.heatmap.Header
+import dev.datapagan.heatmap.Maps
+import dev.datapagan.heatmap.PageColumn
+import dev.datapagan.heatmap.report
 import java.io.File
 import java.text.DateFormat
 import java.text.SimpleDateFormat

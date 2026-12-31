@@ -16,6 +16,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewModelScope
 import dev.datapagan.heatmap.capture.CandidatePreviewPage
 import dev.datapagan.heatmap.capture.CoveragePreviewPage
+import dev.datapagan.heatmap.capture.RecordingsList
+import dev.datapagan.heatmap.capture.inUse
 import dev.datapagan.heatmap.capture.recordingsDirectory
 import java.io.File
 import kotlinx.coroutines.launch

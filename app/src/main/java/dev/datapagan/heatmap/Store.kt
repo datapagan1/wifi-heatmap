@@ -12,6 +12,7 @@ import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import dagger.hilt.android.HiltAndroidApp
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dev.datapagan.heatmap.capture.RecordingExport
 import java.io.File
 import java.io.IOException
 import javax.inject.Inject

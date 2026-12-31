@@ -23,6 +23,11 @@ import androidx.lifecycle.*
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.datapagan.heatmap.capture.ArFeed
 import dev.datapagan.heatmap.capture.CaptureMode
+import dev.datapagan.heatmap.capture.RecordBar
+import dev.datapagan.heatmap.capture.RecordSheet
+import dev.datapagan.heatmap.capture.captureWifi
+import dev.datapagan.heatmap.capture.probed
+import dev.datapagan.heatmap.capture.recordingMessage
 import dev.datapagan.heatmap.capture.sourceStates
 import dev.datapagan.heatmap.capture.startRecording
 import dev.datapagan.heatmap.evidence.clearOfPath

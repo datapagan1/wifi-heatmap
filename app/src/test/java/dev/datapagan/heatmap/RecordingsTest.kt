@@ -15,6 +15,8 @@ import dev.datapagan.heatmap.capture.CaptureMode
 import dev.datapagan.heatmap.capture.CaptureWriter
 import dev.datapagan.heatmap.capture.RunState
 import dev.datapagan.heatmap.capture.activeRecordings
+import dev.datapagan.heatmap.capture.deleteRecording
+import dev.datapagan.heatmap.capture.exportRecording
 import dev.datapagan.heatmap.capture.listRecordings
 import dev.datapagan.heatmap.capture.recordingsDirectory
 import java.io.ByteArrayInputStream
