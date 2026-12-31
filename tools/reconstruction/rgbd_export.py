@@ -10,6 +10,7 @@ import hashlib
 import json
 import re
 import shutil
+import subprocess
 import tarfile
 import tempfile
 from functools import lru_cache
@@ -30,6 +31,23 @@ MAX_MEMBER_BYTES = 8 * 1024 * 1024
 def digest(path):
     with Path(path).open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def tools_revision():
+    """Record the exact checkout; refuse modified estimator/export source files."""
+    root = Path(__file__).resolve().parents[2]
+    files = [
+        str(Path(source).resolve().relative_to(root))
+        for source in (rgbd_chain.__file__, rgbd_odometry.__file__, __file__)
+    ]
+    sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+    if not re.fullmatch(r"[a-f0-9]{40}|[a-f0-9]{64}", sha):
+        raise ValueError("Invalid tools Git revision")
+    subprocess.run(["git", "diff", "HEAD", "--quiet", "--", *files], cwd=root, check=True)
+    # A diff cannot detect an untracked file. Require all three to exist in HEAD.
+    for file in files:
+        subprocess.run(["git", "cat-file", "-e", f"HEAD:{file}"], cwd=root, check=True)
+    return sha
 
 
 def index_rows(payload, kind):
@@ -149,6 +167,7 @@ def export_fr1(archive, output):
     if archive.stat().st_size != ARCHIVE_BYTES or digest(archive) != ARCHIVE_SHA256:
         raise ValueError("Only the pinned public fr1/room development archive is allowed")
     calibration, calibration_sha = rgbd_chain.calibration("freiburg1_room")
+    revision = tools_revision()
     # Keep original full-rate images temporary. Only selected keyframes and relative
     # provenance are published, not raw native images or reference.
     with tempfile.TemporaryDirectory(prefix="rgbd-fr1-") as temp:
@@ -201,6 +220,7 @@ def export_fr1(archive, output):
                 index_sha256=INDEX_HASHES,
                 calibration=calibration,
                 calibration_sha256=calibration_sha,
+                tools_commit=revision,
                 implementation_sha256={
                     Path(module.__file__).name: digest(module.__file__)
                     for module in (rgbd_chain, rgbd_odometry)
