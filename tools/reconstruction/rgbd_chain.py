@@ -25,17 +25,24 @@ def calibration(sequence):
     elif sequence == "freiburg3_long_office_household":
         intrinsics = [535.4, 539.2, 320.1, 247.6]
         distortion = [0.0] * 5
+    elif sequence == "synthetic-11000":
+        intrinsics = [320.0, 320.0, 319.5, 239.5]
+        distortion = [0.0] * 5
     else:
-        raise ValueError("Unknown frozen TUM sequence")
+        raise ValueError("Unknown frozen RGB-D sequence")
     data = dict(
         sequence=sequence,
         size=[640, 480],
         intrinsics_fx_fy_cx_cy=intrinsics,
         distortion_k1_k2_p1_p2_k3=distortion,
-        depth_unit_m=0.0002,
+        depth_unit_m=0.001 if sequence == "synthetic-11000" else 0.0002,
         missing_depth=0,
         depth_registered=True,
-        source="https://cvg.cit.tum.de/data/datasets/rgbd-dataset/file_formats",
+        source=(
+            "tools/evaluation/fixture.py"
+            if sequence == "synthetic-11000"
+            else "https://cvg.cit.tum.de/data/datasets/rgbd-dataset/file_formats"
+        ),
     )
     return data, hashlib.sha256(
         json.dumps(data, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
