@@ -13,6 +13,8 @@ This is a technical review checklist for the owner, not a final privacy policy, 
 | AR | Google ARCore support check/runtime, local camera tracking, depth, local anchors and estimated geometry. | Optional; Draw and Import do not require the separate AR runtime. Google service can collect data independently of WiFi Heatmap; see next section. App stores camera video only in an opt-in data recording (next row). |
 | Data recording (opt-in, per session) | Camera video without audio, camera poses, depth, feature points, detected planes, motion/pressure sensors, light, calibration, Wi-Fi readings, connected and nearby SSIDs/BSSIDs; app-private no-backup files. | Started and stopped by the user on the walk screen; ends when the walk or app is left. One switch per source. Ignores the identifier toggle. Not encrypted, uploaded or backed up. Settings, Recordings deletes one run, or exports it after a warning as an unencrypted ZIP to a destination the user picks. |
 | Exports and backup | User-selected document destination (including remote cloud storage if the user chooses it). CSV, PNG, Wi-Fi/geometry PLY and floor backup expose varying subsets of the plan and measurements. | No automatic share/upload by app. Backups omit SSIDs, BSSIDs, targets and settings and are encrypted with a passphrase that cannot be recovered; ZIP backups from earlier builds and CSV, PNG and PLY exports are unencrypted. CSV IDs are governed by current export preference, and stored identifiers may still exist locally. |
+| Bug report | App version, Android version/API, manufacturer/model and known AR/depth support; optional text entered by the user. | Opening the report makes no request. **Open on GitHub** opens a URL containing the report text, before the user posts an issue. **Share or copy** sends the text to the chosen app. The warning asks the user to remove private text; no survey data is added automatically. |
+| Experimental reconstructed floor | Debug-build-only selected recording/candidate-tree preview and explicit copy of estimated wall/opening geometry into a new floor. Historical model names and weights hashes, engine/version, evidence, status, segment, pose basis and artifact digest are stored with that new floor. | Local explicit document selection, read-only fingerprinted preview, source recheck before saving. No Wi-Fi readings, recording ID, source path or raw capture copied into the floor. Version-2 encrypted floor backups retain this origin metadata; ordinary backups remain version 1. Treat externally supplied provenance labels as content, not anonymized identifiers. This is not a release-mode reconstruction feature. |
 | Deletion and recovery | Draft checkpoints, retained damaged/old databases and deferred orphan file cleanup. | Deletion removes app-visible records; it is not guaranteed secure erase. Clear storage/uninstall removes private app storage, not external copies or provider data. Cloud backup and device transfer are excluded in the app manifest/rules; verify on real devices. |
 
 Source: `Diagnostics.kt`, `Connection.kt`, `Store.kt`, `BackupFormat.kt`, `Export.kt`, `walk/WalkScreen.kt`, `MainActivity.kt` and `Workspace.kt`. User-facing guidance: [privacy and recovery](../user-guide/privacy-and-recovery.md).
@@ -48,3 +50,37 @@ The release APK also includes `assets/PublicSuffixDatabase.list` (SHA-256 `c75ab
 The Settings → Open-source notices page packages the reviewed CSV and license/notice texts in `compliance/notices/` for offline reading. The separately linked ARCore terms and source URLs require network access. The security workflow checks resolved coordinates against the reviewed CSV; a change requires renewed publisher review, including corresponding source links for the embedded data if OkHttp changes. It does not certify compliance: upstream source-only terms, attribution scope, native/toolchain and actual final signed artifact obligations still require distribution review by the owner. The [protobuf license source](https://github.com/protocolbuffers/protobuf/blob/main/LICENSE) provides the copyright attribution missing from the repackaged BSD text; both are kept. No release authorization follows from this work.
 
 Refresh the inventory from the final commit using `./gradlew :app:runtimeCoordinates` and `python3 ci/sbom.py`; inspect each current POM and the final signed APK/AAB. Include any assets or embedded components not represented in Maven coordinates. Tooling, CI, portal build dependencies, and documentation data have separate licenses and are not represented by the app runtime inventory. Reassess upon dependency changes (including the ongoing toolchain upgrades). No publication is authorized by this review.
+
+
+## Internal candidate evidence refresh (Dec 31)
+
+Technical evidence from [main fadccf1](https://github.com/datapagan1/wifi-heatmap/tree/fadccf1afaa754ec756b01c31445cdb46956343cf9e60434dface71c65b96b55).
+This is an unsigned rehearsal / debug-build audit, not a physical-device,
+signed-release or distribution approval.
+
+| Evidence | Observed result and limit |
+| --- | --- |
+| [Android CI](https://github.com/datapagan1/wifi-heatmap/actions/runs/53000429153) | Debug, native static analysis, merged APK permission list, standalone trial's empty permission list, release APK/AAB and ephemeral signing rehearsal passed. Package `dev.datapagan.heatmap`, version code 100, version name 0.1.0, compile SDK 37. The optional internal-test signing job was skipped; no persistent signing identity is established by this run. |
+| [Android reports](https://github.com/datapagan1/wifi-heatmap/actions/runs/53000429153/artifacts/18344397616) | Actual archive SHA-256 `109d4226a8053f31866e4d9f7765e10eb77ea6a8014300b48bfec994bc49e35d` matches CI; 455 XML test cases passed (8 visual checks), 0 failed/errors/skips. Inspected reports contained no raw capture, private database or unencrypted backup file by archive member name/extension; no IPv4-like or MAC-like strings in XML's 14,158 characters of standard output/error. This bounded scan of synthetic CI is not proof of log redaction on a real phone. |
+| [Unsigned artifact](https://github.com/datapagan1/wifi-heatmap/actions/runs/53000429153/artifacts/18345175302) | Downloaded exact ZIP, SHA-256 `1d3a6cd1435437b6829909165deed69bdd26fe2b0301da4f797f8fdff8001b27`, checked its checksum list and both nested archives. APK SHA `592e266d3e249243ae0f032f6ca662fc57b235ea6726aa1d050c83186ad4dd6a`; AAB SHA `7894ce55cba8ebd6841b8fd8c17137de9355cc034cc675a56e7607745615d879`. The two packages' asset inventories contain the pinned Public Suffix List, all nine notice files and the 143-coordinate CSV (each byte-identical to source), plus APK optimization profile. Four native ABIs present; no packaged raw recording, database, backup or learned ONNX file identified by member name/extension. Actual merged permissions checked by CI; no production signing. |
+| [Security CI](https://github.com/datapagan1/wifi-heatmap/actions/runs/53000429230) | Runtime inventory matches resolved coordinates, SBOM, runtime and documentation dependency scans passed with no known issue reported, committed-history Gitleaks reports no leaks. CodeQL was skipped. These are bounded checks, not a compliance or vulnerability guarantee. |
+| [API matrix](https://github.com/datapagan1/wifi-heatmap/actions/runs/52994103014) | PR #322 passed on API 29/31/33/35/37 including manual survey without camera permission and the release upgrade rehearsal. The `app/` source tree, app build script, Gradle catalog and verification pins are identical in the audited main; subsequent trial/research changes do not constitute a fresh physical validation. |
+
+The exact Android test XML confirms several important invariants:
+camera-denial/manual fallback; location-denied unverified readings;
+default identifier omission and opt-in CSV disclosure; speed-consent
+dismissal; controlled socket cancellation; encrypted backup wrong-password,
+corruption, resource and v1/v2 restore paths; deletion and interrupted draft
+retention; raw recording stop/partial-export cleanup; candidate copy source
+fingerprint refusal and durable save; bug-report no request before opening
+and offline notices/double text size. These are automated synthetic cases,
+not inspection of the owner's phone.
+
+Still required: the normal-app phone session (with consent/permission
+decisions, backup and recovery), same-SSID multi-AP and controlled-network
+tests, physical storage/thermal behavior, actual ARCore/runtime traffic and
+log inspection, plus final signed artifact/upgrade and owner review of
+provider disclosures, privacy policy and license obligations. The raw
+recording ZIP remains intentionally unencrypted on explicit export. Never
+use a personal home recording in this audit, circumvent an upgrade
+signature refusal by clearing storage, or publish based on the rehearsal.
