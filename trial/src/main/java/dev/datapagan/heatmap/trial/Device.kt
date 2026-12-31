@@ -91,7 +91,15 @@ internal fun copyWithSha(
                 output.write(buffer, 0, read)
             }
     }
-    return sha.digest().joinToString("") { "%02x".format(it) }
+    return sha.hex()
+}
+
+private fun MessageDigest.hex() = digest().joinToString("") { "%02x".format(it) }
+
+internal fun File.sha256(): String {
+    val sha = MessageDigest.getInstance("SHA-256")
+    forEachBlock(BUFFER) { block, size -> sha.update(block, 0, size) }
+    return sha.hex()
 }
 
 /** The first [count] pictures of the bundled home. */
