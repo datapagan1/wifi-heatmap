@@ -34,6 +34,8 @@ import dev.datapagan.heatmap.network.walkPing
 import dev.datapagan.heatmap.network.withIdentifiers
 import dev.datapagan.heatmap.overlay.FloorVisibility
 import dev.datapagan.heatmap.tracking.LandmarkProgress
+import dev.datapagan.heatmap.tracking.LoopCheck
+import dev.datapagan.heatmap.tracking.LoopCheckControls
 import dev.datapagan.heatmap.tracking.Tracking
 import dev.datapagan.heatmap.tracking.continuesAlignment
 import dev.datapagan.heatmap.tracking.freshPosition
