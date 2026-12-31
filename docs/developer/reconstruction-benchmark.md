@@ -548,3 +548,38 @@ are kinder than independent multi-room circuits; the wall-length ratio
 helps detect this, but does not by itself identify duplicate walls.
 The results are sensitivity experiments, not calibrated phone noise,
 established loop detection, or a recommendation to set an app default.
+
+#### Result: position alone is not enough
+
+All 168 cases completed on the frozen six homes with the
+[reviewed runner](https://github.com/datapagan1/wifi-heatmap/pull/307).
+No settings were changed after the protocol was locked. The
+[full aggregate report](https://github.com/datapagan1/wifi-heatmap/issues/239#issuecomment-8254460271)
+and [168 per-home rows](https://github.com/datapagan1/wifi-heatmap/issues/239#issuecomment-8254464405)
+include the wrong observations, both correction methods and resource costs.
+
+| Drift shape, genuine return | Raw → soft mean RMS position error | Raw → soft wall precision / recall (15 cm) | Position gate |
+| --- | ---: | ---: | --- |
+| Linear | 29.0 → 1.2 cm | 36.6/34.8 → 67.4/57.1% | Pass |
+| Nonlinear + linear | 24.8 → 16.9 cm | 41.5/37.2 → 64.6/55.5% | Pass |
+| Abrupt step | 40.2 → 16.4 cm | 44.7/46.3 → 70.6/60.8% | Pass |
+| Integrated heading drift | 12.4 → 19.4 cm | 58.6/50.0 → 49.9/43.1% | **Fail** |
+
+![Grouped bars comparing raw and soft full-path RMS position error for four synthetic drift shapes. Linear, nonlinear and step improve; heading drift worsens.](loop-position-result.svg)
+
+The heading case worsened by up to 9.72 cm in a single home; maximum
+doorway coverage by predicted walls grew from 23.8% to 75%. This was
+despite improvement at the endpoint. The correction still leaves camera
+yaw wrong. A +20 cm wrong observation also harms a correct trajectory
+(0 → 11.15 cm RMS); applying a false return to a correct **open** route
+is much worse (0 → 286.65 cm RMS, 20 total true-path-crossing walls and
+an entirely covered opening). Neither is an acceptable app loop.
+
+Even with exact poses, mean wall precision/recall was only
+81.9/69.6% and maximum opening coverage was 37.9%.
+These results support researching independent orientation and
+relative-motion constraints, not deploying the position factor as a default
+or claiming room reconstruction is solved. Do not select one correction
+by the small hard-versus-soft gain difference, average across drift shapes,
+or retune on these six homes. This is a fixed synthetic sensitivity
+comparison, not phone accuracy or proof of reliable loop detection.
