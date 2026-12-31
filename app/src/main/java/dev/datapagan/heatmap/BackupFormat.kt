@@ -11,7 +11,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 // The format is described in docs/developer/data-model.md.
-internal const val BACKUP_VERSION = 1
+internal const val LEGACY_BACKUP_VERSION = 1
+internal const val BACKUP_VERSION = 2
 internal const val MANIFEST_ENTRY = "floor.json"
 internal const val PLAN_ENTRY = "plan.png"
 
@@ -28,7 +29,7 @@ internal const val MAX_BACKUP_BYTES = 64 shl 20
 internal const val MAX_BACKUP_ENTRIES = 256
 
 // Far beyond real floors, but enough to keep drawing and gap finding responsive.
-private const val MAX_WALLS = 2_000
+internal const val MAX_WALLS = 2_000
 private const val MAX_SAMPLES = 100_000
 private const val MAX_SURVEYS = 1_000
 private const val MAX_NAME = 500
@@ -92,7 +93,7 @@ internal fun readEntries(input: InputStream): Map<String, ByteArray> {
     return entries
 }
 
-private fun checkFloor(f: Floor) {
+internal fun checkFloor(f: Floor) {
     fun size(v: Float) = v in MIN_SIZE..MAX_METERS
     fun near(p: Pt) = abs(p.x) <= MAX_METERS && abs(p.y) <= MAX_METERS // false for NaN
     val large = "The floor is too large."
@@ -100,6 +101,7 @@ private fun checkFloor(f: Floor) {
     accept(f.surveys.size <= MAX_SURVEYS && f.walls.size <= MAX_WALLS, large)
     accept(f.surveys.sumOf { it.samples.size } <= MAX_SAMPLES, large)
     accept(f.property.length <= MAX_NAME && f.name.length <= MAX_NAME)
+    accept(f.reconstructionOrigin?.valid() != false, "Invalid reconstructed floor provenance.")
     accept(size(f.width) && size(f.height) && near(f.origin))
     accept(f.walls.all { near(it.a) && near(it.b) })
     accept(f.surveys.all { s -> s.samples.all { near(it.p) } })
@@ -128,8 +130,9 @@ internal fun validate(entries: Map<String, ByteArray>): Floor {
     val text = manifest!!.decodeToString()
     val version = headerJson.decodeFromString<Header>(text).version
     accept(version <= BACKUP_VERSION, "This backup needs a newer version of the app.")
-    accept(version == BACKUP_VERSION)
+    accept(version in LEGACY_BACKUP_VERSION..BACKUP_VERSION)
     val floor = Json.decodeFromString<Manifest>(text).floor
+    accept(version != LEGACY_BACKUP_VERSION || floor.reconstructionOrigin == null)
     checkFloor(floor)
     val scans = floor.surveys.indices.filter { floor.surveys[it].geometry }.map(::geometryEntry)
     val plan = listOfNotNull(PLAN_ENTRY.takeIf { floor.image })

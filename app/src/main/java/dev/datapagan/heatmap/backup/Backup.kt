@@ -5,6 +5,7 @@ import android.provider.DocumentsContract
 import androidx.lifecycle.viewModelScope
 import dev.datapagan.heatmap.BACKUP_VERSION
 import dev.datapagan.heatmap.Floor
+import dev.datapagan.heatmap.LEGACY_BACKUP_VERSION
 import dev.datapagan.heatmap.MANIFEST_ENTRY
 import dev.datapagan.heatmap.MAX_BACKUP_BYTES
 import dev.datapagan.heatmap.MAX_BACKUP_ENTRIES
@@ -60,7 +61,8 @@ private fun Maps.zipOf(floor: Floor): ByteArray {
         entries[name] = read()
     }
     fun add(name: String, file: File) = add(name, file.length(), file::readBytes)
-    val manifest = Json.encodeToString(Manifest(BACKUP_VERSION, clean)).encodeToByteArray()
+    val version = if (clean.reconstructionOrigin == null) LEGACY_BACKUP_VERSION else BACKUP_VERSION
+    val manifest = Json.encodeToString(Manifest(version, clean)).encodeToByteArray()
     add(MANIFEST_ENTRY, manifest.size.toLong()) { manifest }
     if (clean.image) add(PLAN_ENTRY, image(clean))
     clean.surveys.forEachIndexed { i, s -> if (s.geometry) add(geometryEntry(i), cloud(s)) }

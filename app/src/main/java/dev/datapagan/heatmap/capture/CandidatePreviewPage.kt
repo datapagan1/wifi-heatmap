@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -27,7 +29,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.datapagan.heatmap.Header
+import dev.datapagan.heatmap.Maps
 import dev.datapagan.heatmap.PageColumn
 import java.io.File
 import java.util.Locale
@@ -41,7 +45,7 @@ private const val PERCENT = 100.0
 
 @Suppress("FunctionNaming")
 @Composable
-internal fun CandidatePreviewPage(source: File, uri: Uri, back: () -> Unit) {
+internal fun CandidatePreviewPage(vm: Maps, source: File, uri: Uri, back: () -> Unit) {
     val resolver = LocalContext.current.contentResolver
     var result by remember(source, uri) { mutableStateOf<CandidatePlanRead?>(null) }
     LaunchedEffect(source, uri) {
@@ -75,7 +79,19 @@ internal fun CandidatePreviewPage(source: File, uri: Uri, back: () -> Unit) {
                 Text(
                     "No metric plan was declared. An appearance or surface result is not a floor plan."
                 )
-            is CandidatePlanRead.FingerprintChecked -> CandidatePlanContent(value)
+            is CandidatePlanRead.FingerprintChecked -> {
+                CandidatePlanContent(value)
+                val saving by vm.candidateSavingRun.collectAsStateWithLifecycle()
+                val floors by vm.floors.collectAsStateWithLifecycle()
+                CandidateAcceptanceAction(value, floors != null && saving == null) {
+                    vm.saveCandidateCopy(source, value)
+                }
+                if (saving == source.name) {
+                    Text("Checking recording before saving…")
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    TextButton({ vm.candidateSaveJob?.cancel() }) { Text("Cancel save") }
+                }
+            }
         }
     }
 }
@@ -104,7 +120,9 @@ internal fun CandidatePlanContent(value: CandidatePlanRead.FingerprintChecked) {
             "Recovered source: selected indices are unverified."
         else "Source fingerprints and complete index counts matched."
     )
-    Text("Not a full payload, registration or accuracy check. No floor or recording has changed.")
+    Text(
+        "Not a full payload, registration or accuracy check. Preview does not modify any floor or recording."
+    )
     if (bounds == null) Text("No wall or door candidates.")
     else {
         Text(
@@ -224,4 +242,44 @@ private fun CandidatePlanDrawing(plan: CandidatePlan, bounds: CandidatePreviewBo
                 }
             }
     ) {}
+}
+
+@Suppress("FunctionNaming")
+@Composable
+internal fun CandidateAcceptanceAction(
+    value: CandidatePlanRead.FingerprintChecked,
+    enabled: Boolean,
+    save: () -> Unit,
+) {
+    if (!value.canCopy()) {
+        Text("This candidate cannot be saved as an editable floor.")
+        return
+    }
+    var confirm by remember(value) { mutableStateOf(false) }
+    Button({ confirm = true }, enabled = enabled) { Text("Save as new editable floor") }
+    if (confirm) {
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text("Save a separate estimated floor?") },
+            text = {
+                Text(
+                    "Only estimated walls and explicitly proposed openings will be copied into Reconstructed plans. " +
+                        "Geometry may be incomplete. No Wi-Fi readings, " +
+                        "original floor or recording will be changed."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    {
+                        confirm = false
+                        save()
+                    },
+                    enabled = enabled,
+                ) {
+                    Text("Save new floor")
+                }
+            },
+            dismissButton = { TextButton({ confirm = false }) { Text("Cancel") } },
+        )
+    }
 }

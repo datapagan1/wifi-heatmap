@@ -45,6 +45,40 @@ class CandidatePreviewUiTest {
     }
 
     @Test
+    fun savingRequiresExplicitConfirmation() {
+        val (source, root) = candidateFixture(folder)
+        val checked = readCandidatePlan(source, root, 0) as CandidatePlanRead.FingerprintChecked
+        var saves = 0
+        ui.setContent {
+            MaterialTheme { PageColumn { CandidateAcceptanceAction(checked, true) { saves++ } } }
+        }
+        ui.onNodeWithText("Save as new editable floor").performScrollTo().performClick()
+        ui.onNodeWithText("Save a separate estimated floor?").assertIsDisplayed()
+        ui.onNodeWithText("Cancel").performClick()
+        ui.runOnIdle { org.junit.Assert.assertEquals(0, saves) }
+        ui.onNodeWithText("Save as new editable floor").performClick()
+        ui.onNodeWithText("Save new floor").performClick()
+        ui.runOnIdle { org.junit.Assert.assertEquals(1, saves) }
+    }
+
+    @Test
+    fun recoveredSourceCannotStartSave() {
+        val (source, root) = candidateFixture(folder)
+        val checked = readCandidatePlan(source, root, 0) as CandidatePlanRead.FingerprintChecked
+        val recovered = checked.copy(sourceIndex = CandidateSourceIndex.RECOVERED_UNVERIFIED)
+        ui.setContent {
+            MaterialTheme {
+                PageColumn {
+                    CandidateAcceptanceAction(recovered, true) { error("Unexpected save") }
+                }
+            }
+        }
+        ui.onNodeWithText("This candidate cannot be saved as an editable floor.")
+            .assertIsDisplayed()
+        ui.onNodeWithText("Save as new editable floor").assertDoesNotExist()
+    }
+
+    @Test
     fun evidencePagerShowsSurfaceFreeCountsWithoutCallingThemConfidence() {
         val (source, root) = candidateFixture(folder)
         val checked = readCandidatePlan(source, root, 0) as CandidatePlanRead.FingerprintChecked

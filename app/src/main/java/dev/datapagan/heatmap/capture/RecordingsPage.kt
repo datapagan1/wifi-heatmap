@@ -60,10 +60,11 @@ internal data class RecordingExport(val run: String, val done: Long, val total: 
 }
 
 // Main thread, as is every change to what it reads, so that no action can start in between.
-internal fun Maps.inUse(run: File) =
+internal fun Maps.inUse(run: File, includeCandidateSave: Boolean = true) =
     run.name in activeRecordings.value ||
         run.name in recordingDeletions.value ||
         recordingExport.value?.run == run.name ||
+        (includeCandidateSave && candidateSavingRun.value == run.name) ||
         // Neither a link nor anything but a direct child.
         run.canonicalFile != File(recordingsDirectory(app).canonicalFile, run.name)
 
@@ -153,6 +154,7 @@ internal fun RecordingsList(vm: Maps, back: () -> Unit, preview: ((File, Candida
     val active by activeRecordings.collectAsStateWithLifecycle()
     val removing by vm.recordingDeletions.collectAsStateWithLifecycle()
     val export by vm.recordingExport.collectAsStateWithLifecycle()
+    val saving by vm.candidateSavingRun.collectAsStateWithLifecycle()
     var runs by remember { mutableStateOf<List<SavedRecording>?>(null) }
     var deletions by remember { mutableIntStateOf(0) }
     var warning by rememberSaveable { mutableStateOf("") }
@@ -175,9 +177,7 @@ internal fun RecordingsList(vm: Maps, back: () -> Unit, preview: ((File, Candida
             val id = run.directory.name
             RecordingEntry(
                 run,
-                busy =
-                    if (id in active) "Still being recorded or saved"
-                    else "Deleting…".takeIf { id in removing },
+                busy = recordingBusy(id, active, removing, saving),
                 export = export,
                 cancel = { vm.recordingExportJob?.cancel() },
                 save = { warning = id },

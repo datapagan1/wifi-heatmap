@@ -40,6 +40,7 @@ internal fun decodeFloor(parts: List<Part>): Floor {
     val floor = Json.decodeFromString<Floor>(parts.joinToString("") { it.payload })
     // Empty surveys would crash Home; a mismatched id could overwrite another record.
     require(floor.surveys.isNotEmpty() && floor.id == parts[0].floorId)
+    require(floor.reconstructionOrigin?.valid() != false)
     return floor.copy(walls = floor.walls.resolveOpenings())
 }
 
@@ -276,6 +277,8 @@ class Maps @Inject constructor(val app: Application) : ViewModel() {
     internal val recordingNotice = MutableStateFlow<String?>(null)
     internal val recordingExport = MutableStateFlow<RecordingExport?>(null)
     internal var recordingExportJob: Job? = null
+    internal val candidateSavingRun = MutableStateFlow<String?>(null)
+    internal var candidateSaveJob: Job? = null
     internal val recordingDeletions = MutableStateFlow(emptySet<String>())
     val prefs =
         app.settings.data

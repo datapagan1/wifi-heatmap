@@ -23,6 +23,8 @@ import dev.datapagan.heatmap.MapsDb
 import dev.datapagan.heatmap.PLAN_ENTRY
 import dev.datapagan.heatmap.PingOutcome
 import dev.datapagan.heatmap.Pt
+import dev.datapagan.heatmap.ReconstructionModel
+import dev.datapagan.heatmap.ReconstructionOrigin
 import dev.datapagan.heatmap.Rejected
 import dev.datapagan.heatmap.Sample
 import dev.datapagan.heatmap.Survey
@@ -279,6 +281,35 @@ class BackupTest {
     }
 
     @Test
+    fun reconstructedFloorProvenanceSurvivesEncryptedVersionTwoBackup() {
+        val origin =
+            ReconstructionOrigin(
+                "test-depth",
+                "1.0",
+                2,
+                "partial",
+                "recorded",
+                "learned_assisted",
+                "ab".repeat(32),
+                listOf(ReconstructionModel("weights", "cd".repeat(32))),
+            )
+        val estimate =
+            Floor("Reconstructed plans", "Partial estimate", reconstructionOrigin = origin)
+        save(estimate)
+        assertEquals("Backup saved.", backup(estimate))
+        val entries = entries()
+        val manifest =
+            Json.decodeFromString<Manifest>(entries.getValue(MANIFEST_ENTRY).decodeToString())
+        assertEquals(2, manifest.version)
+        assertEquals(origin, manifest.floor.reconstructionOrigin)
+        assertEquals("Restored Partial estimate (restored).", restore())
+        val loaded = load().floors.value!!.single { it.name == "Partial estimate (restored)" }
+        assertEquals(origin, loaded.reconstructionOrigin)
+        assertTrue(loaded.surveys.single().samples.isEmpty())
+        assertNotEquals(estimate.id, loaded.id)
+    }
+
+    @Test
     fun suggestedFileNameHoldsOnlyTheDate() {
         assertEquals(
             "wifi-heatmap backup 2026-01-02.whbackup",
@@ -530,7 +561,7 @@ class BackupTest {
         rejected("truncated", raw.apply { writeBytes(zip(good).readBytes().copyOf(200)) })
         rejected(
             "newer",
-            json("\"version\":1", "\"new\":[[{}]],\"version\":2"),
+            json("\"version\":1", "\"new\":[[{}]],\"version\":3"),
             "newer version of the app",
         )
         rejected("no version", json("\"version\":1,", ""))
