@@ -78,6 +78,49 @@ class PlanScoreTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             segment(((0, 0), (0, 0)))
 
+    def test_profile_exposes_threshold_cliff_without_changing_original_report(self):
+        truth = [((0, 0), (3.5, 0))]
+        predicted = [((0, 0.151), (3.5, 0.151))]
+        baseline = plan_report(truth, [], [], predicted, [])
+        report = plan_report(truth, [], [], predicted, [], wall_profile=True)
+        profile = report.pop("wall_distance_profile")
+        self.assertEqual(report, baseline)
+        for direction in ("precision", "recall"):
+            found = profile[direction]
+            self.assertEqual([x["fraction"] for x in found["thresholds"]], [0, 0, 0, 1, 1])
+            self.assertAlmostEqual(found["mean_matched_distance_m"], 0.151)
+            self.assertAlmostEqual(found["walls"][0]["mean_nearest_distance_m"], 0.151)
+        improved = plan_report(truth, [], [], [((0, 0.142), (3.5, 0.142))], [], wall_profile=True)
+        self.assertEqual(improved["wall_precision"]["fraction"], 1)
+        self.assertAlmostEqual(
+            improved["wall_distance_profile"]["precision"]["mean_matched_distance_m"], 0.142
+        )
+
+    def test_profile_weights_length_and_preserves_unmatched_denominators(self):
+        truth = [((0, 0), (1, 0)), ((4, 0), (7, 0))]
+        predicted = [((0, 0.04), (1, 0.04)), ((4, 0.24), (7, 0.24)), ((10, 0), (10, 2))]
+        report = plan_report(truth, [], [], predicted, [], wall_profile=True)
+        profile = report["wall_distance_profile"]["precision"]
+        self.assertAlmostEqual(profile["total_m"], 6)
+        self.assertAlmostEqual(profile["angle_eligible_m"], 4)
+        self.assertAlmostEqual(profile["matched_within_30cm_m"], 4)
+        self.assertAlmostEqual(profile["mean_matched_distance_m"], 0.19)
+        self.assertAlmostEqual(profile["thresholds"][0]["fraction"], 1 / 6)
+        self.assertAlmostEqual(profile["thresholds"][-1]["fraction"], 4 / 6)
+        self.assertIsNone(profile["walls"][-1]["mean_nearest_distance_m"])
+        empty = plan_report(truth, [], [], [], [], wall_profile=True)["wall_distance_profile"]
+        self.assertIsNone(empty["precision"]["thresholds"][0]["fraction"])
+        self.assertEqual(empty["recall"]["thresholds"][-1]["fraction"], 0)
+        self.assertIsNone(empty["recall"]["mean_matched_distance_m"])
+
+    def test_profile_nearest_distance_is_to_finite_segment(self):
+        report = plan_report([((0, 0), (1, 0))], [], [], [((2, 0), (3, 0))], [], wall_profile=True)
+        profile = report["wall_distance_profile"]["precision"]
+        self.assertAlmostEqual(profile["mean_nearest_distance_m"], 1.5)
+        self.assertEqual(profile["matched_within_30cm_m"], 0)
+        self.assertIsNone(profile["mean_matched_distance_m"])
+        self.assertEqual(profile["thresholds"][-1]["fraction"], 0)
+
     def test_door_matching_is_one_to_one(self):
         truth = [((0, 0), (1, 0)), ((0.2, 0), (1.2, 0))]
         predicted = [((0.1, 0), (1.1, 0)), ((0, 0), (1, 0))]

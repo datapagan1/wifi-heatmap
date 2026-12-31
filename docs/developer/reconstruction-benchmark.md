@@ -119,6 +119,30 @@ the known walked path (including collinear overlap). Endpoint margin excludes
 correct jambs from the opening interior test. Empty plans have zero recall
 rather than a perfect score. No alignment, scale fit or inferred topology.
 
+### Wall-distance profile (optional)
+
+A long wall just outside the default 15 cm cutoff can abruptly change the
+score despite a small displacement. Add a fixed diagnostic profile without
+changing the primary report or the door/path checks:
+
+```sh
+python3 -m tools.evaluation.plan_score /tmp/room-small /tmp/plan.json --wall-profile
+```
+
+The Python equivalent is `plan_report(..., wall_profile=True)`. For both
+precision (predicted → truth) and recall (truth → predicted), the profile
+reports the same length-weighted coverage at 5, 10, 15, 20 and 30 cm.
+Distances are the nearest finite angle-compatible segment distances at the
+same midpoint samples; no alignment, scale adjustment, or one-to-one
+wall pairing. Each source wall and the aggregate include represented length,
+angle-eligible length, mean nearest distance (conditional on eligible
+length), length within 30 cm, and mean matched distance (conditional on
+length within 30 cm). Distances are in metres; multiply by 100 for cm.
+Means are weighted by represented sample length, null without support.
+Unmatched or differently oriented walls remain in every coverage denominator;
+do not rank by conditional error alone or select a favorable cutoff after
+evaluation. This profile is opt-in to preserve existing benchmark reports.
+
 ### Finite-thickness partition and duplicate-wall stress tests
 
 The default zero-thickness partition is an intentional stress case, not a
