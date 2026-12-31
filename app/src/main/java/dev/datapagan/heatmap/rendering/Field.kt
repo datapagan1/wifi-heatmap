@@ -1,5 +1,9 @@
-package dev.datapagan.heatmap
+package dev.datapagan.heatmap.rendering
 
+import dev.datapagan.heatmap.Layer
+import dev.datapagan.heatmap.Pt
+import dev.datapagan.heatmap.Sample
+import dev.datapagan.heatmap.Wall
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min

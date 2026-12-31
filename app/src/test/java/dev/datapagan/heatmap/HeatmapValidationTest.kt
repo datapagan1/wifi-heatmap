@@ -1,5 +1,6 @@
 package dev.datapagan.heatmap
 
+import dev.datapagan.heatmap.rendering.Field
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sqrt

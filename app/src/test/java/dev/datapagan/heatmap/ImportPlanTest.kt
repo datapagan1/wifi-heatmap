@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
+import dev.datapagan.heatmap.rendering.importPlan
 import java.io.File
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job

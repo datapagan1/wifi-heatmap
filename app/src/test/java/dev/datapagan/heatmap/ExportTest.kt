@@ -5,6 +5,8 @@ import android.graphics.*
 import android.net.Uri
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
+import dev.datapagan.heatmap.rendering.load
+import dev.datapagan.heatmap.rendering.png
 import java.io.*
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit

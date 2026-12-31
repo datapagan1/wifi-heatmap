@@ -1,5 +1,7 @@
 package dev.datapagan.heatmap
 
+import dev.datapagan.heatmap.rendering.Field
+import dev.datapagan.heatmap.rendering.FieldEstimate
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull

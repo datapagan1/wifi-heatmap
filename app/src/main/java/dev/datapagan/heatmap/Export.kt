@@ -3,6 +3,7 @@ package dev.datapagan.heatmap
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.lifecycle.viewModelScope
+import dev.datapagan.heatmap.rendering.png
 import java.io.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers

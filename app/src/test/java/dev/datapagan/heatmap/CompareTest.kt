@@ -13,6 +13,9 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.ViewModelProvider
+import dev.datapagan.heatmap.rendering.Raster
+import dev.datapagan.heatmap.rendering.STRIPE_INK
+import dev.datapagan.heatmap.rendering.compare
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

@@ -26,13 +26,13 @@ import dev.datapagan.heatmap.Choices
 import dev.datapagan.heatmap.Floor
 import dev.datapagan.heatmap.Layer
 import dev.datapagan.heatmap.Pt
-import dev.datapagan.heatmap.Raster
-import dev.datapagan.heatmap.STRIPE_EDGE
-import dev.datapagan.heatmap.STRIPE_INK
 import dev.datapagan.heatmap.Sample
 import dev.datapagan.heatmap.Survey
 import dev.datapagan.heatmap.Wall
 import dev.datapagan.heatmap.bandLabel
+import dev.datapagan.heatmap.rendering.Raster
+import dev.datapagan.heatmap.rendering.STRIPE_EDGE
+import dev.datapagan.heatmap.rendering.STRIPE_INK
 import kotlin.math.*
 
 private const val MAX_DOOR_METERS = 1.2f // a wider opening has no door to swing

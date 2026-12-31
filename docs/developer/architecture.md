@@ -11,15 +11,15 @@ In text: Compose screens collect state from Maps, the persistence-oriented ViewM
 | Area | Source | Responsibility |
 | --- | --- | --- |
 | App navigation | MainActivity.kt, Workspace.kt | Create/open floor, settings, permission requests, editing, survey controls and lifecycle-sensitive UI. |
-| Model & interpolation | Model.kt, Field.kt, network/Connection.kt, network/RssiTracker.kt | Floor/survey/sample/wall data, SSID policy, freshness flags, metric layers and inverse-distance field. |
+| Model & interpolation | Model.kt, rendering/Field.kt, network/Connection.kt, network/RssiTracker.kt | Floor/survey/sample/wall data, SSID policy, freshness flags, metric layers and inverse-distance field. |
 | Measurement | `network/Diagnostics.kt`, `network/Connection.kt`, `network/RssiTracker.kt` | Connected Wi-Fi readings, SSID/AP identity, stale-RSSI warnings and network-bound ping/throughput; reject changed connections. |
 | Camera mapping | WalkSupport.kt, Walk.kt, WalkScreen.kt | Optional ARCore compatibility, lifecycle and frame tracking, plane/depth capture, fresh pose gating and alignment. |
 | Tracking & diagnostics | `tracking/` | Pose freshness, frame and tracking durations, local IMU listener delivery counts. |
 | Geometry | Mapping.kt, `evidence/`, WalkGaps.kt, WalkDraft.kt, native evidence.cpp | Separate survey cloud and evidence grid, wall fitting, path vetoes, conservative preview gaps, plan transform and drafts. |
-| Rendering | plan/PlanCanvas.kt, Raster.kt | Compose plan canvas, accessibility controls and legend, off-main heat raster and export rendering. |
+| Rendering | plan/PlanCanvas.kt, rendering/Raster.kt | Compose plan canvas, accessibility controls and legend, off-main heat raster and export rendering. |
 | AR signal overlay | `overlay/` | Anchor-local measured signal marks, observed-floor field tiles, placement, background raster work and GL rendering. |
 | Persistence | Store.kt, FloorWrite.kt, SaveStatus.kt | Room storage, immutable floor snapshots, ordered writes/retries, file ownership, durable recovery/deletion and UI save status. |
-| Exports | Export.kt, Raster.kt | CSV/PLY text and PNG layout using shared metric/geometry interpretation. |
+| Exports | Export.kt, rendering/Raster.kt | CSV/PLY text and PNG layout using shared metric/geometry interpretation. |
 
 ![Diagram contrasting visible in-memory survey edits, checkpoints, successful database writes, retry and explicit sharing.](../images/save-lifecycle.svg)
 
