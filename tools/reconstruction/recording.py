@@ -61,6 +61,19 @@ def observed_route_edges(source, segment, summary):
     return edges
 
 
+def capture_reasons(summary, dropped):
+    """Why a result can only be partial, as far as the recording itself says."""
+    drops = {key: summary.get(key, 0) for key in dropped}
+    reasons = []
+    if not summary["complete"]:
+        reasons.append("recovered_recording")
+    elif summary.get("reason") != "STOPPED":
+        reasons.append("recording_stop_reason")
+    if any(drops.values()):
+        reasons.append("recording_reported_drops")
+    return reasons, drops
+
+
 def reconstruct(
     source, output, *, segment, kind, bounds, floor_y, voxel=0.1, truncation=0.25, min_weight=1.0
 ):
@@ -100,17 +113,9 @@ def reconstruct(
     edges = observed_route_edges(source, segment, summary)
     plan = proposals(surface, floor_y=floor_y, route_segments=edges)
     selected = report["by_kind"][kind]
-    partial_reasons = []
-    if not identity["capture_complete"]:
-        partial_reasons.append("recovered_recording")
-    elif summary.get("reason") != "STOPPED":
-        partial_reasons.append("recording_stop_reason")
-    drops = {
-        key: summary.get(key, 0)
-        for key in ("dropped_poses", "dropped_depth", "dropped_" + inputs[0])
-    }
-    if any(drops.values()):
-        partial_reasons.append("recording_reported_drops")
+    partial_reasons, drops = capture_reasons(
+        summary, ("dropped_poses", "dropped_depth", "dropped_" + inputs[0])
+    )
     if any(
         selected[key] for key in ("excluded_no_pose", "excluded_missing_pose", "excluded_no_anchor")
     ):
