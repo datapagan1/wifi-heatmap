@@ -139,6 +139,8 @@ def keyframe_chain(native_results, key_rows):
     Interval counts use consecutive chosen RGB timestamps; if a target lacks RGB,
     use the target timestamp as its cut. Native samples after the last cut remain in
     the native report. Both accepted and failed factors are attempts; gaps are separate.
+    Keyframe and native pairing are independent; export both statuses and a reason
+    for every missing anchor, including when a native neighbour used the depth first.
     """
     native_times = [r["rgb_ns"] for r in native_results]
     timestamps(native_times)
@@ -157,11 +159,24 @@ def keyframe_chain(native_results, key_rows):
         prior = end
         entry = by_time.get(row["rgb_ns"], {})
         pose = entry.get("camera_to_anchor") if row["status"] == "paired" else None
+        if row["status"] != "paired":
+            refusal = "key_" + row["status"]
+        elif not entry:
+            refusal = "missing_native_row"
+        elif entry["status"] != "paired":
+            refusal = "native_" + entry["status"]
+        elif pose is None:
+            refusal = "unanchored_chain"
+        else:
+            refusal = None
         result.append(
             dict(
                 row,
                 camera_to_anchor=pose,
                 segment=entry.get("segment"),
+                native_status=entry.get("status"),
+                native_factor=entry.get("factor"),
+                pose_refusal=refusal,
                 native_factors=counts,
             )
         )

@@ -108,6 +108,10 @@ class ChainTest(unittest.TestCase):
         self.assertEqual(keys[1]["native_factors"]["gap"], 0)
         self.assertEqual(keys[2]["native_factors"]["gap"], 2)
         self.assertIsNone(keys[2]["camera_to_anchor"])
+        self.assertEqual(keys[2]["pose_refusal"], "unanchored_chain")
+        self.assertEqual(keys[2]["native_factor"], "gap")
+        self.assertEqual(keys[2]["native_status"], "paired")
+        self.assertIsNone(keys[1]["pose_refusal"])
 
     def test_noncommuting_motion_and_missing_key_pose(self):
         np = self.np
@@ -133,7 +137,28 @@ class ChainTest(unittest.TestCase):
             ],
         )
         self.assertIsNone(key[1]["camera_to_anchor"])
+        self.assertEqual(key[1]["pose_refusal"], "key_missing_depth")
+        self.assertEqual(key[1]["native_factor"], "accepted")
         self.assertEqual(key[1]["native_factors"]["attempted"], 2)
+
+    def test_keyframe_paired_but_native_depth_already_used(self):
+        # The 1 Hz target at 1.1s independently pairs depth 1.09s.
+        # Native RGB at 1.08s has already used it. No motion failure or gap.
+        rgb = [100_000_000 + i * 50_000_000 for i in range(41)]
+        rgb.insert(20, 1_080_000_000)
+        depth = [t if t != 1_100_000_000 else 1_090_000_000 for t in rgb if t != 1_080_000_000]
+        result = compose_chain(pairs(rgb, depth), lambda a, b: self.np.eye(4))
+        keys = keyframe_chain(result, pairs(rgb, depth, keyframes=True))
+        self.assertEqual(keys[1]["status"], "paired")
+        self.assertEqual(keys[1]["native_status"], "duplicate_depth")
+        self.assertEqual(keys[1]["native_factor"], "skipped_input")
+        self.assertEqual(keys[1]["pose_refusal"], "native_duplicate_depth")
+        self.assertIsNone(keys[1]["segment"])
+        self.assertIsNone(keys[1]["camera_to_anchor"])
+        self.assertEqual(keys[1]["native_factors"]["failed"], 0)
+        self.assertEqual(keys[1]["native_factors"]["gap"], 0)
+        self.assertIsNotNone(keys[2]["camera_to_anchor"])
+        self.assertIsNone(keys[2]["pose_refusal"])
 
     def test_initial_unpaired_frame_does_not_shift_anchor(self):
         rows = pairs([100_000_000, 150_000_000, 200_000_000], [150_000_000, 200_000_000])
