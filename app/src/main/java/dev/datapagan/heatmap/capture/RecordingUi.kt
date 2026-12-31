@@ -1,4 +1,4 @@
-package dev.datapagan.heatmap
+package dev.datapagan.heatmap.capture
 
 import android.Manifest
 import androidx.activity.compose.BackHandler
@@ -36,14 +36,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import dev.datapagan.heatmap.capture.CaptureNetwork
-import dev.datapagan.heatmap.capture.CapturePingOutcome
-import dev.datapagan.heatmap.capture.CaptureStream
-import dev.datapagan.heatmap.capture.CaptureStreamState
-import dev.datapagan.heatmap.capture.CaptureWifi
-import dev.datapagan.heatmap.capture.RecordingOutcome
-import dev.datapagan.heatmap.capture.RecordingResult
-import dev.datapagan.heatmap.capture.sourceStates
+import dev.datapagan.heatmap.Maps
+import dev.datapagan.heatmap.Pt
+import dev.datapagan.heatmap.Sample
+import dev.datapagan.heatmap.Walk
 import dev.datapagan.heatmap.network.WifiReading
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
