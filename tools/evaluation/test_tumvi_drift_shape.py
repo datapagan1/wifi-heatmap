@@ -4,7 +4,9 @@ import unittest
 from tools.evaluation.tumvi_drift_shape import drift_shape, prediction_only
 
 
-@unittest.skipUnless(importlib.util.find_spec("numpy"), "Requires numpy")
+@unittest.skipUnless(
+    all(importlib.util.find_spec(x) for x in ("numpy", "scipy")), "Requires numpy/scipy"
+)
 class DriftShapeTest(unittest.TestCase):
     def test_linear_and_nonmonotonic_components(self):
         import numpy as np

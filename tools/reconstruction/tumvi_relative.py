@@ -67,7 +67,15 @@ def pose_interpolator(times, values, origin):
     return pose_at
 
 
-def initialize(imu_times, imu, prefix_times, prefix, first_camera):
+def initialize(
+    imu_times,
+    imu,
+    prefix_times,
+    prefix,
+    first_camera,
+    *,
+    noise_density=(0.0028, 0.00016, 0.00086, 0.000022),
+):
     """Only mocap at/before the first camera frame is available here."""
     import numpy as np
 
@@ -103,7 +111,7 @@ def initialize(imu_times, imu, prefix_times, prefix, first_camera):
         bg=np.zeros(3),
         cov=cov,
         gravity=9.81 * gravity / norm,
-        noise_density=[0.0028, 0.00016, 0.00086, 0.000022],
+        noise_density=noise_density,
     )
     if end < first_camera:
         for dt, accel, gyro in interval_samples(imu_times, imu, end, first_camera):
