@@ -76,6 +76,8 @@ def calibration(path):
         if intr["camera_type"] != "pinhole-radtan8":
             raise ValueError("Require published radtan8 model")
         v = intr["intrinsics"]
+        if v.get("rpmax", 0) != 0:
+            raise ValueError("Nonzero publisher rpmax requires explicit lens-domain support")
         k = np.array([[v["fx"], 0, v["cx"]], [0, v["fy"], v["cy"]], [0, 0, 1.0]])
         d = np.array([v[n] for n in ("k1", "k2", "p1", "p2", "k3", "k4", "k5", "k6")])
         q = np.array([transform[n] for n in ("qx", "qy", "qz", "qw")])
@@ -104,6 +106,26 @@ def calibration(path):
     return cameras, rigid(cameras[1][2] @ np.linalg.inv(cameras[0][2])), noise
 
 
+def radial_limit(d):
+    """First positive undistorted radius where rational radial map ceases one-to-one."""
+    import numpy as np
+    from numpy.polynomial import Polynomial
+
+    k1, k2, _, _, k3, k4, k5, k6 = d
+    n = Polynomial([1, k1, k2, k3])
+    den = Polynomial([1, k4, k5, k6])
+    s = Polynomial([0, 1])
+    # d/dr (r N(r²)/D(r²)) = [N D + 2s(N'D - ND')]/D².
+    slope = n * den + 2 * s * (n.deriv() * den - n * den.deriv())
+    roots = [
+        float(z.real)
+        for poly in (den, slope)
+        for z in poly.roots()
+        if z.real > 0 and abs(z.imag) <= 1e-8 * max(1, abs(z.real))
+    ]
+    return float(np.sqrt(min(roots))) if roots else float("inf")
+
+
 def virtual_camera(camera):
     import cv2
     import numpy as np
@@ -112,7 +134,11 @@ def virtual_camera(camera):
     mx, my = cv2.initUndistortRectifyMap(
         camera[0], camera[1], np.eye(3), k, (512, 512), cv2.CV_32FC1
     )
-    valid = ((mx >= 2) & (mx < 638) & (my >= 2) & (my < 478)).astype(np.uint8) * 255
+    yy, xx = np.ogrid[:512, :512]
+    radius2 = ((xx - 255.5) / 190.0) ** 2 + ((yy - 255.5) / 190.0) ** 2
+    valid = (
+        (mx >= 2) & (mx < 638) & (my >= 2) & (my < 478) & (radius2 < radial_limit(camera[1]) ** 2)
+    ).astype(np.uint8) * 255
     return k, mx, my, valid
 
 

@@ -4,7 +4,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tools.reconstruction.monado_stereo import calibration, selected_grid, virtual_camera
+from tools.reconstruction.monado_stereo import (
+    calibration,
+    radial_limit,
+    selected_grid,
+    virtual_camera,
+)
 from tools.reconstruction.stereo_vo import camera_index, features
 
 
@@ -90,3 +95,16 @@ class MonadoCalibrationTest(unittest.TestCase):
             p.write_text(json.dumps(data))
             with self.assertRaises(ValueError):
                 calibration(p)
+
+    def test_folded_radial_pixels_are_masked(self):
+        import numpy as np
+
+        k = np.array([[270.0, 0, 320.0], [0, 270.0, 240.0], [0, 0, 1.0]])
+        d = np.array([-1.0, 0, 0, 0, 0, 0, 0, 0])
+        self.assertAlmostEqual(radial_limit(d), 1 / np.sqrt(3))
+        _, mx, my, mask = virtual_camera((k, d, np.eye(4)))
+        # Near r=1, folded rays land back inside the source image, but are invalid.
+        self.assertTrue(2 <= mx[256, 445] < 638 and 2 <= my[256, 445] < 478)
+        self.assertEqual(mask[256, 445], 0)
+        self.assertEqual(mask[256, 256], 255)
+        self.assertEqual(radial_limit(np.zeros(8)), float("inf"))
