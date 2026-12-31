@@ -6,6 +6,7 @@ pictures. Needs NumPy, PyAV and ONNX Runtime. A candidate only, never a plan.
 """
 
 import argparse
+import importlib.metadata
 import itertools
 import json
 import math
@@ -13,16 +14,18 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from tools.capture.reader import read_capture
+from tools.capture.reader import VIDEO_CLIP_FIELDS, integer, read_capture, rows
 from tools.capture.rgb_replay import decode_rgb
+from tools.evaluation.plan_score import crosses
 from tools.reconstruction.artifact import create_manifest, source_identity, verify_manifest
 from tools.reconstruction.export_da3 import FEATURES, RESULTS, SIZE, WEIGHTS, sha256
 from tools.reconstruction.observed_walls import observed_walls
-from tools.reconstruction.recording import capture_reasons
+from tools.reconstruction.recording import capture_reasons, observed_route_edges
 
 # A new picture after this much movement, the spacing the network was tested with.
 STEP_M = 0.2
 TURN_DEGREES = 15
+THREADS = 4
 LIMIT = 64  # pictures the exported network takes at once, not a limit on recordings
 MIN_SPREAD_M = 0.1  # without movement the depth has no size
 # The colour scaling the network was trained with.
@@ -94,14 +97,17 @@ def fitted(image, camera):
     )
 
 
-def size_ratio(found, metric):
-    """Size of the camera path `found` relative to the `metric` one, at the best fit."""
+def path_fit(found, metric):
+    """Size of the camera path `found` relative to `metric` at the best fit, and what is left
+    over: the typical distance between the two in metres."""
     import numpy as np
 
     found, metric = found - found.mean(0), metric - metric.mean(0)
     u, d, v = np.linalg.svd(found.T @ metric)
     d[2] *= np.sign(np.linalg.det(u) * np.linalg.det(v))
-    return d.sum() / (metric**2).sum()
+    ratio = d.sum() / (metric**2).sum()
+    left = (found**2).sum() - ratio * d.sum()
+    return ratio, math.sqrt(max(left, 0) / len(found)) / ratio if ratio > 0 else math.inf
 
 
 def network_files(folder):
@@ -113,14 +119,15 @@ def network_files(folder):
 
 
 def learned_depth(files, images, cameras, poses):
-    """Depth in metres for upright pictures of the network's size, and the path size ratio."""
+    """Depth in metres for upright pictures of the network's size, and how the size was found."""
     import numpy as np
     import onnxruntime
 
     to_camera = np.linalg.inv(poses)
     relative = to_camera @ poses[0]
     centres = poses[:, :3, 3]
-    if np.linalg.norm(centres - centres.mean(0), axis=1).max() < MIN_SPREAD_M:
+    spread = np.linalg.norm(centres - centres.mean(0), axis=1).max()
+    if spread < MIN_SPREAD_M:
         raise ValueError("The camera hardly moved, so the depth would have no size")
     distance = np.sort(np.linalg.norm(centres - centres[0], axis=1))[(len(poses) - 1) // 2]
     relative[:, :3, 3] /= max(distance, 0.1)
@@ -132,6 +139,7 @@ def learned_depth(files, images, cameras, poses):
         image=pictures.transpose(0, 3, 1, 2), extrinsics=relative, intrinsics=np.array(intrinsics)
     )
     options = onnxruntime.SessionOptions()
+    options.intra_op_num_threads = THREADS
     options.enable_mem_pattern = options.enable_cpu_mem_arena = False
 
     def session(part):
@@ -149,11 +157,22 @@ def learned_depth(files, images, cameras, poses):
     ]
     pose = pose[0].astype(float)
     found = -(pose[:, :3, :3].transpose(0, 2, 1) @ pose[:, :3, 3:])[..., 0]
-    ratio = size_ratio(found, centres)
-    if not math.isfinite(ratio) or ratio <= 0:
+    ratio, left = path_fit(found, centres)
+    if not math.isfinite(left):
         raise ValueError("The network's camera path does not fit the recorded one")
     depth = np.concatenate(depth).reshape(len(images), *SIZE) / ratio
-    return np.where(np.isfinite(depth) & (depth > 0), depth, 0), ratio
+    return np.where(np.isfinite(depth) & (depth > 0), depth, 0), dict(
+        ratio=ratio, left_over_m=left, farthest_from_middle_m=spread, pictures=len(poses)
+    )
+
+
+def runtime():
+    return dict(
+        name="ONNX Runtime",
+        version=importlib.metadata.version("onnxruntime"),
+        provider="CPUExecutionProvider",
+        threads=THREADS,
+    )
 
 
 def pictures(folder):
@@ -177,22 +196,44 @@ def pictures(folder):
     return header, entries, (images, cameras, np.array(poses))
 
 
+def clip_segment(source, clip):
+    """The segment of a clip, and whether it has more clips."""
+    summary = read_capture(source)
+    found = rows(source / "video_clips.csv", VIDEO_CLIP_FIELDS, summary["complete"])
+    segments = [
+        integer(row, "segment")
+        for row in itertools.islice(found, summary.get("video_clip_count", 0))
+    ]
+    if not 0 <= clip < len(segments):
+        raise ValueError("Video clip not present")
+    return segments[clip], segments.count(segments[clip]) > 1
+
+
 def reconstruct(source, output, network, *, clip, floor_y):
     source, output = Path(source), Path(output)
     if output.exists():
         raise FileExistsError(output)
+    if output.resolve().is_relative_to(source.resolve()):
+        raise ValueError("Use a new result folder outside the recording")
     if not math.isfinite(floor_y):
         raise ValueError("Give the floor height in metres")
     files = network_files(network)
+    segment, more_clips = clip_segment(source, clip)
+    identity = source_identity(source, segment, ["video"])
     with tempfile.TemporaryDirectory() as folder:
         report = decode_rgb(source, clip, Path(folder) / "pictures", by_movement())
         header, entries, prepared = pictures(Path(folder) / "pictures")
-    identity = source_identity(source, report["segment"], ["video"])
-    if any(identity["files"][name] != value for name, value in header["source_files"].items()):
-        raise ValueError("Source recording changed during reconstruction")
-    depth, ratio = learned_depth(files, *prepared)
-    walls = observed_walls(list(zip(depth, *prepared[1:])), floor_y)
-    reasons, drops = capture_reasons(read_capture(source), ("dropped_poses", "dropped_video"))
+    depth, size = learned_depth(files, *prepared)
+    found = observed_walls(list(zip(depth, *prepared[1:])), floor_y)
+    summary = read_capture(source)
+    route = observed_route_edges(source, segment, summary)
+    walls = [wall for wall in found if not any(crosses(wall, edge) for edge in route)]
+    network_files(network)
+    reasons, drops = capture_reasons(summary, ("dropped_poses", "dropped_video"))
+    if more_clips:
+        reasons.append("other_clips_in_segment")
+    if not route:
+        reasons.append("no_route_evidence")
     if any(report[key] for key in report if key.startswith("excluded_")):
         reasons.append("unregistered_pictures")
     if not walls:
@@ -208,7 +249,10 @@ def reconstruct(source, output, network, *, clip, floor_y):
         rotation_degrees=entries[0]["rotation_degrees"],
         network_size=[SIZE[1], SIZE[0]],
         network_sha256={part: expected for part, (_, _, expected) in RESULTS.items()},
-        path_size_ratio=ratio,
+        runtime=runtime(),
+        path_size=size,
+        route_edges=len(route),
+        walls_crossing_route_rejected=len(found) - len(walls),
         unusable_depth_pixels=int((depth == 0).sum()),
         rgb_replay=report,
         decoder=header["decoder"],
@@ -224,7 +268,7 @@ def reconstruct(source, output, network, *, clip, floor_y):
         create_manifest(
             source,
             output,
-            report["segment"],
+            segment,
             ["video"],
             "learned-depth-observed-walls",
             "reference-1",

@@ -10,6 +10,15 @@ CAMERA = dict(fx=60.0, fy=60.0, cx=47.5, cy=35.5)
 class ObservedWallsTest(unittest.TestCase):
     """A 4 x 3 m room, 2.5 m high, rendered by ray casting from its middle."""
 
+    def test_impossible_depth_is_refused_before_it_fills_the_memory(self):
+        import numpy as np
+
+        depth = np.full((72, 96), 100_000.0)
+        aside = np.array([[0, 0, 1, 0], [0, -1, 0, 0], [1, 0, 0, 0], [0, 0, 0, 1.0]])
+        frames = [(depth, CAMERA, np.diag([1.0, -1, -1, 1])), (depth, CAMERA, aside)]
+        with self.assertRaisesRegex(ValueError, "probably wrong"):
+            observed_walls(frames, 0)
+
     def frames(self, boxes=(), turn=0.0, opening=None):
         import numpy as np
 

@@ -56,7 +56,12 @@ never changes a plan. `--floor-y` is the floor height in the recording's anchor 
 - A clip that needs more than 64 pictures is refused, not shortened. This is a limit of
   the exported network, not of recordings.
 - The size of the depth comes only from the recorded camera path. No scale correction is
-  applied.
+  applied. The package records how well the two paths fit, in metres. No limit is set on
+  that yet.
+- A wall that crosses the recorded camera path of the segment is left out and counted.
+  Without a usable path the result is partial.
+- Only the chosen clip is used. The result is partial if the segment has more clips. The
+  last picture can be up to 0.2 m or 15° before the end of the walk.
 
 Four simulated homes, written as recordings with real H.264 video, against the earlier
 direct run on the original pictures at the same network size (walls found / correct):

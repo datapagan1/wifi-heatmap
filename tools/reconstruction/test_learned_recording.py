@@ -183,9 +183,16 @@ class GeometryTest(unittest.TestCase):
 
         metric = np.random.default_rng(1).normal(size=(9, 3))
         turn = learned.upright(np.zeros((2, 2)), CAMERA, np.eye(4), 90)[2][:3, :3]
-        self.assertAlmostEqual(learned.size_ratio(2.5 * metric @ turn + 7, metric), 2.5)
+        ratio, left = learned.path_fit(2.5 * metric @ turn + 7, metric)
+        self.assertAlmostEqual(ratio, 2.5)
+        self.assertLess(left, 1e-6)
         flat = metric * (1, 0, 1)
-        self.assertAlmostEqual(learned.size_ratio(0.5 * flat, flat), 0.5)
+        self.assertAlmostEqual(learned.path_fit(0.5 * flat, flat)[0], 0.5)
+        # 0.1 m across a straight 8 m path stays visible in metres, whatever the size.
+        line, off = np.zeros((9, 3)), np.zeros((9, 3))
+        line[:, 0], off[:, 1] = range(9), 0.1 * (-1.0) ** np.arange(9)
+        self.assertAlmostEqual(learned.path_fit(0.2 * (line + off), line)[1], 0.1, 2)
+        self.assertEqual(learned.path_fit(0 * line, line)[1], math.inf)
 
 
 @unittest.skipUnless(
@@ -216,11 +223,12 @@ class LearnedRecordingTest(unittest.TestCase):
 
         def wall(files, images, cameras, poses):
             self.seen = images, cameras, poses
-            return np.full((len(images), *learned.SIZE), 2.0), 1.0
+            return np.full((len(images), *learned.SIZE), 2.0), dict(ratio=1.0)
 
         with (
             patch.object(learned, "network_files", lambda folder: {}),
             patch.object(learned, "learned_depth", network or wall),
+            patch.object(learned, "runtime", dict),
         ):
             return learned.reconstruct(self.run, self.output, "unused", clip=0, floor_y=0)
 
@@ -260,13 +268,53 @@ class LearnedRecordingTest(unittest.TestCase):
             (result["status"], result["partial_reasons"]), ("partial", ["recovered_recording"])
         )
 
+    def test_no_candidate_crosses_the_walked_path(self):
+        write_recording(self.run, self.images, self.poses, CAMERA)
+        across, beside = ((0.25, -1), (0.25, 1)), ((0, -2), (0.5, -2))
+        with patch.object(learned, "observed_walls", lambda frames, floor: [across, beside]):
+            result = self.reconstruct()
+        self.assertEqual(result["wall_candidates"], 1)
+        plan = json.loads((self.output / "plan.json").read_text())
+        self.assertEqual(plan["walls_xz_m"], [[list(p) for p in beside]])
+        settings = json.loads((self.output / "reconstruction.json").read_text())["result"][
+            "settings"
+        ]
+        self.assertEqual(settings["walls_crossing_route_rejected"], 1)
+        self.assertEqual(settings["route_edges"], 5)
+
+    def test_any_change_of_the_recording_during_decoding_is_refused(self):
+        write_recording(self.run, self.images, self.poses, CAMERA)
+        original = learned.decode_rgb
+
+        def decode(*args):
+            report = original(*args)
+            wifi = self.run / "wifi.csv"
+            changed = wifi.read_text().replace("-60", "-61").replace("-55", "-56")
+            self.assertNotEqual(changed, wifi.read_text())
+            wifi.write_text(changed)
+            return report
+
+        with (
+            patch.object(learned, "decode_rgb", decode),
+            self.assertRaisesRegex(ValueError, "changed"),
+        ):
+            self.reconstruct()
+        self.assertFalse(self.output.exists())
+
+    def test_result_inside_the_recording_is_refused(self):
+        write_recording(self.run, self.images, self.poses, CAMERA)
+        self.output = self.run / "result"
+        with self.assertRaisesRegex(ValueError, "outside"):
+            self.reconstruct()
+        self.assertFalse(self.output.exists())
+
     def test_refusals_leave_nothing_behind(self):
         import numpy as np
 
         def changes_source(files, images, cameras, poses):
             with (self.run / "video.bin").open("ab") as stream:
                 stream.write(b"x")
-            return np.full((len(images), *learned.SIZE), 2.0), 1.0
+            return np.full((len(images), *learned.SIZE), 2.0), dict(ratio=1.0)
 
         write_recording(self.run, self.images, self.poses, CAMERA, rotation=90)
         with self.assertRaisesRegex(ValueError, "only landscape"):
