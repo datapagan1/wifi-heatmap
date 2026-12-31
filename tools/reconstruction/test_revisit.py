@@ -52,6 +52,11 @@ class RevisitTest(unittest.TestCase):
         self.assertEqual(reasons, {"conflict_with_walk"})
         self.assertEqual(result["groups"], 0)
 
+    def test_identical_furniture_in_one_room(self):
+        # 6 m walked. Pictures cannot tell equal cupboards apart; only the walk can.
+        self.assertEqual(self.walk(end=0.0, seen=0.75)["groups"], 0)
+        self.assertEqual(self.walk(end=0.0, seen=0.45)["groups"], 1)
+
     def claims(self, poses, claimed, frames=None):
         """Matches exist only for the claimed pairs, each with 50 good points."""
         info = dict(matches=60, inliers=50, weak_spread=0.1, reason=None)
@@ -82,8 +87,8 @@ class RevisitTest(unittest.TestCase):
 
     def test_contradiction_through_a_picture_in_the_other_role(self):
         poses = [self.at(0.4 * i) for i in range(53)]
-        claimed = {(0, j): self.at(0.4 * j + 1.2) for j in (25, 26)}
-        claimed |= {(i, 51): self.at(0.4 * (51 - i) - 1.2) for i in (25, 26)}
+        claimed = {(0, j): self.at(0.4 * j + 0.9) for j in (25, 26)}
+        claimed |= {(i, 51): self.at(0.4 * (51 - i) - 0.9) for i in (25, 26)}
         groups, reasons = self.claims(poses, claimed)
         self.assertEqual(groups, 0)
         self.assertEqual({reasons[pair] for pair in claimed}, {"conflicting_matches"})
