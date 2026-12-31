@@ -104,8 +104,9 @@ class NetworkTest {
     @Test
     fun networksGiveUsableDepth() {
         for (first in firstParts) for (count in COUNTS) {
+            val files = networks(first)
             val scene = scene(count)
-            val depth = OrtSession.RunOptions().use { depth(networks(first), scene, 4, it) {} }
+            val depth = OrtSession.RunOptions().use { depth(files, scene, 4, it) {} }
             val result = scene.compare(depth)
             println("$first, $count pictures. $result")
             // Processors round differently, so the size of the difference is printed, not judged.
