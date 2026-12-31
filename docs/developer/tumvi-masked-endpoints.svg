@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="720" height="385" viewBox="0 0 720 385" role="img" aria-labelledby="title description">
 <title id="title">Observed endpoint errors after 105-second TUM-VI windows</title>
-<desc id="description">Room 1: 1.16, 1.21, 1.38 metres for x1, x4, x16. Room 2: 0.38, 0.30, 0.37. Room 3: 0.35, 0.40, 0.68. These are masked observational reference scores, not full trajectory or phone validation; all bars start at zero.</desc>
+<desc id="description">Room 1: 1.16, 1.21, 1.38 metres for x1, x4, x16. Room 2: 0.37, 0.30, 0.36. Room 3: 0.35, 0.40, 0.68. These are masked observational reference scores, not full trajectory or phone validation; all bars start at zero.</desc>
 <rect width="720" height="385" rx="12" fill="#ffffff"/>
 <g font-family="system-ui, sans-serif" fill="#152238" font-size="16">
 <text x="24" y="30" font-size="20" font-weight="700">Last observed position error (m)</text>
