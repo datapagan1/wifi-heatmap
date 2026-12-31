@@ -15,15 +15,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewModelScope
 import dev.datapagan.heatmap.capture.CandidatePreviewPage
+import dev.datapagan.heatmap.capture.CoveragePreviewPage
 import dev.datapagan.heatmap.capture.recordingsDirectory
 import java.io.File
 import kotlinx.coroutines.launch
 
-private data class CandidateRequest(val run: File, val uri: Uri)
+private data class CandidateRequest(val run: File, val uri: Uri, val kind: CandidateKind)
 
 private data class CandidateSelection(
     val request: CandidateRequest?,
-    val choose: (File) -> Unit,
+    val choose: (File, CandidateKind) -> Unit,
     val close: () -> Unit,
 )
 
@@ -31,6 +32,7 @@ private data class CandidateSelection(
 private fun rememberCandidateSelection(vm: Maps, root: File): CandidateSelection {
     var selected by rememberSaveable { mutableStateOf("") }
     var location by rememberSaveable { mutableStateOf<String?>(null) }
+    var kind by rememberSaveable { mutableStateOf(CandidateKind.PLAN) }
     val close = {
         selected = ""
         location = null
@@ -44,12 +46,13 @@ private fun rememberCandidateSelection(vm: Maps, root: File): CandidateSelection
                 vm.viewModelScope.launch { vm.report("Recording is not available for preview.") }
             } else location = uri.toString()
         }
-    val request = location?.let { CandidateRequest(File(root, selected), Uri.parse(it)) }
+    val request = location?.let { CandidateRequest(File(root, selected), Uri.parse(it), kind) }
     return CandidateSelection(
         request,
-        { run ->
+        { run, requested ->
             if (!vm.inUse(run)) {
                 selected = run.name
+                kind = requested
                 picker.launch(null)
             }
         },
@@ -70,8 +73,12 @@ internal fun RecordingsPage(vm: Maps, back: () -> Unit) {
     else if (vm.inUse(request.run) || !request.run.isDirectory) {
         BackHandler(onBack = candidate.close)
         PageColumn {
-            Header("Reconstructed plan preview", candidate.close)
+            Header("Recording preview", candidate.close)
             Text("Recording is not available for preview.")
         }
-    } else CandidatePreviewPage(request.run, request.uri, candidate.close)
+    } else
+        when (request.kind) {
+            CandidateKind.PLAN -> CandidatePreviewPage(request.run, request.uri, candidate.close)
+            CandidateKind.COVERAGE -> CoveragePreviewPage(request.run, request.uri, candidate.close)
+        }
 }

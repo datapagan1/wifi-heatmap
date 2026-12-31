@@ -140,10 +140,10 @@ envelope must fingerprint both the header and the row payload; that is integrity
 not authentication or independent geometry validation. Recovered recordings remain identified.
 Coordinates are the recorded anchor's metric frame, not a refined pose solution.
 The existing working-grid bound applies; no new recording-size cap. The
-metadata-only limit is 1 MiB. The stream is currently host-only; do not treat it
+metadata-only limit is 1 MiB. The stream is a standalone observation package; do not treat it
 as an Android candidate plan or automatically import it.
 
-### Android standalone reader (internal only)
+### Android standalone reader and debug preview
 
 The Android capture package has a strict read-only reader for the same two-file
 stream. It opens only opaque document IDs enumerated from the chosen tree,
@@ -160,7 +160,19 @@ hash and metric grid parameters remain producer-reported. Complete-source index
 agreement is separate from recovered-source verification (which remains
 unverified). The provider snapshot is not atomic or authenticated, and the
 reader creates no floor or editable geometry. A later reconstruction envelope
-must bind both header and row digests. The reader has no user-facing action yet.
+must bind both header and row digests.
+
+In a **debug** build, the Recordings screen offers **Preview RAW coverage**
+for a saved, available recording. Choose the folder containing exactly
+`coverage.json` and `cells.csv`. The app checks the package's declared segment
+against the selected recording and shows the four whole-grid cell counts and
+the first zero-based height band. Enter another valid band and select
+**Verify selected band** to reread the same source and package; editing the
+number alone does not start I/O. Source fingerprints are streamed again, so
+large local recordings can take time. Cancel or go back to leave without
+changes. A provider failure or invalid package produces an unavailable
+preview, not partially trusted counts. This action is absent in release
+builds; it never creates, edits, registers or accepts a floor.
 
 The small cross-language golden in `app/src/test/resources/coverage-v2` is
 generated from the existing synthetic `reconstruction-candidate-v1.zip` capture
