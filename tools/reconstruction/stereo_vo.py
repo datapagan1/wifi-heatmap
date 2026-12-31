@@ -150,6 +150,7 @@ def features(path, mapping, sift, *, native_size=(512, 512), native_bits=16):
 
 
 EPIPOLAR_DISTANCE_PX = 2.0
+DESCRIPTOR_RATIO = 0.75
 
 
 def mutual_ratio(a, b, allowed=None):
@@ -168,7 +169,7 @@ def mutual_ratio(a, b, allowed=None):
             for group in groups
             if len(group) == 2
             for m, n in [group]
-            if m.distance < 0.75 * n.distance
+            if m.distance < DESCRIPTOR_RATIO * n.distance
         }
 
     forward = one_direction(a, b, allowed)

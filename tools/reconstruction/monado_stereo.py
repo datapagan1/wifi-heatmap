@@ -11,6 +11,7 @@ from pathlib import Path
 
 from tools.evaluation.tumvi_drift_shape import drift_shape, prediction_only
 from tools.reconstruction.stereo_vo import (
+    DESCRIPTOR_RATIO,
     EPIPOLAR_DISTANCE_PX,
     camera_index,
     estimate_edges,
@@ -205,7 +206,7 @@ def estimate(
         result["stereo_matching"] = dict(
             method="epipolar_guided_mutual_ratio",
             max_symmetric_point_line_distance_px=EPIPOLAR_DISTANCE_PX,
-            ratio=0.75,
+            ratio=DESCRIPTOR_RATIO,
         )
     return result
 

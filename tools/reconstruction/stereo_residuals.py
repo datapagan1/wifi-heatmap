@@ -47,7 +47,7 @@ def describe(errors):
     )
 
 
-def residuals(estimate, mocap_times, mocap):
+def residual_vectors(estimate, mocap_times, mocap):
     """Compare frozen previous-to-current edges in their native and world bases."""
     import numpy as np
 
@@ -84,6 +84,11 @@ def residuals(estimate, mocap_times, mocap):
         t_native[i], r_native[i] = t, r
         t_world[i] = truth[i + 1][:3, :3] @ t
         r_world[i] = truth[i][:3, :3] @ r
+    return t_native, r_native, t_world, r_world
+
+
+def residuals(estimate, mocap_times, mocap):
+    t_native, r_native, t_world, r_world = residual_vectors(estimate, mocap_times, mocap)
     return dict(
         valid_edge_indices=list(t_native),
         translation_world_m=describe(t_world),

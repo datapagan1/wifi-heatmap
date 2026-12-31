@@ -234,3 +234,33 @@ retuning the already scored MOO06 window. Report accepted metric edges,
 false or missing measurements and external-reference trajectory errors
 together. This option is experimental and has no Android integration or
 accuracy claim. See [#239](https://github.com/datapagan1/wifi-heatmap/issues/239).
+
+### Locked comparison criteria
+
+For the separately frozen MOO05 and MOO13 30-second/4 Hz windows, an
+accepted metric edge is correct only when the external-reference relative
+translation-vector error is at most 0.030 m and the SO(3) rotation
+difference is at most 1.5 degrees. Correct edges are divided by **all
+120 intervals**, not just accepted ones. Missing or rejected edges are not
+correct. Call it a clear gain only if the guided correct share is strictly
+higher on both sequences and neither sequence's wrong share among accepted
+edges increases by more than five percentage points. Undefined wrong
+shares cannot satisfy that gate. This is diagnostic, not validation of a
+production default; less than 50% metric coverage is explicitly sparse,
+and all-time fused errors are reported separately.
+
+Freeze both camera estimates before reading the reference values for scoring.
+An independent gyro/reference clock diagnostic must precede scoring and be
+bound to each exact reference hash and time window. The unshifted primary is
+retained; when the diagnostic optimum or block-resampled bound exceeds 0.5 ms,
+report both signs at that magnitude, and mark the verdict not decided if
+any combination changes it or the shifted reference cannot be scored. A
+clock fit never supplies a new calibrated offset.
+
+A separate evaluator checks matched source hashes, identical timestamps,
+calibration, matcher settings and two distinct recordings. It reports every
+interval, error distributions, missing spans and the fixed decision gate.
+
+```sh
+python3 -m tools.evaluation.stereo_matcher_quality   --pair easy-original.json easy-guided.json easy-gt.csv   --pair fast-original.json fast-guided.json fast-gt.csv   --clock-check clock-check.json --out matcher-quality.json
+```
