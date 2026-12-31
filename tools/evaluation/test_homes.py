@@ -1,3 +1,4 @@
+import copy
 import json
 import math
 import tempfile
@@ -10,6 +11,7 @@ from tools.evaluation.fixture import (
     frame_poses,
     layout_definition,
     material_shade,
+    pose,
     render,
     rgb_edge_mask,
     scene,
@@ -31,19 +33,15 @@ from tools.evaluation.surface_score import report
 
 def true_returns(poses, shift=0):
     """Later pictures that see an earlier view again: 20 s apart, within 1 m and 30 degrees."""
-    views = []
-    for (x, y, z), yaw, pitch in poses:
-        yaw, pitch = math.radians(yaw), math.radians(pitch)
-        ahead = (
-            math.sin(yaw) * math.cos(pitch),
-            math.sin(pitch),
-            -math.cos(yaw) * math.cos(pitch),
-        )
-        views.append(((x, y, z), ahead))
+    views = [
+        (p, [v for column in pose(p, yaw, pitch)[0] for v in column]) for p, yaw, pitch in poses
+    ]
+    # Angle of the whole relative rotation, not only between the viewing directions.
+    least_trace = 1 + 2 * math.cos(math.radians(30))
     return sum(
         any(
             math.dist((p[0] + shift, *p[1:]), q) <= 1
-            and sum(a * b for a, b in zip(u, v)) >= math.cos(math.radians(30))
+            and sum(a * b for a, b in zip(u, v)) >= least_trace
             for p, u in views[: max(0, j - 19)]
         )
         for j, (q, v) in enumerate(views)
@@ -115,6 +113,17 @@ class TwinHomesTest(unittest.TestCase):
                 write_fixture(path, 8, 8, layout=layout, camera=camera)
                 manifest = json.loads((path / "fixture.json").read_text())
                 validate_geometry(manifest)
+                for key, value in (
+                    ("elapsed_ns", 0),
+                    ("elapsed_ns", 99_999_999_999),
+                    ("id", 1234),
+                    ("pose_id", 1234),
+                    ("intrinsics", {"fx": 1}),
+                ):
+                    broken = copy.deepcopy(manifest)
+                    broken["frames"][-1][key] = value
+                    with self.subTest(layout=layout, key=key), self.assertRaises(ValueError):
+                        validate_geometry(broken)
                 manifest["route_xyz_m"].pop()
                 with self.assertRaises(ValueError):
                     validate_geometry(manifest)

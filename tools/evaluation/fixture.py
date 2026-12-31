@@ -12,6 +12,7 @@ from pathlib import Path
 from tools.evaluation.homes import VERSION as HOME_GENERATOR_VERSION
 from tools.evaluation.homes import random_definition, split_manifest, twin_definition
 
+FRAME_NS = 1_000_000_000
 WALKS = ("walking", "walking-return", "walking-revisit")
 HOMES = {"random-": random_definition, "twins-": twin_definition}
 
@@ -179,7 +180,9 @@ def validate_geometry(manifest):
         if len(manifest["frames"]) != len(expected) or any(
             (f["position_xyz_m"], f["yaw_deg"], f["pitch_deg"]) != (list(pos), yaw, pitch)
             or (f["camera_to_anchor"], f["anchor_to_camera"]) != pose(pos, yaw, pitch)[1:]
-            for f, (pos, yaw, pitch) in zip(manifest["frames"], expected)
+            or (f["id"], f["pose_id"], f["elapsed_ns"]) != (i, i, i * FRAME_NS)
+            or f["intrinsics"] != intrinsics(manifest["width"], manifest["height"])
+            for i, (f, (pos, yaw, pitch)) in enumerate(zip(manifest["frames"], expected))
         ):
             raise ValueError("Walking fixture pose definition mismatch")
     return layout, thickness_for(layout, manifest.get("partition_thickness_m"))
@@ -878,7 +881,7 @@ def write_fixture(
                 id=frame_id,
                 segment=0,
                 pose_id=frame_id,
-                elapsed_ns=frame_id * 1_000_000_000,
+                elapsed_ns=frame_id * FRAME_NS,
                 position_xyz_m=position,
                 yaw_deg=yaw,
                 pitch_deg=pitch,
