@@ -39,7 +39,7 @@ class TrialActivity : Activity() {
     private val second by lazy { File(filesDir, "second.onnx") }
 
     // Written before each step. Still there on the next start if Android ended the app.
-    private val progress by lazy { File(filesDir, "progress.txt") }
+    private val progress by lazy { TrialProgress(File(filesDir, "progress.txt")) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -69,12 +69,8 @@ class TrialActivity : Activity() {
             }
         )
         text.text =
-            if (progress.exists())
-                "The app was ended during the last run. Too little memory is likely, not certain. " +
-                    "It was at:\n" +
-                    progress.readText()
-            else "This runs a depth network on a bundled, made-up home. Nothing is sent."
-        progress.delete()
+            progress.previous()?.let { previousTrialReport(this, it) }
+                ?: "This runs a depth network on a bundled, made-up home. Nothing is sent."
         idle()
     }
 
@@ -104,7 +100,7 @@ class TrialActivity : Activity() {
                 } catch (e: Throwable) {
                     if (cancelled) "Cancelled" else "Failed: $e"
                 }
-            progress.delete()
+            progress.clear()
             say(result)
             runOnUiThread(::idle)
         }
@@ -170,9 +166,10 @@ class TrialActivity : Activity() {
             val power = getSystemService(PowerManager::class.java)
             say("Heat level at the start: ${power.heat}")
             val begin = SystemClock.elapsedRealtime()
+            val run = TrialRun(Process.myPid(), System.currentTimeMillis())
             fun step(name: String) {
                 if (cancelled) throw CancellationException()
-                progress.writeText(name)
+                progress.record(run, name)
                 say("%.1f s: %s".format((SystemClock.elapsedRealtime() - begin) / MILLIS, name))
             }
             step("Preparing the pictures")
