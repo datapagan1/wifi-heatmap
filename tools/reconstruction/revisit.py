@@ -6,21 +6,30 @@ All limits are provisional until they are frozen on development data.
 """
 
 import argparse
+import hashlib
 import json
+import re
 from pathlib import Path
 
+from tools.reconstruction import rgbd_chain, rgbd_export
 from tools.reconstruction.rgbd_odometry import weak_spread
-from tools.reconstruction.stereo_vo import mutual_ratio, project, relative_pose
+from tools.reconstruction.stereo_vo import mutual_ratio, project, relative_pose, rigid
 
 LIMITS = dict(
     gap_ns=20_000_000_000,
     sift_contrast=0.02,
+    depth_range_m=(0.6, 6.0),
+    depth_step_m=0.10,
+    ray_px=0.25,
     neighbour_m=0.08,
     neighbour_deg=4.0,
     min_inliers=30,
     weak_spread=0.03,
+    depth_error_m=0.15,
     jump_share=0.15,
     jump_m=1.5,
+    turn_deg_per_m=3.0,
+    turn_deg=20.0,
     group_m=0.25,
     group_deg=6.0,
 )
@@ -36,7 +45,12 @@ def difference(a, b):
 
 
 def frame(gray, depth_m, k, distortion=None):
-    """SIFT on the original picture; only point coordinates are undistorted."""
+    """SIFT on the original picture; only point coordinates are undistorted.
+
+    Depth is the median of the measured pixels within 2 px, not the exact pixel as in the
+    dense odometry: sparse depth rarely has a value exactly at a feature. A depth step or
+    a value out of range gives no depth.
+    """
     import cv2
     import numpy as np
 
@@ -44,18 +58,24 @@ def frame(gray, depth_m, k, distortion=None):
     keys, descriptors = sift.detectAndCompute(gray, None)
     raw = np.array([key.pt for key in keys], dtype=float).reshape(-1, 2)
     k = np.asarray(k, dtype=float)
+    size = gray.shape[::-1]
     if descriptors is None:
-        return dict(pixels=raw, points=np.empty((0, 3)), descriptors=[], k=k, size=gray.shape[::-1])
-    pixels = cv2.undistortPoints(raw[:, None], k, distortion, P=k)[:, 0]
+        return dict(pixels=raw, points=np.empty((0, 3)), descriptors=[], k=k, size=size)
+    rays = cv2.undistortPoints(raw[:, None], k, distortion)[:, 0]
+    rays = np.column_stack((rays, np.ones(len(rays))))
+    back = cv2.projectPoints(rays, np.zeros(3), np.zeros(3), k, distortion)[0][:, 0]
+    good = np.linalg.norm(back - raw, axis=1) <= LIMITS["ray_px"]
+    raw, rays, descriptors = raw[good], rays[good], descriptors[good]
+    low, high = LIMITS["depth_range_m"]
     z = np.full(len(raw), np.nan)
     for n, (u, v) in enumerate(np.floor(raw + 0.5).astype(int)):
         near = depth_m[max(0, v - 2) : v + 3, max(0, u - 2) : u + 3]
         near = near[near > 0]
-        if len(near) >= 3 and np.ptp(near) < 0.25:
-            z[n] = np.median(near)
-    rays = np.column_stack((pixels, np.ones(len(pixels)))) @ np.linalg.inv(k).T
+        if len(near) >= 3 and np.ptp(near) <= LIMITS["depth_step_m"]:
+            if low <= near.min() and near.max() <= high:
+                z[n] = np.median(near)
     return dict(
-        pixels=pixels, points=rays * z[:, None], descriptors=descriptors, k=k, size=gray.shape[::-1]
+        pixels=project(rays, k), points=rays * z[:, None], descriptors=descriptors, k=k, size=size
     )
 
 
@@ -84,16 +104,62 @@ def match(a, b):
         return None, dict(info, reason="too_few_inliers")
     if info["weak_spread"] < LIMITS["weak_spread"]:
         return None, dict(info, reason="concentrated_support")
+    # The later picture measured depth as well. It has to see the points where they land.
+    depth_error = np.abs(moved[good, 2] - b["points"][j][good, 2])
+    depth_error = depth_error[np.isfinite(depth_error)]
+    info["depth_checked"] = len(depth_error)
+    info["depth_error_m"] = float(np.median(depth_error)) if len(depth_error) else None
+    if not len(depth_error) or info["depth_error_m"] > LIMITS["depth_error_m"]:
+        return None, dict(info, reason="depth_disagrees")
     return np.linalg.inv(transform), dict(info, reason=None)
 
 
+def group(rows, disagreement, walked):
+    """One group per connected piece of evidence; a contradiction refuses the whole group.
+
+    Two matches agree if the chain between them explains their difference as ordinary
+    drift. Matches that use the same or a neighbouring picture are never independent, so
+    they share a group and must agree.
+    """
+
+    def between(a, b):
+        ends = [(a[key], b[key]) for key in ("earlier", "later")]
+        walk = sum(abs(walked[m] - walked[n]) for m, n in ends)
+        metres, degrees = disagreement(a, b)
+        agree = metres <= LIMITS["group_m"] + min(LIMITS["jump_m"], LIMITS["jump_share"] * walk)
+        agree &= degrees <= LIMITS["group_deg"] + min(
+            LIMITS["turn_deg"], LIMITS["turn_deg_per_m"] * walk
+        )
+        return agree, min(abs(m - n) for m, n in ends) <= 1
+
+    left, count = list(rows), 0
+    while left:
+        members, contradiction = [left.pop(0)], False
+        for a in members:
+            for b in rows:
+                agree, linked = between(a, b)
+                contradiction |= linked and not agree
+                if b in left and (agree or linked):
+                    left.remove(b)
+                    members.append(b)
+        for row in members:
+            row.update(reason="conflicting_matches") if contradiction else row.update(group=count)
+        count += not contradiction
+    return count
+
+
 def recognize(frames, times_ns, poses):
-    """All pairs far enough apart. `poses` is the loop-free chain; None where it has none."""
+    """All pairs of key pictures far enough apart, also those that cannot be matched.
+
+    `frames` holds a frame or the reason why there is none, `times_ns` the picture time or
+    the scheduled time of a missing one, `poses` the loop-free chain or None.
+    """
     import numpy as np
 
     if not len(frames) == len(times_ns) == len(poses):
         raise ValueError("Frames, times and chain poses must have the same length")
-    poses = [None if p is None else np.asarray(p, dtype=float) for p in poses]
+    rgbd_chain.timestamps(times_ns)
+    poses = [None if p is None else rigid(p) for p in poses]
     known = [i for i, p in enumerate(poses) if p is not None]
     walked = dict.fromkeys(known[:1], 0.0)
     for a, b in zip(known, known[1:]):
@@ -105,8 +171,9 @@ def recognize(frames, times_ns, poses):
                 break
             row = dict(earlier=i, later=j)
             rows.append(row)
-            if i not in walked or j not in walked:
-                row.update(reason="no_chain_pose")
+            missing = next((frames[n] for n in (i, j) if isinstance(frames[n], str)), None)
+            if missing or i not in walked or j not in walked:
+                row.update(reason=missing or "no_chain_pose")
                 continue
             transform, info = match(frames[i], frames[j])
             row.update(info)
@@ -117,13 +184,16 @@ def recognize(frames, times_ns, poses):
     def relative(a, b):
         return np.linalg.inv(poses[a]) @ poses[b]
 
-    def neighbour_agrees(i, j):
-        for a in (i - 1, i, i + 1):
-            for b in (j - 1, j, j + 1):
-                if (a, b) != (i, j) and (a, b) in found:
-                    metres, degrees = difference(
-                        found[i, j], relative(i, a) @ found[a, b] @ relative(b, j)
-                    )
+    def disagreement(row, other):
+        """Compare two matches through the chain between their pictures."""
+        (i, j), (a, b) = ((r["earlier"], r["later"]) for r in (row, other))
+        return difference(found[i, j], relative(i, a) @ found[a, b] @ relative(b, j))
+
+    def neighbour_agrees(row):
+        for a in range(row["earlier"] - 1, row["earlier"] + 2):
+            for b in range(row["later"] - 1, row["later"] + 2):
+                if (a, b) != (row["earlier"], row["later"]) and (a, b) in found:
+                    metres, degrees = disagreement(row, dict(earlier=a, later=b))
                     if metres < LIMITS["neighbour_m"] and degrees < LIMITS["neighbour_deg"]:
                         return True
         return False
@@ -135,49 +205,89 @@ def recognize(frames, times_ns, poses):
             continue
         jump, turn = difference(relative(i, j), found[i, j])
         row.update(jump_m=jump, turn_deg=turn, walked_m=walked[j] - walked[i])
-        if not neighbour_agrees(i, j):
+        if not neighbour_agrees(row):
             row["reason"] = "no_neighbour_agrees"
         elif jump > min(LIMITS["jump_m"], LIMITS["jump_share"] * row["walked_m"]):
             row["reason"] = "conflict_with_walk"
+        elif turn > min(LIMITS["turn_deg"], LIMITS["turn_deg_per_m"] * row["walked_m"]):
+            row["reason"] = "turn_conflicts_with_walk"
         else:
             accepted.append(row)
 
-    # Matches asking for the same correction are one piece of evidence, not many.
-    groups = []
-    for row in sorted(accepted, key=lambda r: -r["inliers"]):
-        i, j = row["earlier"], row["later"]
-        fix = poses[i] @ found[i, j] @ np.linalg.inv(poses[j])
-        for n, group in enumerate(groups):
-            metres = difference(fix @ poses[j], group @ poses[j])[0]
-            if metres < LIMITS["group_m"] and difference(fix, group)[1] < LIMITS["group_deg"]:
-                row["group"] = n
-                break
-        else:
-            row["group"] = len(groups)
-            groups.append(fix)
-    return dict(limits=LIMITS, groups=len(groups), pairs=rows)
+    return dict(limits=LIMITS, groups=group(accepted, disagreement, walked), pairs=rows)
+
+
+def checked_bytes(path, expected):
+    payload = Path(path).read_bytes()
+    if hashlib.sha256(payload).hexdigest() != expected:
+        raise ValueError(f"Changed export file: {Path(path).name}")
+    return payload
+
+
+def check_chain(native, keyframes):
+    """Rebuild both levels of the chain from its single steps; refuse any other pose."""
+    import numpy as np
+
+    steps = {row["rgb_ns"]: row["source_to_destination"] for row in native}
+
+    def step(_, row):
+        return None if steps[row["rgb_ns"]] is None else np.array(steps[row["rgb_ns"]])
+
+    for old, new in zip(native, rgbd_chain.compose_chain(native, step), strict=True):
+        a, b = old["camera_to_anchor"], new["camera_to_anchor"]
+        same = a == b if a is None or b is None else np.allclose(a, b, rtol=0, atol=1e-9)
+        if not same or any(old[key] != new[key] for key in ("factor", "segment")):
+            raise ValueError("Native chain does not follow from its steps")
+    if rgbd_chain.keyframe_chain(native, keyframes) != keyframes:
+        raise ValueError("Key pictures do not follow from the native chain")
 
 
 def read_export(directory):
-    """Key pictures written by rgbd_export; no reference is part of that export."""
+    """Every key picture written by rgbd_export, checked; the export holds no reference."""
     import cv2
     import numpy as np
 
     directory = Path(directory)
-    manifest = json.loads((directory / "manifest.json").read_text())
-    calibration = manifest["calibration"]
+    payload = (directory / "manifest.json").read_bytes()
+    manifest = json.loads(payload)
+    calibration, digest = rgbd_chain.calibration(manifest["sequence"])
+    if (manifest["calibration"], manifest["calibration_sha256"]) != (calibration, digest):
+        raise ValueError("Unknown calibration")
+    native = json.loads(checked_bytes(directory / "native.json", manifest["native_report_sha256"]))
+    rows = manifest["keyframes"]
+    check_chain(native, rows)
     fx, fy, cx, cy = calibration["intrinsics_fx_fy_cx_cy"]
     k = [[fx, 0, cx], [0, fy, cy], [0, 0, 1]]
     distortion = np.array(calibration["distortion_k1_k2_p1_p2_k3"])
-    rows = [row for row in manifest["keyframes"] if row["status"] == "paired"]
+
+    def picture(row, kind, flags, dtype):
+        name = row[f"{kind}_file"]
+        if not re.fullmatch(kind + r"/[0-9]+\.[0-9]{1,9}\.png", name):
+            raise ValueError("Unexpected picture path")
+        data = checked_bytes(directory / name, row[f"{kind}_sha256"])
+        image = cv2.imdecode(np.frombuffer(data, np.uint8), flags)
+        if image is None or image.dtype != dtype or image.shape != tuple(calibration["size"][::-1]):
+            raise ValueError("Expected registered original pictures")
+        return image
+
     frames = []
     for row in rows:
-        gray = cv2.imread(str(directory / row["rgb_file"]), cv2.IMREAD_GRAYSCALE)
-        depth = cv2.imread(str(directory / row["depth_file"]), cv2.IMREAD_UNCHANGED)
-        if gray is None or depth is None or depth.dtype != np.uint16 or gray.shape != depth.shape:
-            raise ValueError("Expected registered original colour and depth pictures")
+        if row["pose_refusal"] is not None:
+            frames.append(row["pose_refusal"])
+            continue
+        gray = picture(row, "rgb", cv2.IMREAD_GRAYSCALE, np.uint8)
+        depth = picture(row, "depth", cv2.IMREAD_UNCHANGED, np.uint16)
         frames.append(frame(gray, depth * calibration["depth_unit_m"], k, distortion))
-    return frames, [row["rgb_ns"] for row in rows], [row["camera_to_anchor"] for row in rows]
+    times = [row["target_ns"] if row["rgb_ns"] is None else row["rgb_ns"] for row in rows]
+    source = dict(
+        manifest_sha256=hashlib.sha256(payload).hexdigest(),
+        native_report_sha256=manifest["native_report_sha256"],
+        calibration_sha256=digest,
+        opencv_version=cv2.__version__,
+        numpy_version=np.__version__,
+        implementation_sha256=rgbd_export.digest(__file__),
+    )
+    return frames, times, [row["camera_to_anchor"] for row in rows], source
 
 
 def main():
@@ -185,16 +295,15 @@ def main():
     parser.add_argument("export", type=Path, help="Directory written by rgbd_export")
     parser.add_argument("output", type=Path, help="New JSON file")
     args = parser.parse_args()
-    frames, times, poses = read_export(args.export)
-    result = dict(recognize(frames, times, poses), rgb_ns=times)
+    revision = rgbd_export.tools_revision(__file__)
+    frames, times, poses, source = read_export(args.export)
+    result = recognize(frames, times, poses)
+    result.update(source=dict(source, tools_commit=revision), picture_ns=times)
     with args.output.open("x") as stream:
         json.dump(result, stream, indent=2, allow_nan=False)
     reasons = [row["reason"] or "accepted" for row in result["pairs"]]
-    print(
-        json.dumps(
-            {r: reasons.count(r) for r in sorted(set(reasons))} | {"groups": result["groups"]}
-        )
-    )
+    counts = {reason: reasons.count(reason) for reason in sorted(set(reasons))}
+    print(json.dumps(counts | {"groups": result["groups"]}))
 
 
 if __name__ == "__main__":
