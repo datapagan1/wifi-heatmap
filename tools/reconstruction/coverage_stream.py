@@ -86,6 +86,13 @@ def nonnegative_long(value):
     return type(value) is int and 0 <= value <= MAX_LONG
 
 
+def same_json(actual, declared):
+    """Match nested JSON types as well as values (True is not the integer 1)."""
+    return json.dumps(actual, sort_keys=True, allow_nan=False) == json.dumps(
+        declared, sort_keys=True, allow_nan=False
+    )
+
+
 def check_header(header, source):
     if (
         type(header.get("schema_version")) is not int
@@ -131,7 +138,7 @@ def check_header(header, source):
     ):
         raise ValueError("Invalid picture or pixel counts")
     identity = header["source"]
-    if source_identity(source, identity["segment"], ["raw_depth"]) != identity:
+    if not same_json(source_identity(source, identity["segment"], ["raw_depth"]), identity):
         raise ValueError("Source fingerprint mismatch")
     if not SHA.fullmatch(header["selected_ids_sha256_le_u64"]):
         raise ValueError("Invalid RAW selection hash")
@@ -144,7 +151,7 @@ def check_header(header, source):
             sha.update(struct.pack("<Q", frame["id"]))
             pixels += frame["width"] * frame["height"]
     if (
-        report != header["depth_replay"]
+        not same_json(report, header["depth_replay"])
         or report["by_kind"]["RAW"]["selected"] != pictures
         or sha.hexdigest() != header["selected_ids_sha256_le_u64"]
         or pixels != header["valid_pixels"] + header["invalid_pixels"]
@@ -220,7 +227,7 @@ def read_package(source, package, band):
         raise ValueError("Invalid height band")
     with paths[1].open("rb") as stream:
         total, selected = summarize_rows(stream, descriptor, grid.shape, pictures, band)
-    if source_identity(source, identity["segment"], ["raw_depth"]) != identity:
+    if not same_json(source_identity(source, identity["segment"], ["raw_depth"]), identity):
         raise ValueError("Recording changed during coverage verification")
     return dict(
         total_cells=total,

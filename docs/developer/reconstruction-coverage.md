@@ -128,11 +128,16 @@ from tools.reconstruction.coverage_stream import read_package
 print(read_package("/path/to/recording", "/path/to/new-package", band=4))
 ```
 
-This verifies exact recording fingerprints, independently reproduces the fresh
+This verifies exact recording fingerprints and nested JSON value types, independently reproduces the fresh
 RAW frame-selection hash/counts, checks the exact row bytes and digest while
 parsing, and computes four disjoint cell counts. It does not independently
 replay every ray, measure registration accuracy, establish a room outline, or
-assert that an entire cell is observed. Recovered recordings remain identified.
+assert that an entire cell is observed. Grid origin, spacing, shape, confidence
+threshold and endpoint margin remain producer-reported parameters. The row digest
+checks the cell-index/count bytes, not whether those parameters accurately describe
+the observations or were changed after generation. A future outer reconstruction
+envelope must fingerprint both the header and the row payload; that is integrity,
+not authentication or independent geometry validation. Recovered recordings remain identified.
 Coordinates are the recorded anchor's metric frame, not a refined pose solution.
 The existing working-grid bound applies; no new recording-size cap. The
 metadata-only limit is 1 MiB. The stream is currently host-only; do not treat it

@@ -1,3 +1,4 @@
+import copy
 import hashlib
 import io
 import json
@@ -137,6 +138,25 @@ class CoverageTransportTest(unittest.TestCase):
         (self.package / "cells.csv").write_bytes(b"0,1,0\n")
         with self.assertRaisesRegex(ValueError, "digest"):
             read_package(self.source, self.package, 4)
+
+    def test_nested_identity_and_replay_counts_are_exact_json_types(self):
+        metadata = write_package(self.source, self.package, **SETTINGS)
+        header = self.package / "coverage.json"
+        for path, replacement in (
+            (("source", "segment_observations", "raw_depth"), True),
+            (("source", "capture_complete"), 1),
+            (("source", "schema_version"), 1.0),
+            (("depth_replay", "by_kind", "RAW", "selected"), True),
+            (("depth_replay", "capture_complete"), 1),
+        ):
+            modified = copy.deepcopy(metadata)
+            field = modified
+            for key in path[:-1]:
+                field = field[key]
+            field[path[-1]] = replacement
+            header.write_text(json.dumps(modified))
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                read_package(self.source, self.package, 4)
 
     def test_recovered_source_explicit(self):
         (self.source / "complete.json").unlink()
