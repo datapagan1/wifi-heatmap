@@ -30,6 +30,10 @@ class RevisitVerdictTest(unittest.TestCase):
             (0.201, 0, "false"),
             (0, 10.01, "false"),
             (None, None, "unscored"),
+            (float("nan"), 0, "unscored"),
+            (0, float("nan"), "unscored"),
+            (float("inf"), 0, "unscored"),
+            (-0.1, 0, "unscored"),
         ):
             self.assertEqual(verdict(x, y), label)
 
@@ -73,6 +77,8 @@ class RevisitVerdictTest(unittest.TestCase):
         self.assertEqual(result["total"], 3)
         self.assertEqual(result["scored"], 1)
         self.assertAlmostEqual(result["rows"][-1]["translation_harm_m"], -0.2)
+        self.assertAlmostEqual(result["translation_m"]["rms_harm"], -0.2)
+        self.assertAlmostEqual(result["translation_m"]["max_piece_harm"], -0.2)
         with self.assertRaises(ValueError):
             paired_relative_checks(keys, before, [self.pose(x) for x in range(7)], refs.get, pieces)
         # Missing reference creates a new segment; cannot build cut across it.
@@ -93,3 +99,27 @@ class RevisitVerdictTest(unittest.TestCase):
         )
         self.assertAlmostEqual(res["rows"][0]["same_mark_error_before_m"], 0.4)
         self.assertAlmostEqual(res["rows"][0]["same_mark_error_after_m"], 0.05)
+
+    def test_nonfinite_reference_is_missing_and_not_correct(self):
+        times = [1_000_000_000, 21_000_000_000]
+        keys = [dict(rgb_ns=t, target_ns=t) for t in times]
+        refs = {times[0]: self.pose(0), times[1]: self.pose(float("nan"))}
+        proposals = [dict(earlier=0, later=1, reason=None, group=0, later_in_earlier=self.pose(0))]
+        r = score_revisits(keys, proposals, refs.get)
+        self.assertEqual(r["accepted"]["unscored"], 1)
+        self.assertEqual(r["accepted"]["correct"], 0)
+        self.assertEqual(r["reference_unavailable"], 1)
+        self.assertEqual(reference_pieces(times, keys, refs.get), [])
+        result = paired_relative_checks(
+            keys, [self.pose(0)] * 2, [self.pose(0)] * 2, refs.get, [dict(first=0, last=1)]
+        )
+        self.assertEqual(result["scored"], 0)
+
+    def test_same_mark_rejects_distant_reference(self):
+        keys = [dict(rgb_ns=t) for t in (1, 2)]
+        refs = {1: self.pose(0), 2: self.pose(0.06)}
+        poses = [self.pose(0), self.pose(0.06)]
+        with self.assertRaisesRegex(ValueError, "exceed 5 cm"):
+            paired_relative_checks(
+                keys, poses, poses, refs.get, [dict(first=0, last=1, same_mark=True)]
+            )

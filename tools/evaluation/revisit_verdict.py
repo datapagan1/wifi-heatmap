@@ -4,6 +4,7 @@ No optimizer, recognizer, ground-truth alignment or threshold selection. All ref
 queries are supplied by the independent scorer with strict timestamp brackets.
 """
 
+import math
 from collections import Counter
 
 from tools.evaluation.rgbd_dev_score import errors
@@ -13,13 +14,28 @@ from tools.reconstruction.stereo_vo import rigid
 
 def verdict(translation_m, rotation_deg):
     """Signed protocol categories, independent of geometric opportunity labels."""
-    if translation_m is None or rotation_deg is None:
+    if not all(
+        x is not None and math.isfinite(x) and x >= 0 for x in (translation_m, rotation_deg)
+    ):
         return "unscored"
     if translation_m > 0.20 or rotation_deg > 10:
         return "false"
     if translation_m > 0.05 or rotation_deg > 2:
         return "imprecise"
     return "correct"
+
+
+def reference_pose(at, t):
+    """Treat unavailable or invalid reference matrices as missing evidence."""
+    if t is None:
+        return None
+    pose = at(t)
+    if pose is None:
+        return None
+    try:
+        return rigid(pose)
+    except (ValueError, TypeError):
+        return None
 
 
 def score_revisits(keyframes, proposals, at, selected=None):
@@ -74,15 +90,20 @@ def score_revisits(keyframes, proposals, at, selected=None):
         results.append(row)
         t0, t1 = a["rgb_ns"], b["rgb_ns"]
         truth = None
-        if t0 is not None and t1 is not None and at(t0) is not None and at(t1) is not None:
-            truth = np.linalg.inv(at(t0)) @ at(t1)
+        ref0, ref1 = reference_pose(at, t0), reference_pose(at, t1)
+        if ref0 is not None and ref1 is not None:
+            truth = np.linalg.inv(ref0) @ ref1
             distance, angle = errors(np.eye(4), truth)
-            row["true_return"] = distance <= 1 and angle <= 30
+            if verdict(distance, angle) != "unscored":
+                row["true_return"] = distance <= 1 and angle <= 30
+            else:
+                truth = None
         if not row["accepted"]:
             continue
         if truth is not None:
             x, y = errors(rigid(accepted[i, j]["later_in_earlier"]), truth)
-            row.update(translation_m=x, rotation_deg=y)
+            if verdict(x, y) != "unscored":
+                row.update(translation_m=x, rotation_deg=y)
         row["verdict"] = verdict(row["translation_m"], row["rotation_deg"])
 
     def counts(rows):
@@ -106,8 +127,6 @@ def reference_pieces(native_times, keyframes, at, span_m=2.0):
     subsequent key at/above span_m closes it. Missing pose never affects cut
     selection. Missing reference splits arc; incomplete tails are not 2m pieces.
     """
-    import math
-
     import numpy as np
 
     if not math.isfinite(span_m) or span_m <= 0:
@@ -115,7 +134,7 @@ def reference_pieces(native_times, keyframes, at, span_m=2.0):
     arc, segment = {}, 0
     prev, distance = None, 0.0
     for t in timestamps(native_times):
-        truth = at(t)
+        truth = reference_pose(at, t)
         if truth is None:
             if prev is not None:
                 segment += 1
@@ -176,7 +195,7 @@ def paired_relative_checks(keyframes, baseline, candidate, at, pairs):
         ti, tj = keyframes[i]["rgb_ns"], keyframes[j]["rgb_ns"]
         if baseline[i] is None or baseline[j] is None or ti is None or tj is None:
             continue
-        a, b = at(ti), at(tj)
+        a, b = reference_pose(at, ti), reference_pose(at, tj)
         if a is None or b is None:
             continue
         truth = np.linalg.inv(a) @ b
@@ -184,6 +203,8 @@ def paired_relative_checks(keyframes, baseline, candidate, at, pairs):
         after = np.linalg.inv(rigid(candidate[i])) @ rigid(candidate[j])
         x, y = errors(before, truth)
         u, v = errors(after, truth)
+        if verdict(x, y) == "unscored" or verdict(u, v) == "unscored":
+            continue
         row.update(
             before_translation_m=x,
             before_rotation_deg=y,
@@ -194,6 +215,8 @@ def paired_relative_checks(keyframes, baseline, candidate, at, pairs):
         )
         if pair.get("same_mark", False):
             distance = np.linalg.norm(truth[:3, 3])
+            if distance > 0.05:
+                raise ValueError("Same-mark reference endpoints exceed 5 cm")
             old_error = float(abs(np.linalg.norm(before[:3, 3]) - distance))
             new_error = float(abs(np.linalg.norm(after[:3, 3]) - distance))
             row.update(
@@ -201,8 +224,28 @@ def paired_relative_checks(keyframes, baseline, candidate, at, pairs):
                 same_mark_error_after_m=new_error,
                 same_mark_harm_m=new_error - old_error,
             )
+    scored = [r for r in results if r["before_translation_m"] is not None]
+
+    def summary(unit):
+        before = [r[f"before_{unit}"] for r in scored]
+        after = [r[f"after_{unit}"] for r in scored]
+        if not before:
+            return dict(rms_before=None, rms_after=None, rms_harm=None, max_piece_harm=None)
+        a, b = (
+            math.sqrt(sum(x * x for x in before) / len(before)),
+            math.sqrt(sum(x * x for x in after) / len(after)),
+        )
+        return dict(
+            rms_before=a,
+            rms_after=b,
+            rms_harm=b - a,
+            max_piece_harm=max(y - x for x, y in zip(before, after, strict=True)),
+        )
+
     return dict(
         total=len(results),
-        scored=sum(r["before_translation_m"] is not None for r in results),
+        scored=len(scored),
+        translation_m=summary("translation_m"),
+        rotation_deg=summary("rotation_deg"),
         rows=results,
     )
