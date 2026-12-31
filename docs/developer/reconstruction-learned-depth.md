@@ -167,6 +167,20 @@ Windows are for clips that do not fit otherwise, not a better default. In 11001 
 depth is about 4% too long, which moves two long walls 23 and 24 cm off. The score
 accepts 15 cm, so they count as not found.
 
+**Six new homes, 31000 to 31005, scored once with rules fixed before.** Means of walls
+found / correct within 15 cm, and how far the found walls are off (up to 30 cm counted):
+
+| Camera path | All at once | Windows of 16, sharing 4 | Sharing 8 |
+| --- | ---: | ---: | ---: |
+| exact | 62% / 77%, 9.4 cm | 63% / 79%, 10.1 cm | 67% / 83%, 9.3 cm |
+| drifting to 0.5 m and 6° | 30% / 36%, 14.5 cm | 38% / 47%, 12.6 cm | 35% / 42%, 13.8 cm |
+
+The means are close, but one home fell from 94% to 44% correct with 4 shared pictures and
+to 77% with 8, more than the 15 points allowed before the run. So windows did not pass as
+no worse, and sharing 8 did not gain the 5 points that would justify its extra work. Drift
+costs far more than windows. All 36 results are in
+[#290](https://github.com/datapagan1/wifi-heatmap/issues/290#issuecomment-8253620546).
+
 **Small depth errors move the result a lot.** Preparing the same decoded pictures with the
 original package changes the depth of 11002 by 0.9% (typical) and gives 65% / 88%. Making
 all depth in 11001 0.5% longer gives 79% / 91%, and 2% shorter gives 43% / 47%, while 4%
