@@ -93,7 +93,7 @@ internal fun safeCandidatePath(path: String): Boolean =
 private fun JsonObject.digest() =
     CandidateDigest(candidateInteger("bytes"), candidateText("sha256").candidateHash())
 
-private fun JsonObject.source(): CandidateSource {
+internal fun JsonObject.candidateSource(): CandidateSource {
     candidateFields(
         "schema_version",
         "segment",
@@ -175,7 +175,7 @@ internal fun parseCandidateManifest(json: String): CandidateManifest {
     require(artifacts.map { it.kind }.distinct().size == artifacts.size)
     require(artifacts.map { it.path }.distinct().size == artifacts.size)
     return CandidateManifest(
-        root.getValue("source").candidateObject().source(),
+        root.getValue("source").candidateObject().candidateSource(),
         root.getValue("result").candidateObject().result(artifacts),
         artifacts,
     )
