@@ -38,7 +38,7 @@ class TrialActivity : Activity() {
     private var stop: OrtSession.RunOptions? = null
     // Only the first part chosen last is kept, under its SHA-256.
     private val first
-        get() = FIRST.keys.map { File(filesDir, "$it.onnx") }.firstOrNull { it.exists() }
+        get() = FIRST.keys.map { File(filesDir, "$it.onnx") }.singleOrNull { it.exists() }
 
     private val second by lazy { File(filesDir, "second.onnx") }
 
@@ -174,8 +174,12 @@ class TrialActivity : Activity() {
             if (form == null && sha != SECOND_SHA)
                 return "Not one of the network files: ${uri.lastPathSegment}"
             val target = if (form == null) second else File(filesDir, "$sha.onnx")
+            // The old form goes first, so that there are never two to choose from.
+            if (form != null)
+                (FIRST.keys - sha)
+                    .map { File(filesDir, "$it.onnx") }
+                    .forEach { check(it.delete() || !it.exists()) { "Could not replace the file" } }
             check(temporary.renameTo(target)) { "Could not keep the file" }
-            if (form != null) (FIRST.keys - sha).forEach { File(filesDir, "$it.onnx").delete() }
             return if (form == null) "The second part is right"
             else "The first part is right: $form"
         } finally {
@@ -202,6 +206,9 @@ class TrialActivity : Activity() {
             )
             keep("Run $runs on this screen, process ${run.pid}")
             keep("First part: ${FIRST[sha]}, ${sha.take(SHORT)}. Second: ${SECOND_SHA.take(SHORT)}")
+            check(network.sha256() == sha && second.sha256() == SECOND_SHA) {
+                "A network file changed. Choose both again"
+            }
             val power = getSystemService(PowerManager::class.java)
             // The first use of the runtime loads it, which belongs to the measurement.
             keep("Processor only, $THREADS threads. Heat level at the start: ${power.heat}")

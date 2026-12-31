@@ -91,12 +91,27 @@ class TrialActivityTest {
         choose(mapOf("photo.jpg" to "not a network".byteInputStream()))
         finish()
         button("Run 4").performClick()
-        assertTrue("Failed: " in finish())
+        assertTrue("A network file changed" in finish())
         val next = Robolectric.buildActivity(TrialActivity::class.java).setup().get()
         val restored = texts(next.window.decorView).first { it !is Button }.text.toString()
         assertEquals(1, count("Last stage:\n25 pictures", restored))
         assertEquals(1, count("Previous process 4242", restored))
         assertEquals(1, count("Failed: ", restored))
+    }
+
+    @Test
+    fun twoFirstPartsAreNeverGuessedBetween() {
+        (FIRST.keys.map { "$it.onnx" } + "second.onnx").forEach {
+            File(screen.filesDir, it).writeText("x")
+        }
+        choose(mapOf("photo.jpg" to "not a network".byteInputStream()))
+        finish()
+        assertFalse(button("Run 4").isEnabled)
+        val folder = System.getProperty("trialNetworks")
+        assumeTrue("The network files are not in the repository", folder != null)
+        choose(mapOf("block" to File(folder, "s364_back_block128_q8.onnx").inputStream()))
+        assertTrue("The first part is right: block128" in finish())
+        assertTrue(button("Run 4").isEnabled)
     }
 
     @Test

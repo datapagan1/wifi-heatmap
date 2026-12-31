@@ -46,7 +46,8 @@ on the processor with four threads. No graphics or AI chip is used.
 Choose one of the two first parts and the second part. Both first parts have the
 same weights. block128 works through the pictures in small blocks, which bounds
 the memory. The app keeps the first part chosen last and names it in every
-result. To compare the two, choose the other one.
+result. To compare the two, choose the other one. Files kept by
+version 1 or 2 are not used; choose them again.
 
 The files are not in the repository or the app;
 `docs/developer/reconstruction-learned-depth.md` explains how to export them. ONNX Runtime 1.32.0 is in the app
