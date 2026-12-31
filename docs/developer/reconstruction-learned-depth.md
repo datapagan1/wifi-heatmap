@@ -28,6 +28,6 @@ It needs about a minute and no graphics card.
 - **8 bits.** Weights are stored in 8 bits per channel, activations stay float.
 - **Fixed size.** 364 × 252 pixels, 2 to 64 pictures.
 
-The script prints whether each SHA-256 is the expected one. Two exports on one
+The script prints each SHA-256 and fails if one is not the expected one. Two exports on one
 computer were identical. Another processor or package version may change bytes;
 the trial app then refuses the files.

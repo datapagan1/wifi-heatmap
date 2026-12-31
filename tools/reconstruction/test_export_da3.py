@@ -12,7 +12,7 @@ except ImportError:
 
 @unittest.skipIf(onnx is None, "optional ONNX and ONNX Runtime")
 class ExportTest(unittest.TestCase):
-    def attention(self):
+    def attention(self, axis=-1, extra_output=None):
         """Attention written out as PyTorch exports it: 2 heads, 5 places, 3 channels each."""
         from onnx import TensorProto, helper
 
@@ -26,7 +26,7 @@ class ExportTest(unittest.TestCase):
                 node("Mul", ["q", "scale"], ["qs"]),
                 node("Mul", ["kt", "scale"], ["ks"]),
                 node("MatMul", ["qs", "ks"], ["scores"]),
-                node("Softmax", ["scores"], ["weights"], axis=-1),
+                node("Softmax", ["scores"], ["weights"], axis=axis),
                 node("MatMul", ["weights", "v"], ["out"]),
             ],
             "main",
@@ -41,6 +41,10 @@ class ExportTest(unittest.TestCase):
                 for name, dims in (("q", shape), ("kt", [1, 2, 3, 5]), ("v", shape))
             ],
         )
+        if extra_output:
+            graph.output.append(
+                helper.make_tensor_value_info(extra_output, TensorProto.FLOAT, [1, 2, 5, 5])
+            )
         return helper.make_model(graph, opset_imports=[helper.make_opsetid("", 18)], ir_version=10)
 
     def run_model(self, model):
@@ -58,6 +62,29 @@ class ExportTest(unittest.TestCase):
         self.assertEqual(fuse_attention(model), 1)
         self.assertNotIn("Softmax", [n.op_type for n in model.graph.node])
         np.testing.assert_allclose(self.run_model(model), expected, atol=1e-6)
+
+    def test_anything_else_stays_as_it_is(self):
+        for options in (
+            dict(axis=2),
+            dict(axis=1),
+            dict(extra_output="scores"),
+            dict(extra_output="weights"),
+        ):
+            model = self.attention(**options)
+            before = model.SerializeToString()
+            expected = self.run_model(model)
+            self.assertEqual(fuse_attention(model), 0, options)
+            self.assertEqual(
+                [n.op_type for n in model.graph.node],
+                [n.op_type for n in type(model).FromString(before).graph.node],
+            )
+            np.testing.assert_array_equal(self.run_model(model), expected)
+        self.assertEqual(fuse_attention(self.attention(axis=3)), 1)
+
+    def test_scores_with_a_second_user_stay(self):
+        model = self.attention()
+        model.graph.node.add(op_type="Identity", input=["scores"], output=["copy"])
+        self.assertEqual(fuse_attention(model), 0)
 
     def test_notes_do_not_change_the_file(self):
         plain, noted = self.attention(), self.attention()

@@ -21,10 +21,25 @@ WEIGHTS = {
     "model.safetensors": "e01067dc1659613083d9145a9a2547ccdbe6ccbbf83c4fe7b3e8a4e2bdae78b5",
 }
 SIZE = (252, 364)  # height, width
+# Published without weights: extra outputs of the auxiliary ray branch, which depth does not use.
+UNUSED = {
+    f"model.head.scratch.output_conv2_aux.{level}.2.{kind}"
+    for level in (1, 2, 3)
+    for kind in ("weight", "bias")
+}
 FEATURES = ["f0", "f1", "f2", "f3"]
+# part: file, attention blocks to replace, SHA-256
 RESULTS = {
-    "s364_back_f_q8.onnx": "5e350ec5ed8283a45b223f39e7f6cd37c0eef67ca2d4d9aa67fe1110719979a1",
-    "s364_head_f_q8.onnx": "7b8224c1b772df7901f30dda6475b9598867624609db5045639e0f6d3c99e303",
+    "back": (
+        "s364_back_f_q8.onnx",
+        16,
+        "5e350ec5ed8283a45b223f39e7f6cd37c0eef67ca2d4d9aa67fe1110719979a1",
+    ),
+    "head": (
+        "s364_head_f_q8.onnx",
+        0,
+        "7b8224c1b772df7901f30dda6475b9598867624609db5045639e0f6d3c99e303",
+    ),
 }
 
 
@@ -69,7 +84,9 @@ def load_network(source, weights):
     embedding.forward = rope.__dict__["forward"]
 
     network = DepthAnything3(**json.loads((weights / "config.json").read_text()))
-    network.load_state_dict(load_file(weights / "model.safetensors"), strict=False)
+    loaded = network.load_state_dict(load_file(weights / "model.safetensors"), strict=False)
+    if set(loaded.missing_keys) != UNUSED or loaded.unexpected_keys:
+        raise ValueError(f"Weights do not fit the network: {loaded}")
     return network.eval().float().model
 
 
@@ -151,6 +168,11 @@ def fuse_attention(model):
     for node in graph.node:
         for name in node.input:
             users.setdefault(name, []).append(node)
+    outputs = {o.name for o in graph.output}
+
+    def only_user(name):
+        found = users.get(name, [])
+        return found[0] if len(found) == 1 and name not in outputs else None
 
     def scalar(name):
         tensor = constants.get(name)
@@ -165,12 +187,19 @@ def fuse_attention(model):
     joined = constant("fjoin", [0, 0, -1])
     replacement, dropped = {}, set()
     for softmax in [n for n in graph.node if n.op_type == "Softmax"]:
-        scores = producer[softmax.input[0]]
-        use = users[softmax.output[0]]
-        if scores.op_type != "MatMul" or [u.op_type for u in use] != ["MatMul"]:
-            continue
-        product = use[0]
-        if product.input[0] != softmax.output[0]:
+        scores = producer.get(softmax.input[0])
+        product = only_user(softmax.output[0])
+        axis = [a.i for a in softmax.attribute if a.name == "axis"] or [-1]
+        # Anything but plain attention over the keys stays as it is.
+        if (
+            scores is None
+            or scores.op_type != "MatMul"
+            or only_user(scores.output[0]) is not softmax
+            or axis[0] not in (-1, 3)
+            or product is None
+            or product.op_type != "MatMul"
+            or product.input[0] != softmax.output[0]
+        ):
             continue
         query, key = producer[scores.input[0]], producer[scores.input[1]]
         heads = shapes[query.input[0]][1]
@@ -263,10 +292,17 @@ def main():
     with tempfile.TemporaryDirectory(dir=args.output) as folder:
         folder = Path(folder)
         export_parts(load_network(args.source, args.weights), folder)
-        for part, (name, expected) in zip(("back", "head"), RESULTS.items()):
+        wrong = []
+        for part, (name, blocks, expected) in RESULTS.items():
             replaced = finish(folder / f"{part}.onnx", args.output / name)
-            same = "as expected" if sha256(args.output / name) == expected else "DIFFERENT"
-            print(f"{name}: {replaced} attention blocks replaced, SHA-256 {same}")
+            found = sha256(args.output / name)
+            print(f"{name}: {replaced} attention blocks replaced, SHA-256 {found}")
+            if replaced != blocks:
+                wrong.append(f"{name}: expected {blocks} replaced attention blocks")
+            if found != expected:
+                wrong.append(f"{name}: expected SHA-256 {expected}")
+    if wrong:
+        sys.exit("\n".join(["Not the files the trial app expects:", *wrong]))
 
 
 if __name__ == "__main__":
