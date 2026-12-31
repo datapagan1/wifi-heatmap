@@ -202,8 +202,8 @@ raw reciprocal pairs was 0.419 pixels (median of nonempty per-frame medians
 0.454 pixels); 6,739/8,545 were within 2 pixels, with a large 106.3-pixel
 95th-percentile mismatch tail. All 6,667 original geometrically accepted
 matches were within 2 pixels in this particular window. This supports a
-matching bottleneck, not proof of correct calibration. No filter covariance
-or matcher winner has been established.
+matching bottleneck, not proof of correct calibration. That one baseline establishes no filter covariance
+or matcher winner.
 
 The next research option restricts the reciprocal descriptor-ratio search
 using the fundamental matrix of the calibrated **shared virtual pinhole**
@@ -211,8 +211,7 @@ stereo pair. Both point-to-epipolar-line distances must be at most 2 pixels;
 each reciprocal ratio test still needs two eligible descriptors. The fixed 2 px
 hypothesis is motivated by the two original 1 px reprojection tolerances; for
 nonrectified views it is not a guarantee of retaining every geometrically valid
-pair. The
-existing triangulation, temporal matching and metric PnP gates are unchanged.
+pair. The existing triangulation, temporal matching and metric PnP gates are unchanged.
 No nearest-neighbor fallback or monocular scale is used. A synthetic repeated
 texture on one epipolar line demonstrates a failure: the unrestricted matcher
 retains two correct depths and zero wrong depths; the guided matcher retains
@@ -262,5 +261,53 @@ calibration, matcher settings and two distinct recordings. It reports every
 interval, error distributions, missing spans and the fixed decision gate.
 
 ```sh
-python3 -m tools.evaluation.stereo_matcher_quality   --pair easy-original.json easy-guided.json easy-gt.csv   --pair fast-original.json fast-guided.json fast-gt.csv   --clock-check clock-check.json --out matcher-quality.json
+python3 -m tools.evaluation.stereo_matcher_quality \
+  --pair easy-original.json easy-guided.json easy-gt.csv \
+  --pair fast-original.json fast-guided.json fast-gt.csv \
+  --clock-check clock-check.json --out matcher-quality.json
 ```
+
+### Locked results
+
+Both first-aligned 30-second windows were selected from native timestamps
+and independently checked before any camera estimate. MOO05 is an easier
+inspection sequence; MOO13 is a fast-motion sequence (gyroscope RMS 0.85
+versus 4.55 rad/s). Each matcher ran exactly once per sequence. The
+clock check found small positive reference timestamp-add residuals
+of 3.3 and 3.4 ms respectively, not the much larger published shifts;
+native timestamps remained the primary reference.
+
+![Stacked bars of correct, wrong and missing metric edges, each out of 120 intervals. Guided matching increases correct counts from 26 to 66 on MOO05 and from 8 to 12 on MOO13. Fast motion remains sparse.](monado-matcher-edges.svg)
+
+| Sequence | Matcher | Correct / all | Accepted wrong / accepted | Missing | Longest missing |
+| --- | --- | ---: | ---: | ---: | ---: |
+| MOO05 | Unrestricted | 26/120 (21.7%) | 4/30 (13.3%) | 90 | 3.99 s |
+| MOO05 | Guided | 66/120 (55.0%) | 9/75 (12.0%) | 45 | 1.26 s |
+| MOO13 | Unrestricted | 8/120 (6.7%) | 6/14 (42.9%) | 106 | 13.75 s |
+| MOO13 | Guided | 12/120 (10.0%) | 6/18 (33.3%) | 102 | 13.02 s |
+
+**The locked metric-edge decision is clear gain**, including every tested
+combination of clock-sensitivity signs at ±3.3/4.2 ms (MOO05) and ±3.4/3.8
+ms (MOO13). Scoring the same frozen estimates again produced identical
+JSON. The guided-only versus unrestricted-only correct counts were 45
+versus 5 on MOO05, but just 7 versus 3 on MOO13. Adjacent edges share
+images, so these are not independent samples; the fast-motion evidence is
+weak and neither result establishes generalization. All four camera-only
+chains were incomplete and fast guided acceptance was only 18/120 (15%).
+
+The fused all-time prediction errors are mixed. For inflation ×1/×4/×16,
+easier-sequence endpoint error worsened from 0.26/0.23/0.55 m to
+0.45/0.47/0.66 m, despite lower peak error. Fast-sequence endpoints improved
+from 7.42/9.72/10.97 m to 1.89/1.56/1.35 m, but RMS position error still
+ranged from 3.77 to 4.09 m. This is sparse prediction with large missing
+spans, not reliable metric tracking. No covariance or production default
+is selected.
+
+Fast-motion stereo points improved (median 11 to 22), while temporal
+metric matches remained at a median of one per interval. This identifies
+temporal association as a next research question, not proof that any
+particular remedy succeeds. These are two headset recordings, not phone
+or floor-plan accuracy tests.
+
+See the [complete aggregate and frozen estimate identities](https://github.com/datapagan1/wifi-heatmap/issues/239#issuecomment-8259835650)
+and [all 240 per-interval scores](https://github.com/datapagan1/wifi-heatmap/issues/239#issuecomment-8259838197).
