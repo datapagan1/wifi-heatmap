@@ -7,6 +7,7 @@ import android.graphics.BitmapFactory
 import android.system.Os
 import java.io.File
 import java.io.InputStream
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** The one Brush build this app loads. README.md says how it is made. */
 internal const val SPLAT_SHA = "460eabef85e14685629e1887a1d48fa7beb207f6006fb836e2740c7fff39ae35"
@@ -14,6 +15,12 @@ internal const val SPLAT_FILE = 164_494_456L
 
 /** Brush, in the chosen library. The folder with the data is passed in BRUSH_DIR. */
 internal object Splat {
+    /** Work of any screen in this process. */
+    val working = AtomicBoolean()
+
+    /** Brush sets up the graphics chip once per process, so a process trains once. */
+    @Volatile var used = false
+
     /** 0 if every step ran. Blocks, and only the end of the process stops it. */
     external fun train(steps: Int, maxSplats: Int): Int
 
@@ -40,6 +47,7 @@ internal object Splat {
     fun load(library: File, folder: File) {
         check(library.sha256() == SPLAT_SHA) { "The library changed. Choose it again" }
         Os.setenv("BRUSH_DIR", folder.path, true)
+        used = true
         System.load(library.path)
     }
 }

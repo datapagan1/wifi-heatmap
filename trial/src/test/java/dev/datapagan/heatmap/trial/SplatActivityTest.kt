@@ -4,11 +4,18 @@ import android.app.Activity
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Process
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.TextView
+import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.util.concurrent.CountDownLatch
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -21,12 +28,45 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowLooper
+import org.robolectric.shadows.ShadowProcess
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class SplatActivityTest {
     private fun open() = Robolectric.buildActivity(SplatActivity::class.java).setup().get()
+
+    @After
+    fun newProcess() {
+        Splat.used = false
+        Splat.working.set(false)
+    }
+
+    private fun Activity.done(): String {
+        val end = System.nanoTime() + 20_000_000_000
+        do {
+            Thread.sleep(20)
+            ShadowLooper.idleMainLooper()
+        } while (!button("Choose").isEnabled && System.nanoTime() < end)
+        return shown()
+    }
+
+    private fun Activity.choose(data: InputStream) {
+        val uri = Uri.parse("content://trial/other.so")
+        shadowOf(contentResolver).registerInputStream(uri, data)
+        button("Choose").performClick()
+        val request = shadowOf(this).nextStartedActivityForResult.intent
+        shadowOf(this).receiveResult(request, Activity.RESULT_OK, Intent().setData(uri))
+    }
+
+    private fun killed() = ShadowProcess.wasKilled(Process.myPid())
+
+    /** A file that is not the library, so that a run fails, and a splat of an earlier run. */
+    private fun earlierRun(): File {
+        val files = open().filesDir
+        File(files, "brush.so").writeText("changed")
+        return File(files, "splat.ply").apply { writeText("the last finished splat") }
+    }
 
     private fun Activity.texts(view: View = window.decorView): List<TextView> =
         if (view is ViewGroup) (0 until view.childCount).flatMap { texts(view.getChildAt(it)) }
@@ -39,21 +79,86 @@ class SplatActivityTest {
     @Test
     fun wrongLibraryIsRefusedAndNothingIsKept() {
         val screen = open()
+        val other = File(screen.cacheDir, "other").apply { writeText("not of this screen") }
+        File(screen.filesDir, "brush.copy").writeText("of a process that ended")
         assertFalse(screen.button("Train 100").isEnabled)
-        val uri = Uri.parse("content://trial/other.so")
-        shadowOf(screen.contentResolver).registerInputStream(uri, "other".byteInputStream())
-        screen.button("Choose").performClick()
-        val request = shadowOf(screen).nextStartedActivityForResult.intent
-        shadowOf(screen).receiveResult(request, Activity.RESULT_OK, Intent().setData(uri))
-        val end = System.nanoTime() + 20_000_000_000
-        do {
-            Thread.sleep(20)
-            ShadowLooper.idleMainLooper()
-        } while (!screen.button("Choose").isEnabled && System.nanoTime() < end)
-        assertTrue(screen.shown(), "Not the expected library" in screen.shown())
+        screen.choose("other".byteInputStream())
+        assertTrue("Not the expected library" in screen.done())
         assertFalse(screen.button("Train 100").isEnabled)
-        assertEquals(0, screen.cacheDir.listFiles().orEmpty().size)
+        assertFalse(File(screen.filesDir, "brush.copy").exists())
+        assertTrue(other.exists())
         assertFalse(File(screen.filesDir, "brush.so").exists())
+    }
+
+    @Test
+    fun longRunNeedsTheShortOneWithThisLibrary() {
+        val short = File(earlierRun().parentFile, "splat-short.txt")
+        assertTrue(open().button("Train 100").isEnabled)
+        assertFalse(open().button("Train 500").isEnabled)
+        short.writeText("another library")
+        assertFalse(open().button("Train 500").isEnabled)
+        short.writeText(SPLAT_SHA)
+        assertTrue(open().button("Train 500").isEnabled)
+        Splat.used = true
+        assertFalse("one run per process", open().button("Train 100").isEnabled)
+    }
+
+    @Test
+    fun failedRunKeepsTheLastSplat() {
+        val splat = earlierRun()
+        val screen = open()
+        screen.button("Train 100").performClick()
+        val shown = screen.done()
+        assertTrue(shown, "The library changed" in shown && "Training" !in shown)
+        assertEquals("the last finished splat", splat.readText())
+        assertTrue(screen.button("Save").isEnabled)
+        assertFalse(File(splat.parentFile, "splat-short.txt").exists())
+    }
+
+    @Test
+    fun leavingEndsARunButNotACopy() {
+        val splat = earlierRun()
+        val copying = Robolectric.buildActivity(SplatActivity::class.java).setup()
+        val go = CountDownLatch(1)
+        val slow =
+            object : ByteArrayInputStream("other".toByteArray()) {
+                override fun read(b: ByteArray, off: Int, len: Int): Int {
+                    go.await()
+                    return super.read(b, off, len)
+                }
+            }
+        copying.get().choose(slow)
+        copying.pause().stop()
+        val second = open()
+        second.choose("other".byteInputStream())
+        ShadowLooper.idleMainLooper()
+        assertTrue("Still copying" in second.shown())
+        go.countDown()
+        assertTrue("Not the expected library" in copying.get().done())
+        assertFalse(killed())
+        val training = Robolectric.buildActivity(SplatActivity::class.java).setup()
+        training.get().button("Train 100").performClick()
+        training.pause().stop()
+        assertTrue(killed())
+        assertEquals("the last finished splat", splat.readText())
+        assertTrue("Ended by leaving" in File(splat.parentFile, "splat-results.txt").readText())
+        training.get().done()
+    }
+
+    @Test
+    fun failedSaveIsReported() {
+        val screen = earlierRun().let { open() }
+        screen.button("Save").performClick()
+        val request = shadowOf(screen).nextStartedActivityForResult.intent
+        val uri = Uri.parse("content://trial/splat.ply")
+        val broken =
+            object : OutputStream() {
+                override fun write(b: Int) = throw IOException("Full")
+            }
+        shadowOf(screen.contentResolver).registerOutputStream(uri, broken)
+        shadowOf(screen).receiveResult(request, Activity.RESULT_OK, Intent().setData(uri))
+        val shown = screen.done()
+        assertTrue(shown, "Full" in shown && "Saved" !in shown)
     }
 
     @Test

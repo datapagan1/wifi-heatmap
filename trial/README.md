@@ -80,9 +80,17 @@ view. It is no floor plan and measures no walls.
    expected one, and checks that again before every run.
 2. Close other apps, tap **Train 100 steps** and leave the screen on. Leaving
    the screen ends the run, because Brush itself cannot stop.
-3. Only if that finished, tap **Train 500 steps**.
+3. Go back and open the screen again. **Train 500 steps** is there once the
+   short run has finished with this library.
 4. Tap **Copy result**. **Save the splat** exports the last finished run as a
-   PLY file, which splat viewers can open.
+   PLY file, which splat viewers can open. A run that fails or is ended leaves
+   the last finished splat as it was.
+
+Brush sets up the graphics chip once per process, so each run gets a new
+process. Memory and heat are read from before the preparation; its time and the
+training time are shown apart. What Android or the driver keeps between two
+processes, such as compiled shaders or a warm phone, still counts for the second
+run.
 
 It runs in a process of its own, so that a crash of the graphics driver does
 not take the main screen with it. Brush's own log, with the graphics chip and

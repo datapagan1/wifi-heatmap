@@ -11,6 +11,7 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.os.Process
 import android.os.SystemClock
+import android.provider.DocumentsContract
 import android.system.Os
 import android.system.OsConstants
 import android.view.WindowManager
@@ -26,7 +27,8 @@ private const val CHOOSE = 1
 private const val SAVE = 2
 private const val PADDING = 48
 private const val SECOND = 1000L
-private const val SHORT = 8
+private const val LETTERS = 8
+private const val MILLIS = 1000f
 private const val MEGA = 1_000_000
 private const val MAX_SPLATS = 60_000
 @Suppress("MagicNumber") private val STEPS = listOf(100, 500)
@@ -37,12 +39,16 @@ class SplatActivity : Activity() {
     private lateinit var choose: Button
     private lateinit var start: List<Button>
     private lateinit var save: Button
-    @Volatile private var running = false
+    /** Only read and written on the main thread. */
+    private var training = false
 
     private val library by lazy { File(filesDir, "brush.so") }
+    private val copy by lazy { File(filesDir, "brush.copy") }
     private val folder by lazy { File(filesDir, "splat") }
     private val log by lazy { File(folder, "log.txt") }
     private val splat by lazy { File(filesDir, "splat.ply") }
+    /** Holds the library that finished the short run. */
+    private val short by lazy { File(filesDir, "splat-short.txt") }
     private val progress by lazy { TrialProgress(File(filesDir, "splat-progress.txt")) }
     private val results by lazy { File(filesDir, "splat-results.txt") }
 
@@ -90,24 +96,28 @@ class SplatActivity : Activity() {
         )
         // Leftovers of a run or copy that ended with the process. What is known goes to the
         // results.
-        cacheDir.listFiles()?.forEach { it.delete() }
-        progress.previous()?.let {
-            if (log.exists()) results.appendText(log.readText().trim() + "\n")
-            results.appendText(previousTrialReport(this, it) + "\n\n")
-            progress.clear()
+        if (!Splat.working.get()) {
+            copy.delete()
+            progress.previous()?.let {
+                if (log.exists()) results.appendText(log.readText().trim() + "\n")
+                results.appendText(previousTrialReport(this, it) + "\n\n")
+                progress.clear()
+            }
+            folder.deleteRecursively()
         }
-        folder.deleteRecursively()
         text.text =
             if (results.exists()) results.readText()
             else
-                "This trains a 3D view of a bundled, made-up home. Leaving this screen ends the run."
+                "This trains a 3D view of a bundled, made-up home. Leaving this screen ends the run.\n"
         ready(true)
     }
 
     private fun ready(yes: Boolean) {
-        running = !yes
         choose.isEnabled = yes
-        start.forEach { it.isEnabled = yes && library.exists() }
+        val can = yes && !Splat.used && library.exists()
+        start.forEachIndexed { i, button ->
+            button.isEnabled = can && (i == 0 || short.exists() && short.readText() == SPLAT_SHA)
+        }
         save.isEnabled = yes && splat.exists()
         val awake = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
         if (yes) window.clearFlags(awake) else window.addFlags(awake)
@@ -122,6 +132,7 @@ class SplatActivity : Activity() {
     }
 
     private fun busy(show: (String) -> Unit, task: () -> String) {
+        if (!Splat.working.compareAndSet(false, true)) return say("Still copying. Try again")
         ready(false)
         thread {
             // Any failure is a result of this measurement.
@@ -134,42 +145,47 @@ class SplatActivity : Activity() {
                 }
             show("$result\n")
             progress.clear()
-            runOnUiThread { ready(true) }
+            Splat.working.set(false)
+            runOnUiThread {
+                training = false
+                ready(true)
+                if (Splat.used) say("For another run, go back and open this screen again")
+            }
         }
     }
 
-    private fun train(steps: Int) =
+    private fun train(steps: Int) {
+        training = !Splat.working.get()
         busy(::keep) {
             val run = TrialRun(Process.myPid(), System.currentTimeMillis())
             fun record(stage: String) = progress.record(run, "Splat, $steps steps: $stage")
             record("Starting")
             keep("Splat, $steps steps on ${Build.MANUFACTURER} ${Build.MODEL}")
             keep("Android ${Build.VERSION.RELEASE}, process ${run.pid}")
-            keep(
-                "Library ${SPLAT_SHA.take(SHORT)}, page size ${Os.sysconf(OsConstants._SC_PAGESIZE)}"
-            )
-            splat.delete()
-            folder.deleteRecursively()
-            assets.writeDataset(File(folder, "dataset"))
+            val page = Os.sysconf(OsConstants._SC_PAGESIZE)
+            keep("Library ${SPLAT_SHA.take(LETTERS)}, page size $page")
             val power = getSystemService(PowerManager::class.java)
             keep("Heat level at the start: ${power.heat}")
             keep(getSystemService(ActivityManager::class.java).freeMemory())
             keep("Free storage: ${filesDir.usableSpace / MEGA} MB")
             val meter = Meter(power)
             try {
-                record("Loading the library")
-                Splat.load(library, folder)
+                timed("Preparing and loading", ::keep) {
+                    folder.deleteRecursively()
+                    assets.writeDataset(File(folder, "dataset"))
+                    record("Loading the library")
+                    Splat.load(library, folder)
+                }
                 measure(steps, ::record)
             } finally {
                 if (log.exists()) keep(log.readText().trim())
                 keep(meter.stop())
-                folder.deleteRecursively()
             }
-            "Finished"
+            promote(steps)
         }
+    }
 
     private fun measure(steps: Int, record: (String) -> Unit) {
-        val begin = SystemClock.elapsedRealtime()
         val clock = thread {
             var last = -1
             try {
@@ -177,8 +193,7 @@ class SplatActivity : Activity() {
                     val step = Splat.step()
                     if (step != last) {
                         record("Step $step")
-                        val seconds = (SystemClock.elapsedRealtime() - begin) / SECOND
-                        say("$seconds s: step $step of $steps")
+                        say("Step $step of $steps")
                     }
                     last = step
                     Thread.sleep(SECOND)
@@ -189,24 +204,32 @@ class SplatActivity : Activity() {
         }
         val code =
             try {
-                Splat.train(steps, MAX_SPLATS)
+                timed("Training", ::keep) { Splat.train(steps, MAX_SPLATS) }
             } finally {
                 clock.interrupt()
                 clock.join()
             }
-        val seconds = (SystemClock.elapsedRealtime() - begin) / SECOND
-        keep("$seconds s for ${Splat.step()} of $steps steps")
-        val found = File(folder, "out").listFiles { it.extension == "ply" }.orEmpty()
-        check(code == 0 && found.size == 1) { "No finished splat, code $code" }
-        check(found.single().renameTo(splat)) { "Could not keep the splat" }
+        check(code == 0 && Splat.step() == steps) { "Stopped at step ${Splat.step()}, code $code" }
     }
 
-    /** Brush cannot stop, so the process does. The next start tells how far it came. */
+    /** Only now does the new splat take the place of the last one. */
+    private fun promote(steps: Int): String {
+        val found = File(folder, "out").listFiles { it.extension == "ply" }.orEmpty().singleOrNull()
+        check(found != null && found.length() > 0 && found.renameTo(splat)) { "No splat" }
+        folder.deleteRecursively()
+        if (steps == STEPS.first()) short.writeText(SPLAT_SHA)
+        return "Finished. This splat can be saved"
+    }
+
+    /**
+     * Brush cannot stop, so the process does, and the next start tells how far it came. A copy goes
+     * on. After a run, the next one needs a new process.
+     */
     override fun onStop() {
         super.onStop()
-        if (!running) return
-        if (progress.previous() != null) results.appendText("Ended by leaving the screen\n")
-        Process.killProcess(Process.myPid())
+        if (training) results.appendText("Ended by leaving the screen\n")
+        val over = isFinishing && Splat.used && !Splat.working.get()
+        if (training || over) Process.killProcess(Process.myPid())
     }
 
     @Deprecated("The replacement needs a library this app does not otherwise use")
@@ -214,17 +237,35 @@ class SplatActivity : Activity() {
         val uri = data?.data
         if (resultCode != RESULT_OK || uri == null) return
         busy(::say) {
-            if (requestCode == SAVE) export(uri)
+            if (requestCode == SAVE) export(splat, uri)
             else
                 (contentResolver.openInputStream(uri) ?: throw IOException("No access")).use {
-                    Splat.keep(it, File.createTempFile("copy", null, cacheDir), library)
+                    Splat.keep(it, copy, library)
                 }
         }
     }
+}
 
-    private fun export(uri: Uri): String {
+private fun Activity.export(splat: File, uri: Uri): String {
+    var saved = false
+    try {
         val target = contentResolver.openOutputStream(uri) ?: throw IOException("No access")
         target.use { to -> splat.inputStream().use { it.copyTo(to) } }
-        return "Saved"
+        saved = true
+    } finally {
+        // Half a file is worse than none.
+        if (!saved) {
+            val _ = runCatching { DocumentsContract.deleteDocument(contentResolver, uri) }
+        }
+    }
+    return "Saved"
+}
+
+private fun <T> timed(name: String, show: (String) -> Unit, task: () -> T): T {
+    val begin = SystemClock.elapsedRealtime()
+    try {
+        return task()
+    } finally {
+        show("$name: %.1f s".format((SystemClock.elapsedRealtime() - begin) / MILLIS))
     }
 }
