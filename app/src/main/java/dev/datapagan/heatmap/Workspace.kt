@@ -41,6 +41,7 @@ import dev.datapagan.heatmap.rendering.heat
 import dev.datapagan.heatmap.viewer.ModelStyle
 import dev.datapagan.heatmap.viewer.ModelViewer
 import dev.datapagan.heatmap.viewer.ModelViewerInput
+import dev.datapagan.heatmap.walk.wallGaps
 import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.*

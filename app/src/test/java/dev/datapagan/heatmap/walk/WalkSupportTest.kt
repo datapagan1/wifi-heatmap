@@ -1,4 +1,4 @@
-package dev.datapagan.heatmap
+package dev.datapagan.heatmap.walk
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull

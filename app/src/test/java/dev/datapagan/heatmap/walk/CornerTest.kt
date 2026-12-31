@@ -1,5 +1,7 @@
-package dev.datapagan.heatmap
+package dev.datapagan.heatmap.walk
 
+import dev.datapagan.heatmap.Pt
+import dev.datapagan.heatmap.Wall
 import java.util.Random
 import kotlin.math.IEEErem
 import kotlin.math.PI

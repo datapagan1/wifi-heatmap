@@ -1,5 +1,7 @@
-package dev.datapagan.heatmap
+package dev.datapagan.heatmap.walk
 
+import dev.datapagan.heatmap.Point3
+import dev.datapagan.heatmap.Pt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

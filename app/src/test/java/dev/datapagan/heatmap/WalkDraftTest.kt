@@ -1,5 +1,6 @@
 package dev.datapagan.heatmap
 
+import dev.datapagan.heatmap.walk.Registration
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

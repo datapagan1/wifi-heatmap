@@ -1,4 +1,4 @@
-package dev.datapagan.heatmap
+package dev.datapagan.heatmap.walk
 
 import androidx.activity.compose.setContent
 import androidx.compose.ui.test.assertIsDisplayed
@@ -9,6 +9,11 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.ViewModelProvider
+import dev.datapagan.heatmap.Floor
+import dev.datapagan.heatmap.MainActivity
+import dev.datapagan.heatmap.Maps
+import dev.datapagan.heatmap.Prefs
+import dev.datapagan.heatmap.disableTestArCoreService
 import dev.datapagan.heatmap.network.Diagnostics
 import org.junit.Assert.assertFalse
 import org.junit.Rule

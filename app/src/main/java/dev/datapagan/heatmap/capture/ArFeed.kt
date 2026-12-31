@@ -13,7 +13,7 @@ import com.google.ar.core.Session
 import com.google.ar.core.TrackingFailureReason
 import com.google.ar.core.TrackingState
 import com.google.ar.core.exceptions.NotYetAvailableException
-import dev.datapagan.heatmap.Registration
+import dev.datapagan.heatmap.walk.Registration
 import java.nio.ByteBuffer
 
 /** Copies an image plane into tightly packed rows. */

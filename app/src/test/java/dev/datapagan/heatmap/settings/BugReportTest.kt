@@ -22,9 +22,9 @@ import dev.datapagan.heatmap.Maps
 import dev.datapagan.heatmap.Pt
 import dev.datapagan.heatmap.Sample
 import dev.datapagan.heatmap.Survey
-import dev.datapagan.heatmap.WalkSupport
-import dev.datapagan.heatmap.knownDepthSupport
-import dev.datapagan.heatmap.knownWalkSupport
+import dev.datapagan.heatmap.walk.WalkSupport
+import dev.datapagan.heatmap.walk.knownDepthSupport
+import dev.datapagan.heatmap.walk.knownWalkSupport
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

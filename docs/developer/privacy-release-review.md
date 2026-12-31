@@ -15,7 +15,7 @@ This is a technical review checklist for the owner, not a final privacy policy, 
 | Exports and backup | User-selected document destination (including remote cloud storage if the user chooses it). CSV, PNG, Wi-Fi/geometry PLY and floor backup expose varying subsets of the plan and measurements. | No automatic share/upload by app. Backups omit SSIDs, BSSIDs, targets and settings and are encrypted with a passphrase that cannot be recovered; ZIP backups from earlier builds and CSV, PNG and PLY exports are unencrypted. CSV IDs are governed by current export preference, and stored identifiers may still exist locally. |
 | Deletion and recovery | Draft checkpoints, retained damaged/old databases and deferred orphan file cleanup. | Deletion removes app-visible records; it is not guaranteed secure erase. Clear storage/uninstall removes private app storage, not external copies or provider data. Cloud backup and device transfer are excluded in the app manifest/rules; verify on real devices. |
 
-Source: `Diagnostics.kt`, `Connection.kt`, `Store.kt`, `BackupFormat.kt`, `Export.kt`, `WalkScreen.kt`, `MainActivity.kt` and `Workspace.kt`. User-facing guidance: [privacy and recovery](../user-guide/privacy-and-recovery.md).
+Source: `Diagnostics.kt`, `Connection.kt`, `Store.kt`, `BackupFormat.kt`, `Export.kt`, `walk/WalkScreen.kt`, `MainActivity.kt` and `Workspace.kt`. User-facing guidance: [privacy and recovery](../user-guide/privacy-and-recovery.md).
 
 ## Permissions and external providers
 

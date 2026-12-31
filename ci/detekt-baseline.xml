@@ -12,7 +12,7 @@
     <ID>CyclomaticComplexMethod:WalkScreen.kt$@Composable fun WalkScreen( vm: Maps, f: Floor, prefs: Prefs, diag: Diagnostics, landmarks: Wall?, exit: () -&gt; Unit, message: (String) -&gt; Unit, )</ID>
     <ID>CyclomaticComplexMethod:Workspace.kt$@Composable fun Workspace( vm: Maps, f: Floor, prefs: Prefs, diag: Diagnostics, draw: Boolean, home: () -&gt; Unit, settings: () -&gt; Unit, message: (String) -&gt; Unit, scan: (Wall?) -&gt; Unit, request: (() -&gt; Unit) -&gt; Unit, snackbar: SnackbarHostState, backUp: () -&gt; Unit, )</ID>
     <ID>CyclomaticComplexMethod:Workspace.kt$@Composable private fun Details( vm: Maps, f: Floor, s: Survey, prefs: Prefs, bitmap: Bitmap?, layer: Layer, alpha: Float, band: String?, backUp: () -&gt; Unit, select: (Int) -&gt; Unit, )</ID>
-    <ID>DestructuringDeclarationWithTooManyEntries:Mapping.kt$DepthWalls$(x, y, u, v)</ID>
+    <ID>DestructuringDeclarationWithTooManyEntries:DepthWalls.kt$DepthWalls$(x, y, u, v)</ID>
     <ID>FunctionNaming:MainActivity.kt$@Composable fun App(vm: Maps, prefs: Prefs)</ID>
     <ID>FunctionNaming:MainActivity.kt$@Composable fun Choices(items: List&lt;String&gt;, current: String, select: (String) -&gt; Unit)</ID>
     <ID>FunctionNaming:MainActivity.kt$@Composable fun Header(title: String, back: () -&gt; Unit, extra: @Composable RowScope.() -&gt; Unit = {})</ID>
@@ -126,7 +126,7 @@
     <ID>MagicNumber:Mapping.kt$.12f</ID>
     <ID>MagicNumber:Mapping.kt$.2f</ID>
     <ID>MagicNumber:Mapping.kt$.35f</ID>
-    <ID>MagicNumber:Mapping.kt$DepthWalls$4</ID>
+    <ID>MagicNumber:DepthWalls.kt$DepthWalls$4</ID>
     <ID>MagicNumber:Mapping.kt$Registration.Companion$.75f</ID>
     <ID>MagicNumber:Mapping.kt$Registration.Companion$1.25f</ID>
     <ID>MagicNumber:Mapping.kt$Voxels$0x1fffff</ID>

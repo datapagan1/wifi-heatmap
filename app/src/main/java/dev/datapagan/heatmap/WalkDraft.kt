@@ -1,5 +1,6 @@
 package dev.datapagan.heatmap
 
+import dev.datapagan.heatmap.walk.Registration
 import kotlinx.serialization.Serializable
 
 private const val WALK_BOUNDS_PADDING = .6f
