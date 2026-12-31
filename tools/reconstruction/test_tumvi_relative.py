@@ -94,6 +94,44 @@ class TumviRelativeTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             predict(estimate, times, imu, self.initial())
 
+    def test_both_disjoint_pair_parities_keep_timeline_and_real_missing_edges(self):
+        import numpy as np
+
+        times = EPOCH + np.arange(101, dtype=np.int64) * 10_000_000
+        imu = np.zeros((len(times), 6))
+        imu[:, 5] = 9.81
+        edge = np.eye(4)
+        edge[:3, 3] = [-0.25, 0, 0]
+        stamps = [int(x) for x in times[::25]]
+        edges = [
+            dict(
+                previous_ns=a,
+                current_ns=b,
+                transform_current_from_previous=edge.tolist() if i != 1 else None,
+            )
+            for i, (a, b) in enumerate(zip(stamps, stamps[1:]))
+        ]
+        estimate = dict(
+            schema_version=1,
+            coordinate_frame="left camera",
+            timestamps_ns=stamps,
+            camera_to_imu=np.eye(4).tolist(),
+            edges=edges,
+        )
+        for parity, expected in ((0, 2), (1, 1)):
+            prediction, counts = predict(estimate, times, imu, self.initial(), pair_parity=parity)
+            for name in counts:
+                self.assertEqual(len(prediction[name]), len(stamps))
+                self.assertEqual(counts[name]["accepted"], expected)
+                self.assertEqual(counts[name]["missing"], 4 - expected)
+                self.assertEqual(counts[name]["rejected"], 0)
+                np.testing.assert_allclose(prediction[name][-1][:3, 3], [1, 0, 0], atol=1e-10)
+            self.assertEqual(
+                sum(e["transform_current_from_previous"] is not None for e in edges), 3
+            )
+        with self.assertRaises(ValueError):
+            predict(estimate, times, imu, self.initial(), pair_parity=2)
+
     def test_initialization_rejects_future_mocap(self):
         import numpy as np
 

@@ -129,11 +129,13 @@ def world_pose(model):
     return transform
 
 
-def predict(estimate, imu_times, imu, initial):
+def predict(estimate, imu_times, imu, initial, *, pair_parity=None):
     import numpy as np
 
     if estimate.get("schema_version") != 1 or estimate.get("coordinate_frame") != "left camera":
         raise ValueError("Expected camera-only stereo estimate")
+    if pair_parity is not None and (type(pair_parity) is not int or pair_parity not in (0, 1)):
+        raise ValueError("Select even or odd camera-pair indices")
     times = estimate["timestamps_ns"]
     edges = estimate["edges"]
     if (
@@ -151,7 +153,7 @@ def predict(estimate, imu_times, imu, initial):
     counters = {name: dict(accepted=0, rejected=0, missing=0, nis=[]) for name in filters}
     result["inertial"] = [world_pose(inertial)]
     result["camera_chain"] = [world_pose(inertial)]
-    for start, end, edge in zip(times, times[1:], edges):
+    for i, (start, end, edge) in enumerate(zip(times, times[1:], edges)):
         if (edge["previous_ns"], edge["current_ns"]) != (start, end):
             raise ValueError("Visual edge timestamp mismatch")
         for dt, accel, gyro in interval_samples(imu_times, imu, start, end):
@@ -160,6 +162,8 @@ def predict(estimate, imu_times, imu, initial):
                 f.propagate(dt, accel, gyro)
         result["inertial"].append(world_pose(inertial))
         t = edge["transform_current_from_previous"]
+        if pair_parity is not None and i % 2 != pair_parity:
+            t = None  # Withheld edge, same missing-observation path as a real dropout.
         if t is not None:
             relative, covariance = camera_edge_to_imu(t, camera_to_imu, camera_cov)
         for inflation, (name, f) in zip(INFLATIONS, filters.items()):
@@ -200,7 +204,7 @@ def score(times, predictions, mocap_times, mocap):
     return scores
 
 
-def evaluate(estimate_path, imu_path, mocap_path):
+def evaluate(estimate_path, imu_path, mocap_path, *, pair_parity=None):
     files = [Path(p) for p in (estimate_path, imu_path, mocap_path)]
     hashes = [identity(p) for p in files]
     estimate = json.loads(files[0].read_text())
@@ -209,11 +213,13 @@ def evaluate(estimate_path, imu_path, mocap_path):
     first = estimate["timestamps_ns"][0]
     prefix = mocap_times <= first
     initial = initialize(imu_times, imu, mocap_times[prefix], mocap[prefix], first)
-    predictions, counters = predict(estimate, imu_times, imu, initial)
+    predictions, counters = predict(estimate, imu_times, imu, initial, pair_parity=pair_parity)
+    if pair_parity is not None:
+        del predictions["camera_chain"]  # Deliberately broken chain is not comparable.
     scores = score(estimate["timestamps_ns"], predictions, mocap_times, mocap)
     if [identity(p) for p in files] != hashes:
         raise ValueError("Source changed during replay")
-    return dict(
+    result = dict(
         source_sha256=dict(zip(("visual_estimate", "imu", "mocap"), hashes)),
         timestamps_ns=estimate["timestamps_ns"],
         initialization="Shared prefix mocap at or before first camera time only; no trajectory alignment.",
@@ -224,6 +230,20 @@ def evaluate(estimate_path, imu_path, mocap_path):
         scores=scores,
         updates=counters,
     )
+    if pair_parity is not None:
+        valid = [
+            i
+            for i, edge in enumerate(estimate["edges"])
+            if edge["transform_current_from_previous"] is not None
+        ]
+        kept = sum(i % 2 == pair_parity for i in valid)
+        result.update(
+            pair_parity=pair_parity,
+            retained_valid_edges=kept,
+            withheld_valid_edges=len(valid) - kept,
+            caveat="Disjoint retained image pairs remove direct image reuse, not all correlation; fewer updates confound comparison.",
+        )
+    return result
 
 
 def main():
@@ -232,8 +252,15 @@ def main():
     parser.add_argument("imu", type=Path)
     parser.add_argument("mocap", type=Path)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument(
+        "--pair-parity",
+        type=int,
+        choices=(0, 1),
+        help="Diagnostic: retain only even or odd adjacent pairs; run both parities",
+    )
     args = parser.parse_args()
-    args.out.write_text(json.dumps(evaluate(args.estimate, args.imu, args.mocap), indent=2) + "\n")
+    result = evaluate(args.estimate, args.imu, args.mocap, pair_parity=args.pair_parity)
+    args.out.write_text(json.dumps(result, indent=2) + "\n")
 
 
 if __name__ == "__main__":

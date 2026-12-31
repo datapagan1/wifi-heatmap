@@ -168,3 +168,70 @@ were 11.751 seconds from first to last selected timestamp.
   - Camera estimate: `a01374a13c8ca8671c333d15f45b5be1ac14be759f7b9426a5e025b6690a798f`
   - Camera score: `1fbd9d1905a24d17e87e8a253ed504350b91180daa2f988e4fe89c2bbb7bc514`
   - Relative replay: `9b3baec3534d14e0c306bc44f1dfd4a61b84c57594ce10563d4762ad6b673ace`
+
+## Disjoint-image-pair sensitivity
+
+The [ablation protocol was fixed before scores](https://github.com/datapagan1/wifi-heatmap/issues/240#issuecomment-8240979764).
+Run both parities on each of the same three camera-estimate/IMU/mocap inputs:
+
+```sh
+for parity in 0 1; do
+  python3 -m tools.reconstruction.tumvi_relative \
+    room1-visual.json mav0/imu0/data.csv mav0/mocap0/data.csv \
+    --pair-parity "$parity" --out "room1-parity${parity}.json"
+done
+```
+
+Even indices retain edges 0→1, 2→3, and so on; odd indices retain edges
+1→2, 3→4, and so on. Withheld edges take the existing missing-observation
+path, not an interpolated camera constraint. Both runs keep the full 47
+scoring timestamps, same initial state, native IMU, camera gate, illustrative
+covariance multipliers and no trajectory fit. A deliberately broken camera
+chain is omitted rather than compared to the full camera chain.
+
+This removes direct image reuse in neighboring retained edges, but does not
+make them statistically independent; scene structure, calibration and
+motion can still correlate errors. It also approximately halves update
+frequency, so this is not an isolated estimation of correlation's effect.
+
+Each table entry gives ATE RMSE / endpoint error (cm) / rotation RMSE (°),
+then accepted/rejected/missing updates. Room 3 includes its two original
+frontend dropouts. The inertial scores remain exactly the same.
+
+| Room | Covariance | Even-pair result | Updates | Odd-pair result | Updates |
+| --- | --- | --- | --- | --- | --- |
+| 1 | ×1 | 3.19 / 5.14 / 0.268 | 24/0/23 | 9.79 / 18.95 / 0.997 | 23/0/24 |
+| 1 | ×4 | 3.15 / 5.17 / 0.215 | 24/0/23 | 9.80 / 19.13 / 0.461 | 23/0/24 |
+| 1 | ×16 | 3.48 / 4.29 / 0.206 | 24/0/23 | 9.34 / 18.35 / 0.223 | 23/0/24 |
+| 2 | ×1 | 5.82 / 9.69 / 0.731 | 23/1/23 | 9.74 / 16.08 / 0.585 | 23/0/24 |
+| 2 | ×4 | 5.89 / 9.97 / 0.524 | 23/1/23 | 9.78 / 16.07 / 0.439 | 23/0/24 |
+| 2 | ×16 | 12.84 / 34.69 / 0.510 | 24/0/23 | 11.67 / 17.50 / 0.411 | 23/0/24 |
+| 3 | ×1 | 10.75 / 14.37 / 1.257 | 22/1/24 | 11.78 / 17.76 / 1.401 | 22/0/25 |
+| 3 | ×4 | 9.21 / 8.03 / 0.884 | 23/0/24 | 15.93 / 24.80 / 0.854 | 22/0/25 |
+| 3 | ×16 | 11.75 / 10.95 / 0.670 | 23/0/24 | 21.45 / 32.83 / 0.643 | 22/0/25 |
+
+In room1, retaining even pairs substantially reduces position errors versus
+the full-edge filter; the alternate parity instead worsens them. In room2
+the full ×4 run still has lower ATE and endpoint than either half-rate run.
+In room3 the even ×4/×16 runs improve endpoints relative to their full-edge
+settings but odd runs are worse. All parity runs produce 47 scored timestamps
+even with deliberate and actual missing edges. The results are sensitive to
+which measurements arrive, rather than supporting blanket decimation or
+a covariance/default choice. Study shared-image error covariance and longer
+locked sequences instead of choosing the better parity after seeing truth.
+
+No input files or parameters changed. Replaying the original evaluator without
+the parity flag produces the same baseline outputs as above; parity results
+were cross-checked against direct edge masking with the old evaluator.
+
+Parity output SHA-256 values (even, odd; same input hashes listed above):
+
+- room1:
+  - `d53a129752ead91b8920a7e263adad9514e911f25444058b2738ff80f6e05bc7`
+  - `d4c0d2a13983eb17b03c8207ba87a29bf45fc29dd9f4ade57ff30ca56d792fad`
+- room2:
+  - `5e824d7bf67c5184f6fe5f3d1933fae65d34f955872b4c9d869dabe5c4f1672c`
+  - `904e867c2bca070e7351640b9e359a7cbb9b0ebdaa20c9a883ab5bd0a48ea40f`
+- room3:
+  - `a0b01a109b16f74492453081688530c9e4623c7c4edc1fd392bcbdebd68474dc`
+  - `0b07aaeed53aa51b9ad49274fce39ba5d0f5a425f86c1965c984456c03ac85eb`
