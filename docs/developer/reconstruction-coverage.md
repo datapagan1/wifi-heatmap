@@ -142,3 +142,28 @@ Coordinates are the recorded anchor's metric frame, not a refined pose solution.
 The existing working-grid bound applies; no new recording-size cap. The
 metadata-only limit is 1 MiB. The stream is currently host-only; do not treat it
 as an Android candidate plan or automatically import it.
+
+### Android standalone reader (internal only)
+
+The Android capture package has a strict read-only reader for the same two-file
+stream. It opens only opaque document IDs enumerated from the chosen tree,
+rejects unexpected, duplicate and aliased documents, checks bounded header
+syntax (including duplicate object keys) and known RAW-only settings, matches
+source hashes and expected segment, verifies the complete native index counts,
+streams the exact row bytes and computes global/selected-band counts. The
+source hashes, selected tree entries and header hash are checked again after
+reading. Cancellation checkpoints do not impose a recording size cap.
+
+The Android reader does **not** yet independently rederive the fresh RAW frame
+selection hash or replay depth rays; selected picture and pixel counts, selection
+hash and metric grid parameters remain producer-reported. Complete-source index
+agreement is separate from recovered-source verification (which remains
+unverified). The provider snapshot is not atomic or authenticated, and the
+reader creates no floor or editable geometry. A later reconstruction envelope
+must bind both header and row digests. The reader has no user-facing action yet.
+
+The small cross-language golden in `app/src/test/resources/coverage-v2` is
+generated from the existing synthetic `reconstruction-candidate-v1.zip` capture
+by the host command with origin (-2,-2,-4), shape (16,8,16), 0.25 m cells and
+0.5 m bands. Host tests reproduce both files byte-for-byte; Android tests use the
+same capture and report, with no private recordings.

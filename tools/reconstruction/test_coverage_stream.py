@@ -5,6 +5,7 @@ import json
 import shutil
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
@@ -57,6 +58,22 @@ class CoverageTransportTest(unittest.TestCase):
             write_package(self.source, self.package, **SETTINGS)
         with self.assertRaises(ValueError):
             write_package(self.source, self.source / "forbidden", **SETTINGS)
+
+    def test_android_golden_stream_is_regenerated_from_actual_capture(self):
+        resources = Path(__file__).parents[2] / "app/src/test/resources"
+        with zipfile.ZipFile(resources / "reconstruction-candidate-v1.zip") as archive:
+            archive.extractall(self.root / "android_fixture")
+        source = self.root / "android_fixture/capture"
+        write_package(source, self.package, **{**SETTINGS, "origin": (-2.0, -2.0, -4.0)})
+        for name in ("coverage.json", "cells.csv"):
+            self.assertEqual(
+                (self.package / name).read_bytes(), (resources / "coverage-v2" / name).read_bytes()
+            )
+        band = read_package(source, self.package, 4)
+        self.assertEqual(
+            band["total_cells"], dict(surface=8, free=212, conflicting=72, unknown=1756)
+        )
+        self.assertEqual(band["band_cells"], dict(surface=0, free=36, conflicting=16, unknown=204))
 
     def test_empty_conflicts_and_band_order(self):
         data = b"0,1,1\n3,0,2\n4,1,0\n"
