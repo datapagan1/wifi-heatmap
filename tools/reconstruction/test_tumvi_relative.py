@@ -187,7 +187,11 @@ class TumviRelativeTest(unittest.TestCase):
         )
         expected, expected_counts = predict(estimate, times, imu, self.initial())
         histories = {}
-        actual, counts = predict(estimate, times, imu, self.initial(), pose_covariances=histories)
+        events = {}
+        actual, counts = predict(
+            estimate, times, imu, self.initial(), pose_covariances=histories, update_events=events
+        )
+        self.assertEqual(events, {name: ["accepted", "missing"] for name in counts})
         self.assertEqual(counts, expected_counts)
         for name in actual:
             for a, b in zip(actual[name], expected[name], strict=True):
