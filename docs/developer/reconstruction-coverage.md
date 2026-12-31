@@ -1,0 +1,100 @@
+# Spatial observation coverage (host reference)
+
+A missing wall is not necessarily a doorway. This experimental report works
+directly from native RAW depth and the tracked camera pose, independently of
+any reconstructed walls. It does not import, alter, or accept a floor plan.
+
+## Run locally
+
+Choose one anchor segment and an explicit ROI. The example uses a 5 × 5 m
+horizontal region and six 0.5 m height bands, at 0.25 m horizontal resolution.
+The origin is in that segment's recorded anchor coordinates, not latitude or
+longitude, and Y is up. Adjust the origin and shape to the survey.
+
+```sh
+python3 -m tools.reconstruction.coverage /path/to/recording /path/to/coverage.json \
+  --segment 0 --origin -2.5 0 -2.5 --shape 20 6 20 \
+  --cell-m 0.25 --band-m 0.5
+```
+
+The report must be a new local file outside the recording. It is a standalone
+research output, **not** an artifact in the Android reconstruction result
+envelope yet. No copying, network transfer, or modification of the original
+capture. The selected recording is fingerprinted before and after replay;
+the source identity includes the selected anchor segment, declared sources,
+and recovered/complete status. Fresh calibrated RAW frames only, no automatic
+fallback to smoothed or predicted depth. The replay summary separately counts
+excluded unlinked, missing-anchor and repeated/reprojected frames.
+
+## What the cells mean
+
+For each confidence-qualified nonzero depth pixel (default raw confidence
+≥128), transform its native pinhole camera ray and endpoint into the chosen
+anchor's metric frame. A surface observation marks the endpoint cell, if
+inside the ROI. Free-space evidence is from positive-length intersections of
+the measured ray with cells before the endpoint's 0.15 m axial safety margin
+(configurable); the endpoint cell itself is excluded for that ray. Rays
+crossing the ROI from outside are clipped. Neither the camera frustum nor
+unobserved space behind a depth return is evidence.
+
+Counts are deduplicated separately per cell per picture. Counts of each kind
+are retained even when both occur in the same picture. A cell can be:
+
+| State | Interpretation |
+| --- | --- |
+| Surface | One or more qualified depth endpoints, no free traversal |
+| Free | One or more qualified ray traversals, no endpoint |
+| Conflicting | Both kinds of observation, not a resolved occupancy state |
+| Unknown | Neither kind; may be unvisited, occluded or missing valid depth |
+
+These are **observations in cells**, not proof that the entire cell is
+empty/solid, a confidence probability, doorway classification, or proof of
+accurate registration. Coarse cells, pose/depth errors, moving objects and
+correlated rays can cause conflict. Do not combine separate anchor segments
+without independent registration; missing frames do not establish free space.
+A recovered recording is explicitly incomplete/unverified.
+
+## Report format v1
+
+The JSON contains origin, shape and spacing in X/Y/Z order; the grid covers
+half-open intervals `[origin, origin + shape × spacing)`. The sparse sorted
+`observed_cells` rows have fields
+`[x, y, z, surface_pictures, free_pictures]`. Omitted in-ROI cells are
+unknown, outside-ROI cells are not represented. Each Y band's exact cell and
+horizontal area totals partition the selected ROI into four states. This
+area is not a floor area estimate. Picture and native pixel counts include
+valid samples outside the ROI. Raw confidence threshold, safety margin,
+recording fingerprint, selected frame-ID digest and replay exclusions are
+included for reproducibility.
+
+The CPU reference traces every valid pixel of every selected picture, without
+a recording-duration cap. Choose a sufficiently coarse ROI; the reference
+limits the grid to two million cells to bound working memory, not source data
+size. Actual runtime, minimum useful resolution and phone performance have
+not yet been validated. Future package support, Android preview and live
+guidance must keep this distinction between observations and accepted plan
+geometry.
+
+## Tests
+
+`python3 -m unittest tools.reconstruction.test_coverage` includes corner
+ties, parallel/boundary clipping, 500 seeded ray comparisons against an
+independent per-cell slab intersection calculation, invalid confidence,
+per-picture deduplication, conflict and occluded cells, a furnished
+development home with limited viewing directions, and actual synthetic
+capture replay immutability, segment restrictions and recovered status.
+The furnished occlusion test deliberately uses one oracle depth ray;
+it is an algorithmic test, not a measured phone accuracy result.
+
+Two fixed opposing views (0° and 180°, 33 × 25 native synthetic pixels,
+development seed 11000, first route station, textured/furnished, distributed
+sparse input; ROI `(-8,0,-8)`, shape `(64,6,64)`, spacing 0.25/0.5/0.25 m)
+give this diagnostic, summed across bands:
+
+| Pictures | Valid pixels | Surface only | Free only | Conflict | Unknown |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 172 | 94 | 752 | 21 | 23,709 |
+| 2 | 352 | 179 | 1,448 | 65 | 22,884 |
+
+No model was tuned. The ROI includes areas outside the home; these raw counts
+are not room completeness, wall recall, or phone accuracy.
