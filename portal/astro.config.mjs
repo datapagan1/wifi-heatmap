@@ -46,7 +46,8 @@ export default defineConfig({
           {label: 'Error-state Kalman filter', slug: 'developer/reconstruction-eskf'},
           {label: 'TUM-VI real IMU', slug: 'developer/reconstruction-tumvi-proxy'},
           {label: 'Independent camera constraints', slug: 'developer/reconstruction-stereo-vo'},
-          {label: 'Relative camera and inertial filter', slug: 'developer/reconstruction-relative-eskf'}
+          {label: 'Relative camera and inertial filter', slug: 'developer/reconstruction-relative-eskf'},
+          {label: 'RGB-D revisits and trajectory correction', slug: 'developer/reconstruction-revisits'}
         ]}
       ]},
       {label: 'Validation', items: [{label: 'Synthetic testing', slug: 'heatmap-validation'}, {label: 'Physical protocol', slug: 'walk-validation'}, {label: 'Performance & memory trials', slug: 'performance-validation'}]}

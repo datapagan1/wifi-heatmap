@@ -40,6 +40,7 @@ for implementation locations.
 | [TUM-VI real IMU replay](reconstruction-tumvi-proxy.md) | Real calibrated motion with explicitly simulated pose proxies |
 | [Independent camera pose constraints](reconstruction-stereo-vo.md) | Calibrated stereo metric and monocular direction measurements |
 | [Relative camera and inertial pose filter](reconstruction-relative-eskf.md) | Stochastic pose clone and actual calibrated camera/IMU replay |
+| [RGB-D revisits and trajectory correction](reconstruction-revisits.md) | Locked development graph and independent local harm score |
 
 See the [physical walk protocol](../walk-validation.md) and
 [beta readiness](beta-readiness.md) for what still needs actual device evidence.
