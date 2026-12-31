@@ -19,8 +19,14 @@ permission, so it cannot reach the internet, the camera or your surveys.
 For a clean measurement, force-stop Depth trial in Android's app settings and
 open it again before each run. The result shows the process ID and the run number:
 a new ID means a fresh start, and the number restarts when the screen is rebuilt. If the app is ended during a
-run, the next start says at which step. Too little memory is then likely, but
-not certain.
+run, the next start shows the last recorded stage and, on Android 11 or
+later, the system's exit reason if a unique record matches the process and
+time. Low-memory termination, a native crash and an ambiguous signal are
+different outcomes. The last PSS/RSS sample is **not** peak memory, and a
+missing exit record does not establish why the run stopped. The report
+contains only this app's synthetic trial progress and its own exit
+metadata; no system trace or survey data is collected. Old stage-only
+markers cannot identify an exact exit record.
 
 ## What it runs
 
