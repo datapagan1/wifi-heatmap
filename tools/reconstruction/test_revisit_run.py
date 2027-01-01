@@ -168,3 +168,106 @@ class RevisitRunTest(unittest.TestCase):
         self.assertEqual(scored["before"]["scored"], 21)
         self.assertEqual(scored["revisit_verdict"]["applied"]["correct"], 1)
         self.assertEqual(scored["graph_status"], "candidate")
+
+    def test_v3_serialized_graph_to_score(self):
+        # Fabricated numeric camera schedule and truth, never publisher data.
+        try:
+            import cv2
+            import scipy
+        except ImportError:
+            self.skipTest("OpenCV/SciPy required")
+        from tools.reconstruction import revisit, revisit_graph
+
+        sequence = "freiburg3_long_office_household"
+        revision = "a" * 64
+        archive_sha, lock_sha = "1" * 64, "2" * 64
+        calibration, digest = rgbd_chain.calibration(sequence)
+        native = json.loads((self.directory / "native.json").read_bytes())
+        times = [r["rgb_ns"] for r in native]
+        policy = dict(
+            rgb_ns=times, depth_ns=times, prefix_rgb_rows=0, max_native_gap_ns=110_000_000
+        )
+        self.manifest.update(
+            sequence=sequence,
+            calibration=calibration,
+            calibration_sha256=digest,
+            archive_sha256=archive_sha,
+            source_lock_sha256=lock_sha,
+            tools_commit=revision,
+            opencv_version="5.1.0",
+            numpy_version="2.3.5",
+            timing_policy=policy,
+            implementation_sha256={
+                Path(m.__file__).name: rgbd_export.digest(m.__file__)
+                for m in (rgbd_chain, rgbd_export.rgbd_odometry, rgbd_export.stereo_vo, rgbd_export)
+            },
+        )
+        _, self.manifest_sha = self.write("manifest.json", self.manifest)
+        self.proposals["limits"] = revisit.LIMITS
+        self.proposals["source"].update(
+            manifest_sha256=self.manifest_sha,
+            calibration_sha256=digest,
+            tools_commit=revision,
+            opencv_version="5.1.0",
+            numpy_version="2.3.5",
+            implementation_sha256=rgbd_export.digest(revisit.__file__),
+        )
+        self.settings, self.settings_sha = self.write(
+            "settings.json",
+            asdict(
+                revisit_graph.Scales(
+                    0.02976214674531222, 0.0216400535163002, 0.05, 0.03490658503988659, 16.8
+                )
+            ),
+        )
+        reference = self.directory / "synthetic-reference.txt"
+        reference.write_text(
+            "".join(f"{1 + i / 10:.1f} {i / 100:.2f} 0 0 0 0 0 1\n" for i in range(201))
+        )
+        reference_sha = hashlib.sha256(reference.read_bytes()).hexdigest()
+        with (
+            patch.object(rgbd_chain, "v3_a_timing", return_value=policy),
+            patch.object(
+                revisit_score, "V3_A_LOCKS", {sequence: (archive_sha, lock_sha, reference_sha)}
+            ),
+            patch.object(revisit_score, "V3_A_SETTINGS_SHA", self.settings_sha),
+            patch.object(cv2, "__version__", "5.1.0"),
+            patch.object(self.np, "__version__", "2.3.5"),
+            patch.object(scipy, "__version__", "1.17.0"),
+        ):
+            graph_result = self.run_graph()
+            graph_result["tools_commit"] = revision
+            graph, graph_sha = self.write("graph.json", graph_result)
+            proposals, proposals_sha = self.write("revisits.json", self.proposals)
+            args = SimpleNamespace(
+                export=self.directory,
+                proposals=proposals,
+                proposals_sha256=proposals_sha,
+                settings=self.settings,
+                settings_sha256=self.settings_sha,
+                graph=graph,
+                graph_sha256=graph_sha,
+                reference=reference,
+            )
+            native_sha = self.manifest["native_report_sha256"]
+            scored = revisit_score.score_locked(
+                args, revision, self.manifest_sha, native_sha, reference_sha
+            )
+            self.assertEqual(
+                scored["original_v2_source_eligibility"], "ineligible_fixed_first_anchor"
+            )
+            self.assertEqual(scored["before"]["scored"], 21)
+            self.assertEqual(scored["revisit_verdict"]["applied"]["correct"], 1)
+            self.assertEqual(scored["graph_status"], "candidate")
+            # A changed limit must fail before reading reference even when both
+            # prediction and graph carry the same modified limit.
+            self.proposals["limits"] = dict(revisit.LIMITS, jump_share=0.11)
+            proposals, args.proposals_sha256 = self.write("revisits.json", self.proposals)
+            graph_result["recognition_limits"] = self.proposals["limits"]
+            graph_result["proposals_sha256"] = args.proposals_sha256
+            graph, args.graph_sha256 = self.write("graph.json", graph_result)
+            args.reference = self.directory / "missing.txt"
+            with self.assertRaisesRegex(ValueError, "V3 A input"):
+                revisit_score.score_locked(
+                    args, revision, self.manifest_sha, native_sha, reference_sha
+                )
