@@ -26,11 +26,39 @@ INDEX_HASHES = {
     "depth": "86757dd3c8606f940477a353915ede7143811817b2288647414fe1459ed22c14",
 }
 MAX_MEMBER_BYTES = 8 * 1024 * 1024
-FR3_SEQUENCES = (
-    "freiburg3_long_office_household",
-    "freiburg3_nostructure_texture_near_withloop",
-    "freiburg3_nostructure_notexture_near_withloop",
-)
+FR3_SEQUENCES = tuple(rgbd_chain.V3_A_SOURCES)
+V3_A_INDEX_LOCKS = {
+    FR3_SEQUENCES[0]: (
+        1483556251,
+        "9bc53b49d65090bf7fe519123a7c1d0561c53672576d781a81b63088765c15dd",
+        "7b45466238e892b8affac93f9201a75d6a679d6291f146a187fff2f3bb7e7b98",
+    ),
+    FR3_SEQUENCES[1]: (
+        781054296,
+        "57ba30b1a91beba86857813694b3852f289d8f454f923986c9128714b326b9d6",
+        "29bc8cd24bda129bd39f6ab870fc460ff427493039149c1160cb9b35b7f1f06e",
+    ),
+    FR3_SEQUENCES[2]: (
+        484772347,
+        "d6f482f364798270d8903d4f8411d72410767e2d5257880c998e2f1eff1a120d",
+        "08bd1b90d95dec5e8394f11ad7a18e62edce913a13345a4979de52964b5c737c",
+    ),
+}
+
+
+def check_v3_a_lock(lock):
+    sequence = lock["sequence"]
+    if sequence not in V3_A_INDEX_LOCKS or lock.get("timing_protocol") != rgbd_chain.V3_A:
+        raise ValueError("Unknown v3 A source policy")
+    size, rgb_sha, depth_sha = V3_A_INDEX_LOCKS[sequence]
+    _, _, nrgb, ndepth, keys, _ = rgbd_chain.V3_A_SOURCES[sequence]
+    if (
+        lock["archive_bytes"] != size
+        or lock["index_sha256"] != {"rgb": rgb_sha, "depth": depth_sha}
+        or lock["index_counts"] != {"rgb": nrgb, "depth": ndepth}
+        or lock["keyframe_count"] != keys
+    ):
+        raise ValueError("V3 A source lock differs from metadata audit")
 
 
 def checked_lock(path, expected_sha):
@@ -39,16 +67,17 @@ def checked_lock(path, expected_sha):
     if hashlib.sha256(payload).hexdigest() != expected_sha:
         raise ValueError("Unexpected source lock digest")
     lock = json.loads(payload)
+    required = {
+        "sequence",
+        "archive_sha256",
+        "archive_bytes",
+        "index_sha256",
+        "index_counts",
+        "keyframe_count",
+    }
     if (
-        set(lock)
-        != {
-            "sequence",
-            "archive_sha256",
-            "archive_bytes",
-            "index_sha256",
-            "index_counts",
-            "keyframe_count",
-        }
+        set(lock) not in (required, required | {"timing_protocol"})
+        or ("timing_protocol" in lock and lock["timing_protocol"] != rgbd_chain.V3_A)
         or lock["sequence"] not in FR3_SEQUENCES
         or set(lock["index_sha256"]) != {"rgb", "depth"}
         or set(lock["index_counts"]) != {"rgb", "depth"}
@@ -62,6 +91,8 @@ def checked_lock(path, expected_sha):
         )
     ):
         raise ValueError("Invalid fr3 camera-only source lock")
+    if "timing_protocol" in lock:
+        check_v3_a_lock(lock)
     return lock
 
 
@@ -160,7 +191,7 @@ def extract_camera_members(archive, root, index_hashes, prefix=PREFIX):
     return indexes, frames
 
 
-def native_report(rgb, depth, estimate):
+def native_report(rgb, depth, estimate, *, gap_ns=rgbd_chain.GAP_NS):
     """Retain relative-factor and timestamp provenance independently of anchored pose."""
     factors = {}
 
@@ -172,7 +203,7 @@ def native_report(rgb, depth, estimate):
         )
         return transform
 
-    rows = rgbd_chain.compose_chain(rgbd_chain.pairs(rgb, depth), record)
+    rows = rgbd_chain.compose_chain(rgbd_chain.pairs(rgb, depth), record, gap_ns=gap_ns)
     previous = None
     for row in rows:
         t = row["rgb_ns"]
@@ -227,6 +258,8 @@ def export_locked(archive, output, lock, lock_sha=None):
     sequence = lock["sequence"]
     if sequence != "freiburg1_room" and (sequence not in FR3_SEQUENCES or lock_sha is None):
         raise ValueError("Explicit pinned fr3 source lock required")
+    if "timing_protocol" in lock:
+        check_v3_a_lock(lock)
     calibration, calibration_sha = rgbd_chain.calibration(sequence)
     revision = tools_revision()
     # Keep original full-rate images temporary. Only selected keyframes and relative
@@ -238,6 +271,15 @@ def export_locked(archive, output, lock, lock_sha=None):
         )
         if {kind: len(index) for kind, index in indexes.items()} != lock["index_counts"]:
             raise ValueError("Unexpected frozen index lengths")
+
+        timing = None
+        rgb_times = tuple(indexes["rgb"])
+        if "timing_protocol" in lock:
+            if lock["timing_protocol"] != rgbd_chain.V3_A or lock_sha is None:
+                raise ValueError("Unknown or unlocked timing protocol")
+            timing = rgbd_chain.v3_a_timing(sequence, rgb_times, indexes["depth"])
+            rgb_times = rgb_times[timing["prefix_rgb_rows"] :]
+        gap_ns = rgbd_chain.GAP_NS if timing is None else timing["max_native_gap_ns"]
 
         @lru_cache(maxsize=2)
         def load(rgb_ns, depth_ns):
@@ -252,9 +294,9 @@ def export_locked(archive, output, lock, lock_sha=None):
             b_rgb, b_depth = load(b["rgb_ns"], b["depth_ns"])
             return rgbd_odometry.adjacent_factor(a_rgb, b_rgb, a_depth, b_depth, calibration)
 
-        rows = native_report(indexes["rgb"], indexes["depth"], estimate)
+        rows = native_report(rgb_times, indexes["depth"], estimate, gap_ns=gap_ns)
         key_rows = rgbd_chain.keyframe_chain(
-            rows, rgbd_chain.pairs(indexes["rgb"], indexes["depth"], keyframes=True)
+            rows, rgbd_chain.pairs(rgb_times, indexes["depth"], keyframes=True)
         )
         if len(key_rows) != lock["keyframe_count"]:
             raise ValueError("Unexpected frozen keyframe count")
@@ -300,6 +342,8 @@ def export_locked(archive, output, lock, lock_sha=None):
             )
             if lock_sha is not None:
                 manifest["source_lock_sha256"] = lock_sha
+            if timing is not None:
+                manifest["timing_policy"] = timing
             (publish / "manifest.json").write_text(
                 json.dumps(manifest, indent=2, allow_nan=False) + "\n"
             )
