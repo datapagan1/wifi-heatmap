@@ -262,6 +262,21 @@ internal suspend fun <T> whileConnectionCurrent(
     }
 }
 
+// NDT7 defines both as int64 cumulative application-level counters. optLong also accepts
+// strings/fractions, and silently returns zero for missing data.
+private fun uploadCounters(text: String): Pair<Long, Long>? {
+    val report = JSONObject(text)
+    if (!report.has("AppInfo")) return null // Optional in NDT7.
+    val info = report.getJSONObject("AppInfo")
+    fun integer(key: String) =
+        when (val value = info.get(key)) {
+            is Int -> value.toLong()
+            is Long -> value
+            else -> error("Expected an integer counter")
+        }
+    return integer("ElapsedTime") to integer("NumBytes")
+}
+
 /**
  * One ndt7 transfer of about [cap] bytes; returns Mbps. Use server-reported received bytes for
  * upload. Queued bytes are not throughput. There is no overall timeout; the caller sets one.
@@ -277,6 +292,8 @@ internal suspend fun transfer(
     var rate = 0f
     var start = 0L
     var received = 0L
+    var uploadMicros = 0L
+    var uploadBytes = 0L
     val socket =
         client.newWebSocket(
             req,
@@ -314,13 +331,21 @@ internal suspend fun transfer(
 
                 override fun onMessage(webSocket: WebSocket, text: String) {
                     if (!upload) return
-                    val info =
-                        runCatching { JSONObject(text).getJSONObject("AppInfo") }.getOrNull()
-                            ?: return
-                    val us = info.optLong("ElapsedTime")
-                    val bytes = info.optLong("NumBytes")
-                    if (us > 0 && bytes > 0) rate = bytes * 8f / us
-                    if (bytes >= cap) finish()
+                    runCatching {
+                        uploadCounters(text)?.let { (us, bytes) ->
+                            check(us >= uploadMicros && bytes >= uploadBytes && bytes <= cap)
+                            check(us != 0L || bytes == 0L)
+                            uploadMicros = us
+                            uploadBytes = bytes
+                            if (us > 0 && bytes > 0) rate = bytes * 8f / us
+                            if (bytes == cap) finish()
+                        }
+                    }
+                        .onFailure {
+                            result.completeExceptionally(
+                                IllegalStateException("Invalid upload measurement")
+                            )
+                        }
                 }
 
                 private fun finish() {

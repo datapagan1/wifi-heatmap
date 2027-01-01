@@ -83,6 +83,72 @@ class ThroughputTest {
     }
 
     @Test
+    fun malformedOrImpossibleUploadReportCannotReturnAnEarlierRate() = runBlocking {
+        withTimeout(5_000) {
+            val cap = 1_000_000L
+            val invalid =
+                listOf(
+                    """{"AppInfo":{"ElapsedTime":0,"NumBytes":1000000}}""",
+                    """{"AppInfo":{"ElapsedTime":400000,"NumBytes":1000001}}""",
+                    """{"AppInfo":{"ElapsedTime":249999,"NumBytes":1000000}}""",
+                    """{"AppInfo":{"ElapsedTime":400000,"NumBytes":749999}}""",
+                    """{"AppInfo":{"ElapsedTime":400000,"NumBytes":-1}}""",
+                    """{"AppInfo":{"ElapsedTime":400000,"NumBytes":1000000.1}}""",
+                    """{"AppInfo":{"ElapsedTime":"400000","NumBytes":1000000}}""",
+                    """{"AppInfo":{"NumBytes":1000000}}""",
+                    """{"AppInfo":null}""",
+                    """{"AppInfo":""",
+                )
+            for (bad in invalid) {
+                lateinit var socket: FakeSocket
+                val factory = FakeFactory { listener, fake, request ->
+                    socket = fake
+                    fake.onSend = {
+                        if (fake.sentBytes >= cap) {
+                            listener.onMessage(
+                                fake,
+                                """{"AppInfo":{"ElapsedTime":250000,"NumBytes":750000}}""",
+                            )
+                            listener.onMessage(fake, bad)
+                            listener.onClosing(fake, 1000, "done")
+                        }
+                    }
+                    listener.onOpen(fake, response(request))
+                }
+                val failure = runCatching { transfer(factory, request(), true, cap) }
+                assertEquals("Invalid upload measurement", failure.exceptionOrNull()?.message)
+                assertTrue(socket.cancelled)
+            }
+        }
+    }
+
+    @Test
+    fun uploadAllowsInitialZeroMeasurementAndOptionalAppInfo() = runBlocking {
+        withTimeout(5_000) {
+            val cap = 1_000_000L
+            val factory = FakeFactory { listener, fake, request ->
+                fake.onSend = {
+                    if (fake.sentBytes >= cap) {
+                        listener.onMessage(fake, """{"AppInfo":{"ElapsedTime":0,"NumBytes":0}}""")
+                        listener.onMessage(fake, """{"TCPInfo":{"ElapsedTime":10000}}""")
+                        listener.onMessage(
+                            fake,
+                            """{"AppInfo":{"ElapsedTime":250000,"NumBytes":750000}}""",
+                        )
+                        listener.onMessage(fake, """{"TCPInfo":{"ElapsedTime":260000}}""")
+                        listener.onMessage(
+                            fake,
+                            """{"AppInfo":{"ElapsedTime":400000,"NumBytes":1000000}}""",
+                        )
+                    }
+                }
+                listener.onOpen(fake, response(request))
+            }
+            assertEquals(20f, transfer(factory, request(), true, cap), .001f)
+        }
+    }
+
+    @Test
     fun timeoutAndCancellationCloseTheSocket() = runBlocking {
         withTimeout(5_000) {
             lateinit var timedOut: FakeSocket
