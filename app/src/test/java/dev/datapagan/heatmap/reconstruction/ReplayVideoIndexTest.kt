@@ -144,6 +144,21 @@ class ReplayVideoIndexTest {
     }
 
     @Test
+    fun colourSelectionChargesRetainedViewsInExactRecordBudget() {
+        val (root, source) = fixture()
+        val enough = readColourReplay(root, source, 20, 100)
+        val poses = File(root, "poses.csv").readLines().size - 1
+        val budget = enough.clips.sumOf { it.units.size + 1 } + poses + enough.selected.size
+        assertEquals(
+            enough.selected.keys,
+            readColourReplay(root, source, budget, 100).selected.keys,
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            readColourReplay(root, source, budget - 1, 100)
+        }
+    }
+
+    @Test
     fun colourSelectionDoesNotPromoteRepeatedFrameTimestamps() {
         val (root, source) = fixture()
         addPacket(root, 12)

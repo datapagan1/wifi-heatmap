@@ -22,11 +22,17 @@ internal enum class ReplayColourMatrix(val red: Double, val blue: Double) {
     BT2020(.2627, .0593),
 }
 
-internal data class ReplayColourEncoding(val matrix: ReplayColourMatrix, val limited: Boolean)
+internal data class ReplayColourEncoding(
+    val matrix: ReplayColourMatrix,
+    val limited: Boolean,
+    val assumedMatrix: Boolean = false,
+    val assumedRange: Boolean = false,
+)
 
 internal fun replayColourEncoding(standard: Int, range: Int): ReplayColourEncoding {
     val matrix =
         when (standard) {
+            0,
             MediaFormat.COLOR_STANDARD_BT601_PAL,
             MediaFormat.COLOR_STANDARD_BT601_NTSC -> ReplayColourMatrix.BT601
             MediaFormat.COLOR_STANDARD_BT709 -> ReplayColourMatrix.BT709
@@ -35,11 +41,17 @@ internal fun replayColourEncoding(standard: Int, range: Int): ReplayColourEncodi
         }
     val limited =
         when (range) {
+            0,
             MediaFormat.COLOR_RANGE_LIMITED -> true
             MediaFormat.COLOR_RANGE_FULL -> false
             else -> error("Decoder did not identify a supported colour range")
         }
-    return ReplayColourEncoding(matrix, limited)
+    return ReplayColourEncoding(
+        matrix,
+        limited,
+        assumedMatrix = standard == 0,
+        assumedRange = range == 0,
+    )
 }
 
 internal fun MediaFormat.colourEncoding(): ReplayColourEncoding {

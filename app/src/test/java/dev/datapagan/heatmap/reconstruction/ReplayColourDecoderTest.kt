@@ -15,7 +15,7 @@ class ReplayColourDecoderTest {
             .toIntArray()
 
     @Test
-    fun honoursReportedMatrixAndRangeAndRejectsUnknown() {
+    fun honoursReportedMatrixAndRangeAndMarksAbsentMetadata() {
         val limited =
             ReplayRgbConverter(
                 replayColourEncoding(
@@ -32,12 +32,20 @@ class ReplayColourDecoderTest {
             )
         assertArrayEquals(intArrayOf(16, 16, 16), rgb(full, 16, 128, 128))
         assertArrayEquals(intArrayOf(235, 235, 235), rgb(full, 235, 128, 128))
-        assertThrows(IllegalStateException::class.java) {
-            replayColourEncoding(0, MediaFormat.COLOR_RANGE_FULL)
-        }
-        assertThrows(IllegalStateException::class.java) {
-            replayColourEncoding(MediaFormat.COLOR_STANDARD_BT709, 0)
-        }
+        assertEquals(
+            ReplayColourEncoding(ReplayColourMatrix.BT601, false, assumedMatrix = true),
+            replayColourEncoding(0, MediaFormat.COLOR_RANGE_FULL),
+        )
+        assertEquals(
+            ReplayColourEncoding(ReplayColourMatrix.BT709, true, assumedRange = true),
+            replayColourEncoding(MediaFormat.COLOR_STANDARD_BT709, 0),
+        )
+        assertEquals(
+            ReplayColourEncoding(ReplayColourMatrix.BT601, true, true, true),
+            replayColourEncoding(0, 0),
+        )
+        assertThrows(IllegalStateException::class.java) { replayColourEncoding(99, 0) }
+        assertThrows(IllegalStateException::class.java) { replayColourEncoding(0, 99) }
     }
 
     @Test

@@ -131,13 +131,12 @@ class CaptureVideoDeviceTest {
     private fun checkColour(image: Image, format: MediaFormat, pixels: Long) {
         val encoding = runCatching { format.colourEncoding() }.getOrNull()
         if (encoding == null) {
-            report(
-                "No supported explicit codec colour matrix/range; learned replay refuses this output"
-            )
+            report("Unsupported codec colour metadata; learned replay refuses this output")
             return
         }
+        val started = System.nanoTime()
         val rgb = image.replayRgb(encoding, pixels * 3) {}
-        report("RGB conversion using $encoding")
+        report("RGB conversion using $encoding in ${(System.nanoTime() - started) / 1_000_000} ms")
         val stride = image.cropRect.width() * 3
         val upper = stride * MARGIN_ROWS
         val lower = rgb.size - stride * (MARGIN_ROWS + 1)

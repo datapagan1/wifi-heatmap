@@ -79,7 +79,7 @@ internal fun readColourReplay(
     }
     val route = ReplayRoute()
     val basis = levelReplayRoute(poses, route, checkpoint)
-    val selection = ColourSelection(poses, basis)
+    val selection = ColourSelection(poses, basis, maxIndexRecords - videoRecords - poses.size)
     for (clip in clips) selection.clip(clip, checkpoint)
     require(selection.views.isNotEmpty()) { "No exact registered camera pictures" }
     return ReplayColourIndex(
@@ -98,6 +98,7 @@ internal fun readColourReplay(
 private class ColourSelection(
     private val poses: Map<Long, LinkedPose>,
     private val basis: ReplayBasis,
+    private val remainingViews: Long,
 ) {
     val views = LinkedHashMap<Long, ReplayColourView>()
     private var missingPose = 0
@@ -108,7 +109,8 @@ private class ColourSelection(
     private var lastTime = 0L
     private var kept: KeptView? = null
 
-    // Decoding stays in packet order; selection follows actual strictly ordered presentation PTS.
+    // Decoding stays in packet order; selection sorts references only, bounded by charged units.
+    // The per-record byte allowance must cover this temporary reference list too.
     fun clip(index: ReplayVideoIndex, checkpoint: () -> Unit) {
         kept =
             null // Even continuous recorded routes must never form an inference group across clips.
@@ -151,6 +153,7 @@ private class ColourSelection(
             thinned++
             return
         }
+        require(views.size < remainingViews) { "Colour replay exceeds working memory budget" }
         kept = current
         views[unit.id] = ReplayColourView(unit, clipId, stretch, matrix)
     }
