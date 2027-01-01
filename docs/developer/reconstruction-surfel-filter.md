@@ -241,3 +241,41 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -m tools.evaluation.cid_sims_vi
   forward p90, strictly higher forward-within10cm and no lower reverse coverage
   than seen ≥3. Any failed condition is no gain. No thresholds are selected
   from held-out scores; no app or phone accuracy claim follows.
+
+#### Development result: no gain under the predeclared screen
+
+Claude independently [ran the exact implementation](https://github.com/datapagan1/wifi-heatmap/pull/398#pullrequestreview-6584413354)
+at `f6b24c3186f729642e5666728bf23c1ec30dcb6b99619b122afd6aec0508b379`
+on the same used CID-SIMS apartment1_2 selection. Six tests passed;
+reconstruction took about 8 s and LAS scoring about 28 s on that host.
+The reference is the original independent LAS, with no alignment fit.
+Rounded reported numbers:
+
+| Crossings | Points | Within 10 cm | 90th pct error | Laser coverage within 10 cm |
+| --- | ---: | ---: | ---: | ---: |
+| Equal, seen ≥ 2 | 13,959 | 83.6% | 16.9 cm | 24.7% |
+| Equal, seen ≥ 3 | 5,895 | 85.2% | 14.7 cm | 12.8% |
+| Corroborated, not vetoed | 10,398 | 86.3% | 12.6 cm | 21.4% |
+| Vetoed | 294 | 83.7% | 11.3 cm | 0.7% |
+| Unverified | 3,267 | 75.1% | 28.3 cm | 5.9% |
+
+The proposed subset improves forward within-10-cm precision by **2.7
+percentage points**, not the required 5; reverse coverage loses 3.3 points
+and p90 improves by 4.3 cm. It exceeds the seen ≥3 rival on both within-10-cm
+measures, but fails the first gate. The three disjoint subsets account for
+every seen ≥2 crossing (10,398 + 294 + 3,267 = 13,959).
+
+An auxiliary check on every fourth LAS point found no measurable precision
+gain from the veto over corroboration alone (both 85.6% on that subsample).
+Some poor crossings agree across views; the same-input consistency rule cannot
+identify a coherent artifact. This does not establish a reflection mechanism.
+An exploratory below-reference-height exclusion used the laser itself and
+is an oracle, not an available inference input or a valid tuning basis.
+
+**Decision:** joint development screen failed. Retain the equal TSDF baseline,
+do not adjust tolerance or promote this rule, and do not spend the untouched
+apartment2_1 evaluation on it. No held-out result exists. Preserve that recording
+for a separately frozen reconstruction method and acceptance protocol. Dot
+reviewed the code and synthetic checks; the private development source was
+not present in Dot's environment, so these real-data metrics are Claude's run.
+No production geometry or phone validation follows.
