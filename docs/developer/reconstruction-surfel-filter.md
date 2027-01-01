@@ -120,3 +120,49 @@ association overlap and low robot viewpoint limit all comparisons.
 The independent laser score is a separate step, with no spatial trimming,
 fit, or confidence fabrication. No original data or derivative geometry
 is distributed.
+
+## Exploratory covariance-weighted TSDF comparator
+
+The separate host-only command preserves the equal-weight native TSDF implementation:
+
+```sh
+OPENBLAS_NUM_THREADS=1 python3 -m tools.evaluation.weighted_tsdf /private/apartment1_2 /private/weighted-output
+```
+
+It reuses the same locked CID-SIMS frame selection, geometry, projection and valid
+depth range. Weight is inverse illustrative axial residual variance:
+`(.01 + .003z²)² + .02² + rad(.5)² (x_cam² + y_cam²)`, with observed depth
+`z` in metres and the voxel's camera-centred coordinates. The pose contribution
+assumes small isotropic translation and rotation perturbations. It does not model
+pixel reprojection uncertainty across discontinuities or cross-frame correlations.
+The information sum is not a calibrated posterior. Separate per-voxel observation
+counts gate the original zero-crossing extractor, so one heavily weighted
+observation never passes the two-frame gate. Distinct indices do not establish
+independent measurement errors.
+
+Fixed synthetic diagnostics (no selection or tuning):
+
+| Fixture | Equal weights | Inverse variance |
+| --- | ---: | ---: |
+| 2 m plane, near/far positive bias 2/15 cm | 8.50 cm median absolute error | 4.29 cm |
+| Same plane, positive bias 15/2 cm | 8.50 cm | 12.36 cm |
+| Corner and opening, no depth bias | 88.86% within 5 cm | 88.86% |
+| Corner and opening, positive bias 2/15 cm | 44.42% within 5 cm | 42.86% |
+
+The plane conditions use two forward-facing cameras at world z=0/-2 m,
+5 cm voxels, 25 cm truncation, minimum two observed frames; all retain
+100 crossings. The corner conditions use the same voxel/truncation/support
+settings, two camera positions x=±0.15 m, an exact front wall at z=2 m
+with a central opening, a right side and a rear surface at z=3 m.
+With noise-free depth, both produce 826 crossings; with biased depth, equal
+produces 986 and weighted 1,022. Precision is nearest exact bounded surface
+distance, not opening completeness. No front-opening-interior crossing in
+either toy condition. The biased corner's p90 nearest-surface error is
+8.50/12.50 cm (equal/weighted). These examples illustrate that downweighting
+range-dependent noise cannot repair unknown systematic bias, and may hurt.
+
+No public calibrated sequence or independent reference was available in this
+execution environment, so this command has not yet been evaluated on CID-SIMS.
+No production promotion or reference score alteration. The full comparative
+surfel/TSDF/voxel evaluation, geometry coverage, measured covariance,
+CPU/memory and held-out real data remain open.
