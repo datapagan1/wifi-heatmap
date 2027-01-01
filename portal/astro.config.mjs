@@ -37,6 +37,7 @@ export default defineConfig({
           {label: 'Covariance-aware surfels', slug: 'developer/reconstruction-surfel-filter'},
           {label: 'Wall proposals', slug: 'developer/reconstruction-wall-proposals'},
           {label: 'Walls from observed height', slug: 'developer/reconstruction-observed-walls'},
+          {label: 'Which way to walk', slug: 'developer/reconstruction-routes'},
           {label: 'Spatial observation coverage', slug: 'developer/reconstruction-coverage'},
           {label: 'Recorded depth to plan package', slug: 'developer/reconstruct-recording'},
           {label: 'Result envelope', slug: 'developer/reconstruction-artifacts'}
