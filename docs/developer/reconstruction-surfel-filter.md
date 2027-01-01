@@ -197,3 +197,94 @@ cases; the public-data byte check remains separate. Equal weighting stays
 the reference. No production promotion or reference score alteration.
 Held-out real data, robust rejection, geometry coverage and calibrated
 uncertainty remain open.
+
+### Development-only native-depth agreement veto
+
+[Issue #240](https://github.com/datapagan1/wifi-heatmap/issues/240) compares an
+equal-weight TSDF extracted at seen ≥2, the simpler seen ≥3 rival, and a
+subset of seen ≥2 whose crossings have corroborating depth without a free-space
+veto. This is post-processing on the **same observations** that made the TSDF;
+it is not independent validation, a covariance estimate, or a wall reconstruction.
+
+The development command accepts only the previously used, hash-locked
+CID-SIMS V6 apartment1_2 selection. A distinct apartment2_1 held-out test is
+not implemented by this command. Do not fetch or inspect its images until the
+development checks, reviewed code, source identities and protocol are frozen.
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -m tools.evaluation.cid_sims_visibility /private/apartment1_2 /private/visibility-dev
+```
+
+- Backproject all valid native pixels without the laser; snap bounds outward to
+  the 10 cm lattice then add three cells to each face. Fixed 25 cm truncation,
+  no cropped reference or adaptive settings. Linux process address-space ceiling
+  4,000,000,000 bytes; refuse if it does not fit.
+- Project crossings into native distorted depth at each selected camera pose.
+  Predicted axial depth and valid observed samples must be within 0.6–6 m.
+  For predicted depth z metres use tolerance max(0.10, 2 × (0.01 + 0.003z²)) m.
+  At the nearest projected centre inspect available native pixels in its 3×3 window.
+  Any valid pixel within tolerance confirms; only ≥5 valid pixels **all** farther
+  than predicted depth + tolerance contradict. Occlusions, invalid and
+  out-of-image evidence are unknown; there is no hole filling.
+- Require two confirming camera centres separated by ≥20 cm. Veto if two
+  contradicting centres meet the same separation, even with corroboration.
+  Consider all pairs rather than measuring from only the first centre.
+  Report conflict separately as a subset of vetoed, and unverified separately.
+- Output original crossing coordinates only, private NPY arrays and an aggregate
+  report with input hashes. `seen2`, `seen3`, `corroborated`, `vetoed`,
+  `unverified` and `conflict` are distinct labelled outputs; conflict overlaps
+  vetoed. `shared_seen3_corroborated` is the intersection of the two subset
+  methods. Do not redistribute published/derived geometry.
+- Score the development arrays with the existing independent LAS scorer.
+  The preregistered held-out gate remains +5 percentage points forward within
+  10 cm relative to seen ≥2, ≤5 points reverse coverage loss, nonincreasing
+  forward p90, strictly higher forward-within10cm and no lower reverse coverage
+  than seen ≥3. Any failed condition is no gain. No thresholds are selected
+  from held-out scores; no app or phone accuracy claim follows.
+
+#### Development result: no gain under the predeclared screen
+
+Claude independently [ran the exact implementation](https://github.com/datapagan1/wifi-heatmap/pull/398#pullrequestreview-6584413354)
+at `f6b24c3186f729642e5666728bf23c1ec30dcb6b99619b122afd6aec0508b379`
+on the same used CID-SIMS apartment1_2 selection. Six tests passed;
+reconstruction took about 8 s and LAS scoring about 28 s on that host.
+The reference is the original independent LAS, with no alignment fit.
+The [exact metric and source/output hash record](https://github.com/datapagan1/wifi-heatmap/pull/398#issuecomment-8284965755)
+pins the same 44-depth selection, original LAS SHA-256
+`8d4bf907889f9526639f7d39472840f97cc86ad05aecfd4ddffb52832465c960`,
+reconstruction report SHA-256
+`d461ee10ccea2f8582be6601b62ecf4da962125da4b33ba5647ee4530ffc061f`
+and score report SHA-256
+`da395cacc1decfa3eb13465a92ee107bc3c99220777c2e85a5fdf8000f807aa8`.
+Reverse coverage is on the deterministic stride-32 reference rows. Rounded numbers:
+
+| Crossings | Points | Within 10 cm | 90th pct error | Laser coverage within 10 cm |
+| --- | ---: | ---: | ---: | ---: |
+| Equal, seen ≥ 2 | 13,959 | 83.6% | 16.9 cm | 24.7% |
+| Equal, seen ≥ 3 | 5,895 | 85.2% | 14.7 cm | 12.8% |
+| Corroborated, not vetoed | 10,398 | 86.3% | 12.6 cm | 21.4% |
+| Vetoed | 294 | 83.7% | 11.3 cm | 0.7% |
+| Unverified | 3,267 | 75.1% | 28.3 cm | 5.9% |
+| Conflict (subset of vetoed) | 150 | 86.7% | 11.1 cm | 0.4% |
+| Shared seen ≥ 3 and corroborated | 4,769 | 87.1% | 11.8 cm | 11.4% |
+
+The proposed subset improves forward within-10-cm precision by **2.7
+percentage points**, not the required 5; reverse coverage loses 3.3 points
+and p90 improves by 4.3 cm. It exceeds the seen ≥3 rival on both within-10-cm
+measures, but fails the first gate. The three disjoint subsets account for
+every seen ≥2 crossing (10,398 + 294 + 3,267 = 13,959).
+
+An auxiliary check on every fourth LAS point found no measurable precision
+gain from the veto over corroboration alone (both 85.6% on that subsample).
+Some poor crossings agree across views; the same-input consistency rule cannot
+identify a coherent artifact. This does not establish a reflection mechanism.
+An exploratory below-reference-height exclusion used the laser itself and
+is an oracle, not an available inference input or a valid tuning basis.
+
+**Decision:** joint development screen failed. Retain the equal TSDF baseline,
+do not adjust tolerance or promote this rule, and do not spend the untouched
+apartment2_1 evaluation on it. No held-out result exists. Preserve that recording
+for a separately frozen reconstruction method and acceptance protocol. Dot
+reviewed the code and synthetic checks; the private development source was
+not present in Dot's environment, so these real-data metrics are Claude's run.
+No production geometry or phone validation follows.
