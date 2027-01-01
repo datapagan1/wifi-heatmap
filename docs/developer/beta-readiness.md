@@ -16,7 +16,7 @@ published. Scope as discussed in [#40](https://github.com/datapagan1/wifi-heatma
 | Drawn, imported and walked surveys, heatmap, 3D view, comparison | Automatic final walls from the new reconstruction. Walk & Scan keeps its marked, editable estimates |
 | Backup, restore, recovery, recording and export | Correction of the walked path |
 | Saving a reconstructed plan as a separate estimated floor, in test builds only | Splat training inside the app |
-| A rehearsed, unsigned release build | A tag, signing or publishing |
+| An installable, owner-key-signed internal test APK and a rehearsed unsigned release build | A release tag, production signing or publishing |
 
 **Known limits to state in its notes**
 
@@ -47,7 +47,25 @@ For step 4, back up first and
 [compare the signing certificates](testing-release.md#verify-and-migrate-safely). Debug builds from CI
 may each have another key, and Android then refuses the update. Do not uninstall or clear storage to
 get around that. [Repeatable test installs](testing-release.md#repeatable-internal-test-installs) avoid
-it, once the owner has set up the key; that signing job is skipped today.
+it. The owner configured the key on January 1; two successful main runs verified the same
+certificate. Prefer the verified `internal-test-apk` for repeatable test installs. This does not
+authorize replacing a differently signed existing installation.
+
+## Internal signing checkpoint (January 1)
+
+Two main runs completed every enabled check and produced the same signed APK bytes
+(package `dev.datapagan.heatmap`, version `0.1.0-debug`, version code 100). ZIP digests, embedded build commits, file checksums and actual APK signatures were checked
+independently. See [#189](https://github.com/datapagan1/wifi-heatmap/issues/189#issuecomment-8281267904).
+
+| Main run | Revision | Result |
+| --- | --- | --- |
+| [First signed build](https://github.com/datapagan1/wifi-heatmap/actions/runs/53138488611) | `ef390c7` | Owner test artifact handed off; no phone result yet |
+| [Second signed build](https://github.com/datapagan1/wifi-heatmap/actions/runs/53138799703) | `1dc2cc2` | Identical APK and certificate; CI-only changes |
+
+The second run establishes repeatable signing, not an upgrade to a distinct APK. A later
+owner-authorized signed APK must preserve a disposable floor, survey history, draft,
+images, geometry and any separate test recordings in an actual update. Never uninstall
+or clear storage to force that test. Neither run is the frozen candidate or production release.
 
 ## Evidence at the current development checkpoint
 
@@ -63,7 +81,10 @@ and record its revision, build type, version and artifact digest.
 | [#172 Android CI](https://github.com/datapagan1/wifi-heatmap/actions/runs/52659368212) and [security](https://github.com/datapagan1/wifi-heatmap/actions/runs/52659368194) | Quality, unit/UI, lint, unsigned release build, dependency controls; CodeQL was disabled. | Production signing, no known product defects, legal or distribution clearance. |
 | [#175 device checks](https://github.com/datapagan1/wifi-heatmap/actions/runs/52667866247), tested [127e2d3](https://github.com/datapagan1/wifi-heatmap/commit/127e2d317fbbe929fe7da864e536093fad212ca1db6fe652aa56eb1839b4450e) | API 29, 31, 33, 35, 37.0: real surface H.264 encode (640×360), five decoded frames and coded-row orientation/timestamp assertions; 11 tests each. | HEVC hardware, ARCore texture orientation/calibration, concurrent depth/video, device driver stalls, sustained phone performance. |
 | [#174 host checks](https://github.com/datapagan1/wifi-heatmap/actions/runs/52657875960) | Validated capture prefix, source coverage, native timestamp spans and explicit pose links; 59 Python tests. | Continuous acquisition, synchronized clocks or spatial accuracy on a phone. |
-| [#159 update rehearsal](https://github.com/datapagan1/wifi-heatmap/pull/159) | Throwaway-key update retains a floor; wrong key refused on API 29 and 37.0. | Production keys, upgrade from an actual older version or physical install. |
+| [#159](https://github.com/datapagan1/wifi-heatmap/pull/159), [#379](https://github.com/datapagan1/wifi-heatmap/pull/379), [#389 device checks](https://github.com/datapagan1/wifi-heatmap/actions/runs/53139828751) | Throwaway-key wrong-signer refusal and same-signer higher-version update on API 29 and 37.0; two saved surveys, recoverable walk, exact plan PNG and survey XYZ bytes preserved. | Production keys, older source versions, separate recordings or physical device upgrade. |
+| [#380](https://github.com/datapagan1/wifi-heatmap/pull/380) | Host accessibility regression: ping sample inspection in portrait and landscape at 200% font. | TalkBack speech, focus traversal and usability on a phone. |
+| [#381](https://github.com/datapagan1/wifi-heatmap/pull/381) and [#387](https://github.com/datapagan1/wifi-heatmap/pull/387) | Host summary of sanitized performance samples and emulator heap diagnostics. | Actual sustained phone power, heat, memory and reliability. |
+| [#388](https://github.com/datapagan1/wifi-heatmap/pull/388) | A simulated allocation refusal preserves the prior encrypted backup byte-for-byte; restored synthetic floor, image and geometry checked. | Real memory pressure or document-provider behavior. |
 
 ## Physical and owner gates
 
