@@ -88,6 +88,37 @@ class PlanAccessibilityTest {
     }
 
     @Test
+    @Config(fontScale = 2f, qualifiers = "en-rUS-w412dp-h892dp")
+    fun inspectsPingThroughAccessibilityAtLargeFontInPortrait() = inspectPing()
+
+    @Test
+    @Config(fontScale = 2f, qualifiers = "en-rUS-w892dp-h412dp-land")
+    fun inspectsPingThroughAccessibilityAtLargeFontInLandscape() = inspectPing()
+
+    private fun inspectPing() {
+        await("New survey")
+        val samples = listOf(Sample(Pt(1f, 1f), rssi = -60, ping = 35f))
+        val floor = Floor("Ping home", "Ground", surveys = listOf(Survey(samples = samples)))
+        val vm = ViewModelProvider(ui.activity)[Maps::class.java]
+        ui.runOnIdle { vm.save(floor) }
+        await(floor.name)
+        ui.onNodeWithText(floor.name).performScrollTo().performClick()
+        ui.onNodeWithText("Layers").performScrollTo().performClick()
+        ui.onNodeWithText("Ping").performScrollTo().performClick()
+        ui.onNodeWithText("Survey").performScrollTo().performClick()
+
+        move("Next reading")
+        cursorIs("Cursor at 1.00 meters, 1.00 meters. Ping 35.0 ms.")
+        val select = canvas.fetchSemanticsNode().config[SemanticsActions.OnClick]
+        ui.runOnIdle { assertTrue(requireNotNull(select.action).invoke()) }
+
+        ui.onNodeWithText("Ping 35.0 ms", substring = true).performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("Measure").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("Fit").assertIsDisplayed()
+        assertEquals(samples, vm.floors.value!!.single().surveys.single().samples)
+    }
+
+    @Test
     fun cursorActionsSelectAndCycleMeasuredPointsWithoutMeasuring() {
         await("New survey")
         val samples =
