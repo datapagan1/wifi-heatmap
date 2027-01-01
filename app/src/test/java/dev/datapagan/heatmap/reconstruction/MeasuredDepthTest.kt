@@ -27,7 +27,12 @@ class MeasuredDepthTest {
     fun theBoxSurroundsEveryCameraAndTheFloor() {
         val moved = AHEAD.copyOf().also { it[3] = -2f } // the camera stands at x = 2
         val steps = mutableListOf<Int>()
-        val (bounds, count) = depthBounds(input(frame(), frame(moved), floorY = -1f), steps::add)
+        val (bounds, count) =
+            depthBounds(
+                // The first number only counts stretches, so it may be large.
+                input(frame(), frame(moved), floorY = -1f, route = floatArrayOf(5000f, 0f, 0f)),
+                steps::add,
+            )
         assertArrayEquals(floatArrayOf(-8f, -1.1f, -8f, 10f, 1.4f, 8f), bounds, 1e-3f)
         assertEquals(2, count)
         assertEquals(listOf(1, 2), steps)
@@ -44,6 +49,7 @@ class MeasuredDepthTest {
                 input(frame(), floorY = 1e9f),
                 input(frame(), route = floatArrayOf(0f, 1f)),
                 input(frame(), route = floatArrayOf(0f, 1e9f, 0f)),
+                input(frame(), route = floatArrayOf(Float.NaN, 0f, 0f)),
                 input(frame(), route = floatArrayOf(0f, 1f, Float.NaN)),
                 input(frame(width = 3)),
                 input(frame(confidence = ByteArray(3))),

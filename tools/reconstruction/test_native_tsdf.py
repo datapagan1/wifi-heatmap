@@ -50,6 +50,7 @@ class NativeTsdfTest(unittest.TestCase):
         native.tsdf_integrate.argtypes = (
             [ctypes.c_void_p] * 3 + [ctypes.c_int] * 2 + [ctypes.c_void_p] * 2 + [f]
         )
+        native.tsdf_enough.argtypes, native.tsdf_enough.restype = [ctypes.c_void_p], f
         native.tsdf_surface.argtypes = [ctypes.c_void_p, f, ctypes.c_void_p, ctypes.c_int]
         native.tsdf_walls.argtypes = [ctypes.c_void_p, f, f, ctypes.c_void_p, ctypes.c_int] + [
             ctypes.c_void_p,
@@ -128,6 +129,26 @@ class NativeTsdfTest(unittest.TestCase):
         self.assertAlmostEqual(az, -2, delta=0.15)
         self.assertAlmostEqual(bz, -2, delta=0.15)
         self.assertGreater(abs(ax - bx), 3)
+
+    def test_more_pictures_need_more_support(self):
+        grid = self.grid((-1, 0, -3), (1, 2, 0), 0.1, 0.3)
+        self.assertAlmostEqual(self.native.tsdf_enough(grid), 0.7, 5)
+        for expected in (1, 2, 3):
+            self.integrate(grid, [2000] * (WIDTH * HEIGHT), None, camera(0, 1.2, 0, 0))
+            self.assertAlmostEqual(self.native.tsdf_enough(grid), expected, delta=0.11)
+        # One wrong picture no longer adds a surface.
+        before = self.numbers(lambda out, n: self.native.tsdf_surface(grid, 2.9, out, n))
+        self.integrate(grid, [1000] * (WIDTH * HEIGHT), None, camera(0, 1.2, 0, 0))
+        least = self.native.tsdf_enough(grid)
+        after = self.numbers(lambda out, n: self.native.tsdf_surface(grid, least, out, n))
+        self.assertGreater(len(before), 300)
+        self.assertLess(max(after[2::3]), -1.8)
+
+    def test_very_many_pictures_stay_within_the_histogram(self):
+        grid = self.grid((-0.3, 0.9, -2.3), (0.3, 1.5, -1.7), 0.1, 0.3)
+        for _ in range(1100):
+            self.integrate(grid, [2000] * (WIDTH * HEIGHT), None, camera(0, 1.2, 0, 0))
+        self.assertAlmostEqual(self.native.tsdf_enough(grid), 999.9, delta=0.1)
 
     def test_refuses_a_surface_with_too_many_points(self):
         grid = self.grid((-1, 0, -3), (1, 2, 0), 0.1, 0.3)

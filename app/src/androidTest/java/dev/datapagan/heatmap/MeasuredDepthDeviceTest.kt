@@ -33,7 +33,7 @@ class MeasuredDepthDeviceTest {
     @Test
     fun aWallTwoMetresAhead() {
         var steps = 0
-        val result = measuredDepth(EngineInput({ frames() }, 0f, route)) { steps = it }
+        val result = measuredDepth(EngineInput({ frames() }, 0f, route), least = .7f) { steps = it }
         val wall = result.walls.single()
         assertEquals(-2f, wall.a.y, .15f)
         assertEquals(-2f, wall.b.y, .15f)
@@ -41,6 +41,44 @@ class MeasuredDepthDeviceTest {
         assertTrue(wall.estimated)
         assertTrue(result.surface.size > 3000)
         assertEquals(2 * PICTURES, steps)
+        assertEquals("fixed", result.settings["min_weight_rule"])
+    }
+
+    /** The known price of the median: the ends of the wall were seen less, so they are missing. */
+    @Test
+    fun theMedianKeepsOnlyTheMiddleOfTheWall() {
+        val result = measuredDepth(EngineInput({ frames() }, 0f, route)) {}
+        val wall = result.walls.single()
+        assertEquals(2.6f, (wall.b - wall.a).length(), .3f)
+        assertEquals(0f, (wall.a.x + wall.b.x) / 2, .15f)
+        assertEquals("median", result.settings["min_weight_rule"])
+        assertEquals(5f, result.settings.getValue("min_weight").toFloat(), .2f)
+    }
+
+    @Test
+    fun theCallerCanRefuseBeforeAnyMemoryIsTaken() {
+        var readings = 0
+        var bounds = floatArrayOf()
+        val input =
+            EngineInput(
+                {
+                    readings++
+                    frames()
+                },
+                0f,
+                route,
+            )
+        assertThrows(IllegalStateException::class.java) {
+            measuredDepth(
+                input,
+                admit = {
+                    bounds = it
+                    error("No room")
+                },
+            ) {}
+        }
+        assertEquals(6, bounds.size)
+        assertEquals(1, readings)
     }
 
     @Test
