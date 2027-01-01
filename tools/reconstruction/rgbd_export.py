@@ -1,8 +1,8 @@
-"""Export the locked public TUM fr1/room development sequence for #239.
+"""Export a hash-locked public TUM RGB-D sequence for #239.
 
 Read only the two registered-image indexes and original camera PNGs; no mocap
-reference member is extracted or decoded. This command deliberately refuses any
-other archive, including the reserved fr3 held-out sequence.
+reference member is extracted or decoded. The original fr1 development lock
+remains the default; nominated fr3 sequences require an explicit pinned lock.
 """
 
 import argparse
@@ -26,6 +26,43 @@ INDEX_HASHES = {
     "depth": "86757dd3c8606f940477a353915ede7143811817b2288647414fe1459ed22c14",
 }
 MAX_MEMBER_BYTES = 8 * 1024 * 1024
+FR3_SEQUENCES = (
+    "freiburg3_long_office_household",
+    "freiburg3_nostructure_texture_near_withloop",
+    "freiburg3_nostructure_notexture_near_withloop",
+)
+
+
+def checked_lock(path, expected_sha):
+    """Validate a previously published camera-only source lock, not reference data."""
+    payload = Path(path).read_bytes()
+    if hashlib.sha256(payload).hexdigest() != expected_sha:
+        raise ValueError("Unexpected source lock digest")
+    lock = json.loads(payload)
+    if (
+        set(lock)
+        != {
+            "sequence",
+            "archive_sha256",
+            "archive_bytes",
+            "index_sha256",
+            "index_counts",
+            "keyframe_count",
+        }
+        or lock["sequence"] not in FR3_SEQUENCES
+        or set(lock["index_sha256"]) != {"rgb", "depth"}
+        or set(lock["index_counts"]) != {"rgb", "depth"}
+        or any(
+            type(x) is not str or not re.fullmatch(r"[a-f0-9]{64}", x)
+            for x in (lock["archive_sha256"], *lock["index_sha256"].values())
+        )
+        or any(
+            type(x) is not int or x <= 0
+            for x in (lock["archive_bytes"], lock["keyframe_count"], *lock["index_counts"].values())
+        )
+    ):
+        raise ValueError("Invalid fr3 camera-only source lock")
+    return lock
 
 
 def digest(path):
@@ -77,7 +114,7 @@ def index_rows(payload, kind):
     return rows
 
 
-def extract_camera_members(archive, root, index_hashes):
+def extract_camera_members(archive, root, index_hashes, prefix=PREFIX):
     """Stream only allowlisted member names to a fresh temporary directory.
 
     Avoid tar.extract, tar member paths, links, reference payloads and unbounded
@@ -92,9 +129,9 @@ def extract_camera_members(archive, root, index_hashes):
             if member.name in seen:
                 raise ValueError("Duplicate archive member")
             seen.add(member.name)
-            if not member.name.startswith(PREFIX):
+            if not member.name.startswith(prefix):
                 continue
-            name = member.name[len(PREFIX) :]
+            name = member.name[len(prefix) :]
             index = name in ("rgb.txt", "depth.txt")
             frame = re.fullmatch(r"(rgb|depth)/[0-9]+\.[0-9]{1,9}\.png", name)
             if not index and not frame:
@@ -164,22 +201,42 @@ def frame_fields(row, indexes, hashes):
 
 
 def export_fr1(archive, output):
+    return export_locked(
+        archive,
+        output,
+        {
+            "sequence": "freiburg1_room",
+            "archive_sha256": ARCHIVE_SHA256,
+            "archive_bytes": ARCHIVE_BYTES,
+            "index_sha256": INDEX_HASHES,
+            "index_counts": {"rgb": 1362, "depth": 1360},
+            "keyframe_count": 46,
+        },
+    )
+
+
+def export_locked(archive, output, lock, lock_sha=None):
     import cv2
     import numpy as np
 
     archive, output = Path(archive), Path(output)
     if output.exists():
         raise FileExistsError("Export output must not already exist")
-    if archive.stat().st_size != ARCHIVE_BYTES or digest(archive) != ARCHIVE_SHA256:
-        raise ValueError("Only the pinned public fr1/room development archive is allowed")
-    calibration, calibration_sha = rgbd_chain.calibration("freiburg1_room")
+    if archive.stat().st_size != lock["archive_bytes"] or digest(archive) != lock["archive_sha256"]:
+        raise ValueError("Archive differs from pinned camera source")
+    sequence = lock["sequence"]
+    if sequence != "freiburg1_room" and (sequence not in FR3_SEQUENCES or lock_sha is None):
+        raise ValueError("Explicit pinned fr3 source lock required")
+    calibration, calibration_sha = rgbd_chain.calibration(sequence)
     revision = tools_revision()
     # Keep original full-rate images temporary. Only selected keyframes and relative
     # provenance are published, not raw native images or reference.
-    with tempfile.TemporaryDirectory(prefix="rgbd-fr1-") as temp:
+    with tempfile.TemporaryDirectory(prefix="rgbd-tum-") as temp:
         root = Path(temp)
-        indexes, hashes = extract_camera_members(archive, root, INDEX_HASHES)
-        if tuple(map(len, (indexes["rgb"], indexes["depth"]))) != (1362, 1360):
+        indexes, hashes = extract_camera_members(
+            archive, root, lock["index_sha256"], prefix=f"rgbd_dataset_{sequence}/"
+        )
+        if {kind: len(index) for kind, index in indexes.items()} != lock["index_counts"]:
             raise ValueError("Unexpected frozen index lengths")
 
         @lru_cache(maxsize=2)
@@ -199,7 +256,7 @@ def export_fr1(archive, output):
         key_rows = rgbd_chain.keyframe_chain(
             rows, rgbd_chain.pairs(indexes["rgb"], indexes["depth"], keyframes=True)
         )
-        if len(key_rows) != 46:
+        if len(key_rows) != lock["keyframe_count"]:
             raise ValueError("Unexpected frozen keyframe count")
         for row in rows + key_rows:
             row.update(frame_fields(row, indexes, hashes))
@@ -221,9 +278,9 @@ def export_fr1(archive, output):
             native_file.write_text(json.dumps(rows, indent=2, allow_nan=False) + "\n")
             manifest = dict(
                 schema_version=1,
-                sequence="freiburg1_room",
-                archive_sha256=ARCHIVE_SHA256,
-                index_sha256=INDEX_HASHES,
+                sequence=sequence,
+                archive_sha256=lock["archive_sha256"],
+                index_sha256=lock["index_sha256"],
                 calibration=calibration,
                 calibration_sha256=calibration_sha,
                 tools_commit=revision,
@@ -241,6 +298,8 @@ def export_fr1(archive, output):
                 keyframe_files="paths relative to this manifest; original unmodified PNG bytes",
                 keyframes=key_rows,
             )
+            if lock_sha is not None:
+                manifest["source_lock_sha256"] = lock_sha
             (publish / "manifest.json").write_text(
                 json.dumps(manifest, indent=2, allow_nan=False) + "\n"
             )
@@ -254,8 +313,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--lock", type=Path)
+    parser.add_argument("--lock-sha256")
     args = parser.parse_args()
-    result = export_fr1(args.archive, args.output)
+    if (args.lock is None) != (args.lock_sha256 is None):
+        parser.error("--lock and --lock-sha256 must be supplied together")
+    if args.lock is None:
+        result = export_fr1(args.archive, args.output)
+    else:
+        lock = checked_lock(args.lock, args.lock_sha256)
+        result = export_locked(args.archive, args.output, lock, args.lock_sha256)
     print(
         json.dumps(
             {

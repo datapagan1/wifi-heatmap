@@ -22,7 +22,11 @@ def calibration(sequence):
     if sequence == "freiburg1_room":
         intrinsics = [517.3, 516.5, 318.6, 255.3]
         distortion = [0.2624, -0.9531, -0.0054, 0.0026, 1.1633]
-    elif sequence == "freiburg3_long_office_household":
+    elif sequence in (
+        "freiburg3_long_office_household",
+        "freiburg3_nostructure_texture_near_withloop",
+        "freiburg3_nostructure_notexture_near_withloop",
+    ):
         intrinsics = [535.4, 539.2, 320.1, 247.6]
         distortion = [0.0] * 5
     elif sequence == "synthetic-11000":
