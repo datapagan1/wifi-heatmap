@@ -21,6 +21,8 @@ EXPECTED = {
 }
 ALONG_M = 0.05
 HEIGHT_M = 0.10
+UPRIGHT_MARGIN_M = 0.20
+UPRIGHT_CONDITIONS = ("edge_two", "edge_all", "matched_edge_two", "matched_edge_all")
 
 
 def world_points(depth, camera, pose):
@@ -121,6 +123,11 @@ def add_view(total, points):
     total["occupied"][along[keep], height[keep]] = True
 
 
+def upright_points(points, height):
+    """Filter measured world heights, identically for strips and random controls."""
+    return points[(points[:, 1] >= UPRIGHT_MARGIN_M) & (points[:, 1] <= height - UPRIGHT_MARGIN_M)]
+
+
 def summarize(total):
     import numpy as np
 
@@ -178,7 +185,7 @@ def evaluate(seed, original):
     mapping = face_surface_ids(definition, surfaces, faces)
     accum = {
         name: [accumulator(face, definition["wall_height_m"]) for _, _, _, face in mapping]
-        for name in dropout.CONDITIONS
+        for name in (*dropout.CONDITIONS, *(f"{name}_upright" for name in UPRIGHT_CONDITIONS))
     }
     ideal_hash = hashlib.sha256()
     ambiguous = 0
@@ -193,9 +200,14 @@ def evaluate(seed, original):
         for name, source in frames.items():
             depth, camera, pose = source[i]
             points = world_points(depth, camera, pose)
-            for total, (_, _, surface, _) in zip(accum[name], mapping, strict=True):
-                keep = (depth > 0) & (membership == surface)
-                add_view(total, points[keep])
+            for idx, (_, _, surface, _) in enumerate(mapping):
+                selected_points = points[(depth > 0) & (membership == surface)]
+                add_view(accum[name][idx], selected_points)
+                if name in UPRIGHT_CONDITIONS:
+                    add_view(
+                        accum[f"{name}_upright"][idx],
+                        upright_points(selected_points, definition["wall_height_m"]),
+                    )
     if ideal_hash.hexdigest() != hashes["ideal"]:
         raise ValueError("Second ideal depth differs")
     return dict(
@@ -204,6 +216,7 @@ def evaluate(seed, original):
         measurement_sha256=hashes,
         selected_wall_indices=selected,
         ambiguous_ideal_hits=ambiguous,
+        upright_measured_height_margin_m=UPRIGHT_MARGIN_M,
         results={
             name: [
                 dict(wall=wall, face=face, **summarize(total))
@@ -212,7 +225,7 @@ def evaluate(seed, original):
             for name, values in accum.items()
         },
         code_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
-        caveat="Truth-only association, exact pose, equal per-view moments. Bins descriptive; no inferred wall extent, identity, doors, or calibrated uncertainty.",
+        caveat="Truth-only association, exact pose, equal per-view moments. Upright subset uses measured height, so noise can move points across cutoff. Bins descriptive; no inferred wall extent, identity, doors, or calibrated uncertainty.",
     )
 
 

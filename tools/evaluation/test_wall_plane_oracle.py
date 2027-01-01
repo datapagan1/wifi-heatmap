@@ -40,3 +40,10 @@ class WallPlaneOracleTest(unittest.TestCase):
             )
             mapping = oracle.face_surface_ids(d, fixture.scene(True, layout=layout), faces)
             self.assertEqual(len(mapping), sum(map(len, faces)))
+
+    def test_upright_filter_uses_measured_height_for_both_conditions(self):
+        import numpy as np
+
+        points = np.array([[0, 0.19, 0], [1, 0.20, 0], [2, 1.0, 0], [3, 2.30, 0], [4, 2.31, 0]])
+        np.testing.assert_array_equal(oracle.upright_points(points, 2.5), points[1:4])
+        self.assertEqual(len(oracle.upright_points(points[:1], 2.5)), 0)
