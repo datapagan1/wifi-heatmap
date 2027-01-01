@@ -102,9 +102,10 @@ fun WalkScreen(
     var signal by remember { mutableStateOf("Waiting for Wi-Fi") }
     var showSignal by remember { mutableStateOf(!walk.light) }
     var showField by remember { mutableStateOf(!walk.light) }
-    val ready = active && !paused && !saving && transform != null
+    var guide by remember { mutableStateOf(landmarks == null && !walk.light) }
+    val ready = active && !paused && !saving && !guide && transform != null
     SideEffect {
-        walk.collecting = !paused && !saving
+        walk.collecting = !paused && !saving && !guide
         walk.signalOverlay.enabled = showSignal
         walk.floorOverlay.radius = prefs.radius
         walk.floorOverlay.enabled = showField && transform != null
@@ -141,6 +142,11 @@ fun WalkScreen(
             )
             lastCheckpoint = now
         }
+    }
+    fun interrupt(reason: String) {
+        if (paused) return
+        checkpoint(force = true)
+        loopCheck = loopCheck.cancel(reason)
     }
     DisposableEffect(owner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -311,6 +317,7 @@ fun WalkScreen(
         if (path.isEmpty() && samples.isEmpty()) exit() else confirm = true
     }
     BackHandler { if (!saving) leave() }
+    if (guide) ScanGuide(started = paused || path.isNotEmpty()) { guide = false }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // Side by side when wide, else half the height each, so the panels never overlap.
         val wide = maxWidth > maxHeight
@@ -348,6 +355,16 @@ fun WalkScreen(
                 ) {
                     Text("Tracking report")
                 }
+                if (!walk.light)
+                    TextButton(
+                        {
+                            interrupt("scan guide opened")
+                            guide = true
+                        },
+                        enabled = !saving,
+                    ) {
+                        Text("How to scan")
+                    }
                 LoopCheckControls(
                     loopCheck,
                     walk,
@@ -510,10 +527,7 @@ fun WalkScreen(
                             )
                         FilledTonalButton(
                             {
-                                if (!paused) {
-                                    checkpoint(force = true)
-                                    loopCheck = loopCheck.cancel("walk paused")
-                                }
+                                interrupt("walk paused")
                                 paused = !paused
                             },
                             enabled = !saving,
