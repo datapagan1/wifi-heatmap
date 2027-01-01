@@ -4,14 +4,16 @@ The existing stochastic-clone ESKF propagates contiguous calibrated simulated
 IMU. A candidate is tested against its relative prediction and covariance,
 without ever updating the filter or asserting identity. Independent candidate
 covariance and known noise/prior scales are assumptions, not phone calibration.
-Missing IMU is unavailable evidence, never interpolated.
+Missing IMU is unavailable evidence, never interpolated. The synthetic start
+orientation is gravity-aligned, so roll/pitch uncertainty produces gravity
+leakage while heading uncertainty does not directly tilt gravity.
 """
 
 import argparse
 import json
 from dataclasses import dataclass
 
-from tools.reconstruction.eskf import ESKF, covariance, exp_so3, log_so3, nominal_step
+from tools.reconstruction.eskf import ESKF, covariance, exp_so3, log_so3, nominal_step, vector
 from tools.reconstruction.relative_eskf import RelativeESKF, relative_prediction
 from tools.reconstruction.stereo_vo import rigid
 
@@ -23,7 +25,8 @@ class Config:
     duration_s: float = 3.0
     dt: float = 0.02
     velocity_sigma_m_s: float = 0.2
-    attitude_sigma_deg: float = 2.0
+    tilt_sigma_deg: float = 2.0
+    heading_sigma_deg: float = 2.0
     accel_bias_sigma: float = 0.05
     gyro_bias_sigma: float = 0.003
     accel_density: float = 0.02
@@ -33,7 +36,7 @@ class Config:
 
 
 def gap_filter(model, samples, duration_s):
-    """Propagate only complete, continuous reported intervals of the declared gap."""
+    """Synthetic duration-only helper; use timed_gap_filter for timestamped evidence."""
     import math
 
     samples = list(samples)
@@ -49,6 +52,56 @@ def gap_filter(model, samples, duration_s):
     for dt, accel, gyro in samples:
         clone.propagate(dt, accel, gyro)
     return clone
+
+
+def timed_gap_filter(model, intervals, start_ns, end_ns, *, clock_verified):
+    """Require exact, ordered coverage in a shared calibrated time base.
+
+    Each interval is (start_ns, end_ns, calibrated_accel, calibrated_gyro).
+    The caller must independently verify clock alignment and sample meaning.
+    A clock declaration is not a clock calibration. No filling or reordering.
+    """
+    if (
+        clock_verified is not True
+        or type(start_ns) is not int
+        or type(end_ns) is not int
+        or not 0 <= start_ns < end_ns
+    ):
+        return None
+    samples = []
+    cursor = start_ns
+    for first, last, accel, gyro in intervals:
+        if (
+            type(first) is not int
+            or type(last) is not int
+            or first != cursor
+            or not first < last <= end_ns
+            or (last - first) / 1e9 > model.max_dt
+        ):
+            return None
+        try:
+            a, w = vector(accel), vector(gyro)
+        except (ValueError, TypeError):
+            return None
+        samples.append(((last - first) / 1e9, a, w))
+        cursor = last
+    if cursor != end_ns:
+        return None
+    return gap_filter(model, samples, (end_ns - start_ns) / 1e9)
+
+
+def initial_sigmas(config):
+    """Synthetic gravity-aligned start: x/y tilt, z heading, radians."""
+    import numpy as np
+
+    return np.array(
+        [0.2] * 3
+        + [config.velocity_sigma_m_s] * 3
+        + [np.deg2rad(config.tilt_sigma_deg)] * 2
+        + [np.deg2rad(config.heading_sigma_deg)]
+        + [config.accel_bias_sigma] * 3
+        + [config.gyro_bias_sigma] * 3
+    )
 
 
 def candidate_consistency(clone, edge, measurement_cov, gate=GATE):
@@ -89,16 +142,7 @@ def simulate(seed, config=Config()):
         raise ValueError("Use exact interval count")
     gravity = np.array([0, 0, -9.81])
     v = np.array([0.7, 0, 0])
-    sigmas = np.repeat(
-        [
-            0.2,
-            config.velocity_sigma_m_s,
-            np.deg2rad(config.attitude_sigma_deg),
-            config.accel_bias_sigma,
-            config.gyro_bias_sigma,
-        ],
-        3,
-    )
+    sigmas = initial_sigmas(config)
     model = ESKF(
         p=np.zeros(3),
         v=v,
