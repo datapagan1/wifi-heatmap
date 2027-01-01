@@ -343,7 +343,6 @@ class LearnedRecordingTest(unittest.TestCase):
         with (self.run / "poses.csv").open(newline="") as stream:
             poses = list(csv.DictReader(stream))
         poses[-1].update(anchor_qz=math.sqrt(0.5), anchor_qw=math.sqrt(0.5))
-        poses[-1].update(frame_ns=poses[-2]["frame_ns"])
         with (self.run / "poses.csv").open("w", newline="") as out:
             writer = csv.DictWriter(out, POSE_FIELDS, lineterminator="\n")
             writer.writeheader()
