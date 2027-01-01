@@ -2,6 +2,7 @@ import csv
 import errno
 import hashlib
 import json
+import math
 import shutil
 import struct
 import tempfile
@@ -238,6 +239,25 @@ class ReconstructRecordingTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Source recording changed"):
                 self.run_pipeline()
         self.assertFalse(self.output.exists())
+
+    def test_tilted_axes_are_refused(self):
+        self.planar_capture()
+        with (self.source / "poses.csv").open(newline="") as stream:
+            poses = list(csv.DictReader(stream))
+        for degrees, refused in ((0.9, False), (1.1, True), (90, True)):
+            for pose in poses:  # around z, as with the phone held upright
+                half = math.radians(degrees) / 2
+                pose.update(
+                    anchor_qx=0, anchor_qy=0, anchor_qz=math.sin(half), anchor_qw=math.cos(half)
+                )
+            write_rows(self.source / "poses.csv", POSE_FIELDS, poses)
+            if refused:
+                with self.assertRaisesRegex(ValueError, "tilted"):
+                    self.run_pipeline()
+                self.assertFalse(self.output.exists())
+            else:
+                self.run_pipeline()
+                shutil.rmtree(self.output)
 
     def test_route_never_connects_across_pause_segment_duplicate_gap_or_jump(self):
         with (self.source / "poses.csv").open(newline="") as stream:

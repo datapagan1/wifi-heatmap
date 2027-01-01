@@ -17,6 +17,11 @@ python3 -m tools.reconstruction.recording tools/fixtures/capture-v1 ./candidate 
 python3 -m tools.reconstruction.artifact verify tools/fixtures/capture-v1 ./candidate
 ```
 
+This tool and [the learned one](reconstruction-learned-depth.md) **refuse recordings made by the
+app if the phone was tilted by more than 1° when the recording began**, as it usually is: the axes
+of the recording have the same tilt, so a floor height means nothing in them. Only the app's own
+reader levels them ([#410](https://github.com/datapagan1/wifi-heatmap/issues/410)).
+
 The example is intentionally tiny and yields a partial surface with no
 supported wall faces. A new private result directory holds only
 `surface.ply`, `plan.json` and `reconstruction.json`. The PLY contains

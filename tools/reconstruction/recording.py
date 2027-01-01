@@ -9,7 +9,7 @@ import shutil
 import struct
 from pathlib import Path
 
-from tools.capture.depth_replay import depth_replay, pinhole_transforms
+from tools.capture.depth_replay import depth_replay, pinhole_transforms, rotate
 from tools.capture.reader import POSE_FIELDS, integer, read_capture, rows, transform
 from tools.reconstruction.artifact import create_manifest, source_identity, verify_manifest
 from tools.reconstruction.tsdf import TSDF, read_replay_frame, write_ply
@@ -19,11 +19,15 @@ from tools.reconstruction.wall_proposals import proposals
 # edge across unknown space. These thresholds do not estimate true motion.
 ROUTE_GAP_NS = 250_000_000
 ROUTE_STEP_M = 0.5
+MAX_TILT_DEGREES = 1.0
 
 
 def tracked_stretches(source, segment, summary):
     """Tracked camera places without a break, as lists of (pose ID, (x, y, z)). Lost tracking,
-    a time gap and a jump each start a new list."""
+    a time gap and a jump each start a new list.
+
+    The app's anchor keeps the tilt the phone had when the recording began, and a floor height
+    means nothing in tilted axes. Only the app levels them (#410), so they are refused here."""
     last_frame = last_elapsed = None
     stretches, whole = [], False
     for row in itertools.islice(
@@ -43,6 +47,8 @@ def tracked_stretches(source, segment, summary):
         ):
             whole = False
             continue
+        if rotate(anchor[3:], (0, 1, 0))[1] < math.cos(math.radians(MAX_TILT_DEGREES)):
+            raise ValueError("The recording's axes are tilted. Level them first, see #410")
         c2a, _ = pinhole_transforms(camera, anchor)
         xyz = tuple(axis[3] for axis in c2a[:3])
         if not (
