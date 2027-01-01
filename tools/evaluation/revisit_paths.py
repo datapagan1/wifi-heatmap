@@ -7,6 +7,7 @@ ineligible and this research verdict must not override that safety result.
 import argparse
 import json
 import math
+import re
 from pathlib import Path
 
 from tools.evaluation.rgbd_dev_score import pinned_bytes
@@ -35,6 +36,56 @@ SOURCES = {
         "f463c39800a81c96a7f9c08601308d6c5519c4de701f55acdf51a1a93a20221a",
     ),
 }
+
+
+SETTINGS_SHA = "e4d53e80eb3df80ea695676b97c65710736400d27c429fdcedff2877d07e11e5"
+# Exact isolated missing-depth keys from timestamp-only audit, before estimates.
+ISOLATED_MISSING = {
+    "office": (17, 1341847997814628000),
+    "textured": (50, 1341840133930328000),
+}
+
+
+def piece_coverage(name, pieces, path):
+    """Allow only the previously identified missing observation, not lost tracking."""
+    rows = pieces["rows"]
+    if len(rows) != pieces["total"]:
+        raise ValueError(f"{name}: wrong piece denominator")
+    missing = ISOLATED_MISSING.get(name)
+    omitted, unscored = [], []
+    scored = 0
+    fields = (
+        "before_translation_m",
+        "after_translation_m",
+        "before_rotation_deg",
+        "after_rotation_deg",
+    )
+    seen = set()
+    for row in rows:
+        a, b = row["first"], row["last"]
+        if not 0 <= a < b < len(path) or (a, b) in seen:
+            raise ValueError(f"{name}: invalid or duplicate piece")
+        seen.add((a, b))
+        values = [row[k] for k in fields]
+        if all(finite(v) and v >= 0 for v in values):
+            scored += 1
+            if any(not path[i]["pose_present"] or not path[i]["reference_present"] for i in (a, b)):
+                raise ValueError(f"{name}: a scored piece lacks an endpoint")
+            continue
+        if any(v is not None for v in values):
+            raise ValueError(f"{name}: partial or nonfinite piece metrics")
+        absent = [i for i in (a, b) if not path[i]["pose_present"]]
+        allowed = (
+            missing is not None
+            and absent == [missing[0]]
+            and path[missing[0]]["timestamp_ns"] == missing[1]
+            and all(path[i]["reference_present"] for i in (a, b))
+            and any(r["pose_present"] for r in path[missing[0] + 1 :])
+        )
+        (omitted if allowed else unscored).append(dict(first=a, last=b))
+    if scored != pieces["scored"]:
+        raise ValueError(f"{name}: scored piece count differs")
+    return scored > 0 and not unscored, scored > 0 and scored == len(rows), omitted, unscored
 
 
 def finite(value):
@@ -107,7 +158,7 @@ def inspect(name, report):
     no_false = accepted["false"] == 0
     accepted_truth_coverage = accepted["unscored"] * 10 <= accepted_total
     pieces = report["fixed_reference_arc_pieces"]
-    complete = pieces["total"] > 0 and pieces["scored"] == pieces["total"]
+    complete, strict_complete, omitted, unscored = piece_coverage(name, pieces, paths[0])
     pos, angle = pieces["translation_m"], pieces["rotation_deg"]
     harm = report["absolute_harm"]
     absolute, endpoint = harm["position_m"], harm["endpoint"]
@@ -155,7 +206,9 @@ def inspect(name, report):
         estimated_coverage_before=before["scored"],
         estimated_coverage_after=after["scored"],
         v3_research_pass=v3_pass,
-        v2_strict_piece_no_harm=complete
+        exempt_missing_observation_pieces=omitted,
+        other_unscored_pieces=unscored,
+        v2_strict_piece_no_harm=strict_complete
         and at_most(pos["max_piece_harm"], 0.01)
         and at_most(angle["max_piece_harm"], 0.5),
         original_v2_source_eligibility="ineligible_fixed_first_anchor",
@@ -163,12 +216,29 @@ def inspect(name, report):
     )
 
 
-def evaluate(reports):
+def evaluate(reports, tools_commit):
     if set(reports) != set(SOURCES):
         raise ValueError("Both primary sequences and the stress sequence are required")
+    if not re.fullmatch(r"[a-f0-9]{40}|[a-f0-9]{64}", tools_commit):
+        raise ValueError("Invalid frozen tools commit")
+    scorer_hashes = {r["implementation_sha256"] for r in reports.values()}
+    if (
+        len(scorer_hashes) != 1
+        or not re.fullmatch(r"[a-f0-9]{64}", next(iter(scorer_hashes)))
+        or any(
+            r["settings_sha256"] != SETTINGS_SHA
+            or r["tools_commit"] != tools_commit
+            or r["graph_tools_commit"] != tools_commit
+            for r in reports.values()
+        )
+    ):
+        raise ValueError("Score reports differ from signed settings or frozen tools")
     results = {name: inspect(name, reports[name]) for name in SOURCES}
     return dict(
         sequences=results,
+        tools_commit=tools_commit,
+        settings_sha256=SETTINGS_SHA,
+        scorer_sha256=next(iter(scorer_hashes)),
         research_pass=all(row["v3_research_pass"] for row in results.values()),
         automatic_application_authorized=False,
         original_v2_pass=False,
@@ -181,13 +251,14 @@ def main():
         parser.add_argument(name, type=Path)
         parser.add_argument(f"{name}_sha256")
     parser.add_argument("output", type=Path)
+    parser.add_argument("--tools-commit", required=True)
     args = parser.parse_args()
     digests = {name: getattr(args, f"{name}_sha256") for name in SOURCES}
     reports = {
         name: json.loads(pinned_bytes(getattr(args, name), digest))
         for name, digest in digests.items()
     }
-    result = evaluate(reports)
+    result = evaluate(reports, args.tools_commit)
     result["score_sha256"] = digests
     with args.output.open("x", encoding="utf-8") as stream:
         json.dump(result, stream, indent=2, allow_nan=False)
