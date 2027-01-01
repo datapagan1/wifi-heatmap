@@ -52,6 +52,7 @@ geometry, doors and homes never used before still have to be tested.
 | [Learned depth for phones](reconstruction-learned-depth.md) | Exporting the network that the depth trial app measures |
 | [Covariance-aware surfels](reconstruction-surfel-filter.md) | Point fusion uncertainty and shared pose error |
 | [Wall-face proposals](reconstruction-wall-proposals.md) | Estimated metric walls with opening/route constraints |
+| [Which way to walk](reconstruction-routes.md) | Simulated routes and viewing directions with the app's wall finder |
 | [Walls from observed height](reconstruction-observed-walls.md) | Wall candidates for furnished rooms, using rays that see past them |
 | [Independent spatial observation coverage](reconstruction-coverage.md) | Raw ray/endpoint support and unknown area within an explicit ROI |
 | [Recorded depth to plan package](reconstruct-recording.md) | End-to-end measured-depth candidate generation |

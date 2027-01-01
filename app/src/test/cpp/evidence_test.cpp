@@ -3,10 +3,12 @@
 #include <array>
 #include <cassert>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <map>
 #include <random>
+#include <string>
 #include <utility>
 #include <vector>
 std::vector<float> extractEvidence(const std::vector<float>& cells, const std::vector<float>& path);
@@ -24,8 +26,9 @@ struct Setup {
     int furniture;
     float noise, dropout, drift;
     const char* name;
-    float smooth = 0;
-};  // smooth: error of a second, blurred image
+    float smooth = 0;       // error of a second, blurred image
+    bool sideways = false;  // depth only from sideways movement
+};
 
 float len(P a, P b) { return std::hypot(b.x - a.x, b.y - a.y); }
 float away(P q, const Seg& s) {
@@ -40,8 +43,20 @@ bool cuts(const Seg& s, const Seg& t) {
            side(t.a, t.b, s.a) * side(t.a, t.b, s.b) < 0;
 }
 
+struct Step {
+    P at;
+    float yaw, heading;
+    int stretch;
+};
+struct Route {
+    std::vector<Step> steps;
+    size_t planned = 0;  // steps, including those that furniture blocks
+};
+enum class Walk : std::uint8_t { kMiddle, kCorners, kAround };
+
 struct Home {
     std::mt19937 rng;
+    std::vector<std::array<P, 2>> floors;  // of each room, in walking order
     std::vector<Seg> walls, all;
     std::vector<P> way, doors;
     std::map<std::pair<int, int>, std::array<float, 9>> grid[2];  // raw and smoothed depth
@@ -75,6 +90,9 @@ struct Home {
         auto mid = [&](int i, bool up) {
             return P{(x[size_t(i)] + x[size_t(i) + 1]) / 2, up ? (m + top) / 2 : m / 2};
         };
+        for (int i = 0; i < n; ++i) floors.push_back({{{x[size_t(i)], 0}, {x[size_t(i) + 1], m}}});
+        for (int i = n - 1; i >= 0; --i)
+            floors.push_back({{{x[size_t(i)], m}, {x[size_t(i) + 1], top}}});
         way = {mid(0, false)};
         for (int i = 1; i < n; ++i) {
             way.push_back(low[size_t(i) - 1]);
@@ -120,6 +138,71 @@ struct Home {
             for (size_t i = 0; i < 4; ++i) all.push_back({box[i], box[(i + 1) % 4], h});
         }
     }
+    bool blocked(P p) const {
+        for (size_t i = walls.size(); i + 4 <= all.size(); i += 4) {
+            bool in = true;
+            for (size_t j = i; j < i + 4; ++j) {
+                if (away(p, all[j]) < .25f) return true;
+                in = in && side(all[j].a, all[j].b, p) * side(all[i].a, all[i].b, p) > 0;
+            }
+            if (in) return true;
+        }
+        return false;
+    }
+    // Through the middle of every room, from corner to corner, or around it 1 m from the walls. The
+    // camera faces the nearest wall, or looks ahead and sweeps to both sides. For turn(t) homes.
+    Route route(Walk walk, bool face, float t) const {
+        std::vector<P> line;
+        for (size_t k = 0; k < floors.size(); ++k) {
+            const auto [lo, hi] = floors[k];
+            const float in = std::min({1.f, (hi.x - lo.x) / 2 - .2f, (hi.y - lo.y) / 2 - .2f});
+            const std::array<P, 4> c{{{lo.x + in, lo.y + in},
+                                      {hi.x - in, lo.y + in},
+                                      {hi.x - in, hi.y - in},
+                                      {lo.x + in, hi.y - in}}};
+            const P middle = way[2 * k];
+            line.push_back(middle);
+            if (walk == Walk::kAround)
+                line.insert(line.end(), {c[0], c[1], c[2], c[3], c[0], middle});
+            if (walk == Walk::kCorners) line.insert(line.end(), {c[0], c[2], c[1], c[3], middle});
+            line.push_back(way[2 * k + 1]);
+        }
+        line.push_back(way.back());
+        Route out;
+        int stretch = 0;
+        bool gap = false;
+        for (size_t i = 1; i < line.size(); ++i) {
+            const P a = line[i - 1], go{line[i].x - a.x, line[i].y - a.y};
+            const int n = std::max(1, int(len(a, line[i]) / .08f));
+            for (int k = 0; k < n; ++k) {
+                const float part = float(k) / float(n), heading = std::atan2(go.y, go.x);
+                const P at{a.x + go.x * part, a.y + go.y * part};
+                float yaw = heading + 1.3f * std::sin(float(out.planned) * .12f);
+                ++out.planned;
+                // Nobody walks through furniture. The way around it is left out.
+                if (blocked(at)) {
+                    gap = true;
+                    continue;
+                }
+                if (face) {
+                    const auto near = *std::min_element(
+                        walls.begin(), walls.end(),
+                        [&](const Seg& v, const Seg& w) { return away(at, v) < away(at, w); });
+                    const P d{near.b.x - near.a.x, near.b.y - near.a.y};
+                    const float s = side(near.a, near.b, at) > 0 ? 1 : -1;
+                    yaw = std::atan2(-d.x * s, d.y * s);
+                }
+                stretch += gap;
+                gap = false;
+                out.steps.push_back({{at.x * std::cos(t) - at.y * std::sin(t),
+                                      at.x * std::sin(t) + at.y * std::cos(t)},
+                                     yaw + t,
+                                     heading + t,
+                                     stretch});
+            }
+        }
+        return out;
+    }
     void turn(float t) {
         auto f = [&](P p) {
             return P{p.x * std::cos(t) - p.y * std::sin(t), p.x * std::sin(t) + p.y * std::cos(t)};
@@ -134,19 +217,29 @@ struct Home {
     }
     // The camera looks ahead and sweeps to both sides. Each image counts once per cell, see #198.
     void scan(const Setup& o) {
-        const auto route = steps();
+        const auto way = steps();
+        std::vector<Step> route;
+        for (size_t k = 0; k < way.size(); ++k) {
+            const P eye = way[k], next = way[(k + 3) % way.size()];
+            const float heading = std::atan2(next.y - eye.y, next.x - eye.x);
+            route.push_back({eye, heading + 1.3f * std::sin(float(k) * .12f), heading,
+                             k > way.size() / 2 ? 1 : 0});
+        }
+        scan(o, route, route.size());
+    }
+    // Takes [images], walking the route again if it is shorter.
+    void scan(const Setup& o, const std::vector<Step>& route, size_t images) {
         P slip{0, 0};
         float twist = 0;
         constexpr int across = 32, down = 18;
-        for (size_t k = 0; k < route.size(); ++k) {
-            const P eye = route[k], next = route[(k + 3) % route.size()];
-            const float yaw =
-                std::atan2(next.y - eye.y, next.x - eye.x) + 1.3f * std::sin(float(k) * .12f);
+        for (size_t k = 0; k < images; ++k) {
+            const auto [eye, yaw, heading, stretch] = route[k % route.size()];
             slip.x += normal(o.drift * .004f);
             slip.y += normal(o.drift * .004f);
             twist += normal(o.drift * .0015f);
             const P seen{eye.x + slip.x, eye.y + slip.y};
-            path.insert(path.end(), {float(k > route.size() / 2 ? 1 : 0), seen.x, seen.y});
+            path.insert(path.end(),
+                        {float(stretch + 1000 * int(k / route.size())), seen.x, seen.y});
             std::vector<float> exact(size_t(across) * size_t(down));
             for (const bool smooth : {false, true}) {
                 if (smooth && o.smooth <= 0) continue;
@@ -160,6 +253,9 @@ struct Home {
                         w = {uniform(-.35f, .35f), uniform(-.35f, .35f), uniform(0, 2 * kPi)};
                 for (int i = 0; i < across; ++i) {
                     const float turn = (float(i) / (across - 1) - .5f) * 1.1f, t = yaw + turn;
+                    const float drop = o.sideways
+                                           ? 1 - (1 - o.dropout) * std::abs(std::sin(t - heading))
+                                           : o.dropout;
                     const P d{std::cos(t), std::sin(t)},
                         e{std::cos(t + twist), std::sin(t + twist)};
                     std::vector<std::pair<float, float>> ahead;  // range, height
@@ -196,7 +292,7 @@ struct Home {
                             r *= 1 + bias;
                             r += normal(o.noise * r * r / 3);
                         }
-                        if (r < .25f || r > 3 || (!smooth && uniform(0, 1) < o.dropout)) continue;
+                        if (r < .25f || r > 3 || (!smooth && uniform(0, 1) < drop)) continue;
                         auto cell = [&](float n) {
                             return std::pair{int(std::floor((seen.x + e.x * n) / .05f)),
                                              int(std::floor((seen.y + e.y * n) / .05f))};
@@ -365,11 +461,81 @@ void walkedPath() {
                std::min(stood[j + 1], stood[j + 3]) > 2);
 }
 
+// How much wall do other routes and viewing directions find? One line for each home, then the
+// means. Every route gets as many images as one round along the walls, see #407.
+void routes(unsigned from, unsigned count) {
+    const Setup setups[] = {
+        {15, .03f, .3f, 0, "30%-missing"},       {15, .03f, .3f, 0, "sideways", 0, true},
+        {15, .03f, .7f, 0, "70%-missing"},       {15, .06f, .97f, 0, "97%-missing", .05f},
+        {15, .06f, 1, 0, "smoothed-only", .05f}, {15, .03f, .3f, 1, "drift"}};
+    const char* names[] = {"middle", "corners", "around"};
+    std::puts(
+        "seed,depth,route,view,images,route_steps,blocked_steps,stretches,cells,seen,found,false,"
+        "crossing,doors_shut,doors");
+    for (const auto& o : setups)
+        for (const auto walk : {Walk::kMiddle, Walk::kCorners, Walk::kAround})
+            for (const bool face : {false, true}) {
+                Score sum{};
+                float finished = 0;
+                size_t doors = 0;
+                for (unsigned seed = from; seed < from + count; ++seed) {
+                    Home home(seed);
+                    home.rooms();
+                    home.furnish(o.furniture);
+                    const float t = home.uniform(0, kPi / 2);
+                    const size_t images = home.route(Walk::kAround, true, t).steps.size();
+                    const auto route = home.route(walk, face, t);
+                    home.turn(t);
+                    home.scan(o, route.steps, images);
+                    const auto s = score(home, o.drift > 0 ? .3f : .2f);
+                    std::printf("%u,%s,%s,%s,%zu,%zu,%zu,%d,%zu,%.4f,%.4f,%.4f,%d,%d,%zu\n", seed,
+                                o.name, names[int(walk)], face ? "wall" : "sweep", images,
+                                route.steps.size(), route.planned - route.steps.size(),
+                                route.steps.back().stretch + 1, home.cells().size() / 11, s.seen,
+                                s.found, s.wrong, s.crossed, s.shut, home.doors.size());
+                    sum.seen += s.seen;
+                    sum.found += s.found;
+                    sum.wrong += s.wrong;
+                    sum.crossed += s.crossed;
+                    sum.shut += s.shut;
+                    doors += home.doors.size();
+                    finished += images >= route.steps.size() ? 1 : 0;
+                }
+                const float n = float(count) / 100;
+                std::printf(
+                    "# %-13s %-7s %-5s seen %.1f%% found %.1f%% false %.1f%% crossing %d "
+                    "doors shut %d of %zu finished in %.0f%% of homes\n",
+                    o.name, names[int(walk)], face ? "wall" : "sweep", sum.seen / n, sum.found / n,
+                    sum.wrong / n, sum.crossed, sum.shut, doors, finished / n);
+            }
+}
+
+// Steps are only missing where furniture is, and a new stretch starts there.
+void routeStretches() {
+    Home home(1001);
+    home.rooms();
+    home.furnish(15);
+    for (const auto walk : {Walk::kMiddle, Walk::kCorners, Walk::kAround}) {
+        const auto route = home.route(walk, false, 0);
+        assert(walk == Walk::kMiddle ? route.steps.size() == route.planned
+                                     : route.steps.back().stretch > 0);
+        for (size_t i = 1; i < route.steps.size(); ++i) {
+            const auto &a = route.steps[i - 1], &b = route.steps[i];
+            assert(!home.blocked(b.at) && (a.stretch != b.stretch || len(a.at, b.at) < .2f));
+        }
+    }
+}
+
 int main(int argc, char** argv) {
+    if (argc == 4 && std::string(argv[1]) == "routes") {
+        routes(unsigned(std::atoi(argv[2])), unsigned(std::atoi(argv[3])));
+        return 0;
+    }
     const unsigned from = argc > 1 ? unsigned(std::atoi(argv[1])) : 500,
                    count = argc > 2 ? unsigned(std::atoi(argv[2])) : 4;
     shapes();
     walkedPath();
+    routeStretches();
     assert(extractEvidence(wall(true), {}).empty());
     assert(extractEvidence({}, {}).empty() &&
            extractEvidence({NAN, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1}, {0, 0, 0}).empty());
