@@ -123,8 +123,13 @@ internal class DepthGapRun(val restartEnabled: Boolean) {
     private var observed = 0L
     private var losses = 0
     private var trackingLost = false
-    private var attempt: GapSample? = null
-    private var outcome = "Not attempted"
+    private var seenTracking = false
+    private var initialUntracked = false
+    private var lossesAfterMark = 0
+    private var mark: GapSample? = null
+    private var markedGapMs = 0L
+    private var markedDisplacement = 0.0
+    private var outcome = "Qualifying gap not observed"
     private var after: GapSample? = null
     private var restoredDepthAt: Long? = null
     private var errors = 0
@@ -141,7 +146,11 @@ internal class DepthGapRun(val restartEnabled: Boolean) {
 
     /** Do not extend continuous tracked spans through a pause or failed camera update. */
     fun interruption() {
-        if (!trackingLost) losses++
+        if (!seenTracking) initialUntracked = true
+        else if (!trackingLost) {
+            losses++
+            if (mark != null) lossesAfterMark++
+        }
         trackingLost = true
         previous = null
         firstMissing = null
@@ -160,10 +169,11 @@ internal class DepthGapRun(val restartEnabled: Boolean) {
             return false
         }
         trackingLost = false
+        seenTracking = true
         if (raw == GapDepth.FRESH || smooth == GapDepth.FRESH) timestamps.admittedAt = time
         val sample = GapSample(time, pose, raw, smooth)
         record(sample)
-        recordAfterRestart(sample)
+        recordAfterMark(sample)
         return shouldRestart(sample)
     }
 
@@ -188,8 +198,8 @@ internal class DepthGapRun(val restartEnabled: Boolean) {
         } else firstNoFresh = null
     }
 
-    private fun recordAfterRestart(sample: GapSample) {
-        val started = attempt ?: return
+    private fun recordAfterMark(sample: GapSample) {
+        val started = mark ?: return
         if (sample.time <= started.time) return
         if (after == null) after = sample
         if (
@@ -210,16 +220,18 @@ internal class DepthGapRun(val restartEnabled: Boolean) {
         val qualifies =
             sample.time - first.time >= RESTART_AFTER_MS &&
                 first.pose.horizontal(sample.pose) >= RESTART_DISPLACEMENT_M
-        val trigger = restartEnabled && attempt == null && qualifies
-        if (trigger) {
-            attempt = sample
-            outcome = "Requested"
+        val newlyMarked = mark == null && qualifies
+        if (newlyMarked) {
+            mark = sample
+            markedGapMs = sample.time - first.time
+            markedDisplacement = first.pose.horizontal(sample.pose)
+            outcome = if (restartEnabled) "Requested" else "Not restarted (control)"
         }
-        return trigger
+        return newlyMarked && restartEnabled
     }
 
     fun restartResult(result: String) {
-        check(attempt != null)
+        check(restartEnabled && mark != null)
         outcome = result
     }
 
@@ -230,6 +242,10 @@ internal class DepthGapRun(val restartEnabled: Boolean) {
             "Tracked sampled time: ${seconds(observed)}; " +
                 "tracking interruptions: $losses; camera errors: $errors"
         )
+        appendLine(
+            "Initial untracked callbacks: " + if (initialUntracked) "Observed" else "Not observed"
+        )
+        if (!seenTracking) appendLine("No usable tracked callback observed")
         for ((label, counts) in listOf("Raw" to rawCounts, "Smoothed" to smoothCounts)) {
             appendLine(
                 "$label: " +
@@ -250,30 +266,40 @@ internal class DepthGapRun(val restartEnabled: Boolean) {
                 else "%.3f".format(Locale.ROOT, lightSum / lightSamples)
         )
         appendLine("Restart: $outcome")
-        val before = attempt
-        if (before != null) {
-            val next = after
-            appendLine(
-                "Both sources fresh after restart: " +
-                    (restoredDepthAt?.let { seconds(it - before.time) } ?: "Not observed")
-            )
-            if (next != null) {
-                appendLine(
-                    "First subsequent tracked pose: ${seconds(next.time - before.time)}, " +
-                        "%.3f m, %.2f degrees"
-                            .format(
-                                Locale.ROOT,
-                                before.pose.distance(next.pose),
-                                before.pose.rotation(next.pose),
-                            )
-                )
-            } else appendLine("No subsequent tracked pose")
-        }
+        reportMark(this)
         append(
             "Timing covers sampled tracked callbacks only. Pose change includes real movement; " +
                 "anchor continuity not verified. No images or coordinates saved."
         )
     }
 
-    private fun seconds(ms: Long) = "%.3f s".format(Locale.ROOT, ms / MS_PER_SECOND)
+    private fun reportMark(out: StringBuilder): Unit =
+        with(out) {
+            val before = mark
+            if (before != null) {
+                val next = after
+                appendLine(
+                    "Qualifying joint gap marked: ${seconds(markedGapMs)}, " +
+                        "%.3f m estimated displacement".format(Locale.ROOT, markedDisplacement)
+                )
+                appendLine("Tracking interruptions after mark: $lossesAfterMark")
+                appendLine(
+                    "Both sources fresh after mark: " +
+                        (restoredDepthAt?.let { seconds(it - before.time) } ?: "Not observed")
+                )
+                if (next != null) {
+                    appendLine(
+                        "First subsequent tracked pose: ${seconds(next.time - before.time)}, " +
+                            "%.3f m, %.2f degrees"
+                                .format(
+                                    Locale.ROOT,
+                                    before.pose.distance(next.pose),
+                                    before.pose.rotation(next.pose),
+                                )
+                    )
+                } else appendLine("No subsequent tracked pose")
+            }
+        }
 }
+
+private fun seconds(ms: Long) = "%.3f s".format(Locale.ROOT, ms / MS_PER_SECOND)

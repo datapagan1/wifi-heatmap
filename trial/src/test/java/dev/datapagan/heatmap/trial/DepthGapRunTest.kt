@@ -19,7 +19,7 @@ class DepthGapRunTest {
         run.restartResult("Restored mode")
         for (t in 5_100L..9_000L step 100) assertFalse(run.missing(t, t / 4_000.0))
         assertFalse(run.observe(9_100, pose(2.5), GapDepth.FRESH, GapDepth.FRESH))
-        assertTrue(run.report("test").contains("Both sources fresh after restart: 4.100 s"))
+        assertTrue(run.report("test").contains("Both sources fresh after mark: 4.100 s"))
     }
 
     @Test
@@ -32,6 +32,27 @@ class DepthGapRunTest {
             assertFalse(stationary.missing(t, 0.0))
             if (t % 4_000 == 0L) interrupted.interruption()
             assertFalse(interrupted.missing(t, t / 1_000.0))
+        }
+    }
+
+    @Test
+    fun identicalSequencesMarkAndMeasureBothArmsWithoutFalseStartupLoss() {
+        for (experimental in listOf(false, true)) {
+            val run = DepthGapRun(experimental)
+            repeat(3) { run.interruption() }
+            for (t in 0L until 5_000L step 100) assertFalse(run.missing(t, t / 4_000.0))
+            assertEquals(experimental, run.missing(5_000, 1.25))
+            if (experimental) run.restartResult("Restored mode")
+            repeat(5) { run.interruption() }
+            for (t in 6_000L..9_000L step 100) assertFalse(run.missing(t, t / 4_000.0))
+            assertFalse(run.observe(9_100, pose(2.5), GapDepth.FRESH, GapDepth.FRESH))
+            val report = run.report("test")
+            assertTrue(report.contains("Initial untracked callbacks: Observed"))
+            assertTrue(report.contains("tracking interruptions: 1;"))
+            assertTrue(report.contains("Tracking interruptions after mark: 1"))
+            assertTrue(report.contains("Both sources fresh after mark: 4.100 s"))
+            assertTrue(report.contains("First subsequent tracked pose: 1.000 s"))
+            if (!experimental) assertTrue(report.contains("Not restarted (control)"))
         }
     }
 

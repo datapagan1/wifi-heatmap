@@ -138,9 +138,11 @@ class DepthGapActivity : Activity() {
             packageManager.getPackageInfo("com.google.ar.core", 0).versionName
         }
             .getOrNull()
+        val trial = packageManager.getPackageInfo(packageName, 0).versionName
         result.text =
             run.report(
-                "Depth gaps · ${Build.MODEL} · Android ${Build.VERSION.RELEASE} · ARCore ${version ?: "-"}"
+                "Depth gaps · ${Build.MODEL} · Android ${Build.VERSION.RELEASE} · " +
+                    "trial $trial · ARCore ${version ?: "-"}"
             ) + "\nReturn to the main trial screen and reopen Depth gaps for the other run."
         controlsEnabled(false)
     }

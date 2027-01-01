@@ -102,7 +102,12 @@ stops the run.
 This isolated diagnostic compares a control walk with an experimental depth-mode
 toggle after at least five seconds of simultaneous raw and smoothed
 `NotYetAvailable` and at least one metre of estimated horizontal displacement
-during uninterrupted sampled tracking. Use a fresh screen/session for each mode.
+during uninterrupted sampled tracking. Both modes mark the same qualifying
+moment and report time until both streams are fresh, the next tracked pose and
+post-mark tracking interruptions; only the experimental mode toggles. Use a
+fresh screen/session for every run. Compare control, experimental, control on
+the same ordinary route; without a qualifying control gap no comparison is
+possible. Initial untracked callbacks are separate from tracking losses.
 The same shared 350 ms interval after fresh admission is used in both modes;
 misses retry on the next new tracked camera frame. Old images, missing confidence,
 resource exhaustion and other errors are counted separately.
