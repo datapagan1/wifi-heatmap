@@ -34,9 +34,15 @@ Summarize one complete or partial run offline with
 elapsed time from first query start to last query end, build type, collection mode, sampled memory and thermal
 peaks, battery drop in percentage points and cumulative HWUI counter changes. The maximum
 sampled UI p95 is the highest reported snapshot, not a percentile over the entire run. Missing metrics
-are `null`. One sample cannot establish a change. Charging, unknown power or missing battery
-values invalidate the battery comparison. A gap, reset or inconsistent frame count invalidates
-both frame deltas. Keep partial runs labelled as such. A summary alone cannot establish that
+are `null`. One sample cannot establish a change. A powered sample, unknown power state or
+missing battery value invalidates the battery comparison. A missing counter, observed reset
+or inconsistent frame count invalidates both frame deltas.
+
+Check sample times against the planned interval. The summary accepts long gaps between rows.
+Power is observed only at sample times, so a brief connection to a charger can go unnoticed.
+Frame deltas assume the same app process throughout. A restarted process can exceed the
+previous counts before the next sample. Exclude affected comparisons if you suspect either
+interruption. Keep partial runs labelled as such. A summary alone cannot establish that
 a phone meets a performance budget.
 
 ## Encrypted backup memory and recovery gate
