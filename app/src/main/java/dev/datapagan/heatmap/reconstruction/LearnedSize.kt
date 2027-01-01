@@ -3,6 +3,7 @@ package dev.datapagan.heatmap.reconstruction
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.ln
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 // With less movement the recorded path does not give the depth its size. One of several groups can
@@ -16,14 +17,20 @@ private const val MILLIMETRES = 1000
 private const val MAX_MILLIMETRES = 65_535
 
 /**
- * What the network found for the consecutive [pictures]: depth of each in one unknown size, 0 where
- * unusable, and where it thinks the cameras were.
+ * What the network found for the consecutive [pictures]: depth of each in one unknown size,
+ * unusable unless positive and finite, and where it thinks the cameras were.
  */
 internal class DepthGroup(
     val pictures: IntRange,
     val depths: List<FloatArray>,
     val cameras: List<DoubleArray>,
-)
+) {
+    init {
+        val count = pictures.last - pictures.first + 1
+        require(count > 0 && depths.size == count && cameras.size == count) { "Pictures in group" }
+        require(depths.all { it.size == depths[0].size }) { "Depth size" }
+    }
+}
 
 /** How many network metres one real metre is, and how badly the two paths fit, in real metres. */
 internal class PathFit(val ratio: Double, val leftOverM: Double)
@@ -89,25 +96,39 @@ internal fun pathFit(found: List<DoubleArray>, metric: List<DoubleArray>): PathF
     }
 }
 
-private fun List<Double>.median() = sorted().let { (it[(size - 1) / 2] + it[size / 2]) / 2 }
+/** Median of log([one] / [other]) where both are usable, null if nowhere. */
+private fun logRatio(one: FloatArray, other: FloatArray): Double? {
+    fun Float.usable() = this > 0 && this < Float.POSITIVE_INFINITY
+    val logs = DoubleArray(one.size)
+    var n = 0
+    for (i in one.indices) if (one[i].usable() && other[i].usable())
+        logs[n++] = ln(one[i].toDouble()) - ln(other[i].toDouble())
+    if (n == 0) return null
+    logs.sort(0, n)
+    return (logs[(n - 1) / 2] + logs[n / 2]) / 2
+}
 
 /** Each group against each later one that shares pictures. A picture counts once. */
-private fun links(groups: List<DepthGroup>) =
-    groups.indices.flatMap { a ->
-        (a + 1 until groups.size).mapNotNull { b ->
-            val shared = groups[a].pictures intersect groups[b].pictures
-            val logs = shared.mapNotNull { picture ->
-                val one = groups[a].depths[picture - groups[a].pictures.first]
-                val other = groups[b].depths[picture - groups[b].pictures.first]
-                one.indices
-                    .filter { one[it] > 0 && other[it] > 0 }
-                    .map { ln(one[it].toDouble()) - ln(other[it].toDouble()) }
-                    .ifEmpty { null }
-                    ?.median()
-            }
-            if (logs.isEmpty()) null else Link(a, b, logs.median())
+private fun links(groups: List<DepthGroup>): List<Link> = buildList {
+    for ((a, one) in groups.withIndex()) {
+        for (b in a + 1 until groups.size) {
+            val other = groups[b]
+            if (other.pictures.first > one.pictures.last) break // The groups are in order.
+            (other.pictures.first..one.pictures.last)
+                .mapNotNull {
+                    logRatio(
+                        one.depths[it - one.pictures.first],
+                        other.depths[it - other.pictures.first],
+                    )
+                }
+                .sorted()
+                .let {
+                    if (it.isNotEmpty())
+                        add(Link(a, b, (it[(it.size - 1) / 2] + it[it.size / 2]) / 2))
+                }
         }
     }
+}
 
 /** Solves a small symmetric system whose matrix is positive definite. Changes its input. */
 private fun solved(m: List<DoubleArray>): DoubleArray {
@@ -175,6 +196,17 @@ private fun logSizes(paths: List<Double?>, links: List<Link>): List<Double?> {
  * comes from the one group that has it farthest from its ends.
  */
 internal fun sizedDepth(groups: List<DepthGroup>, cameras: List<DoubleArray>): SizedDepth {
+    require(
+        groups.isNotEmpty() &&
+            groups.first().pictures.first >= 0 &&
+            groups.last().pictures.last < cameras.size &&
+            groups.all { it.depths[0].size == groups[0].depths[0].size } &&
+            groups.zipWithNext().all { (a, b) ->
+                a.pictures.first <= b.pictures.first && a.pictures.last <= b.pictures.last
+            }
+    ) {
+        "Groups of pictures"
+    }
     val least = if (groups.size == 1) MIN_SPREAD_M else GROUP_SPREAD_M
     val fits = groups.map { group ->
         val metric = cameras.slice(group.pictures)
@@ -195,7 +227,7 @@ internal fun sizedDepth(groups: List<DepthGroup>, cameras: List<DoubleArray>): S
             val depth = groups[owner].depths[picture - groups[owner].pictures.first]
             ShortArray(depth.size) {
                 val mm = depth[it] * scale
-                if (mm >= 1 && mm <= MAX_MILLIMETRES) mm.toInt().toShort() else 0
+                if (mm >= 1 && mm <= MAX_MILLIMETRES) mm.roundToInt().toShort() else 0
             }
         }
     return SizedDepth(depths, fits, sizes)

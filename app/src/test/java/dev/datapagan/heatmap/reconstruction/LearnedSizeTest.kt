@@ -139,4 +139,42 @@ class LearnedSizeTest {
             )
         assertEquals(ln(2.0), requireNotNull(found.logSizes[1]), 1e-6)
     }
+
+    @Test
+    fun infiniteDepthIsLeftOut() {
+        val cameras = List(3) { doubleArrayOf(it.toDouble(), 0.0, 0.0) }
+        fun group(pictures: IntRange, vararg shared: Float) =
+            DepthGroup(pictures, pictures.map { shared }, cameras.slice(pictures))
+        for (bad in listOf(Float.POSITIVE_INFINITY, Float.NaN, -1f)) {
+            val found = sizedDepth(listOf(group(0..1, 2f, 2f), group(1..2, bad, 2f)), cameras)
+            assertTrue(found.logSizes.all { abs(requireNotNull(it)) < 1e-6 })
+            assertEquals(listOf(2000, 2000, 0), found.depths.map { requireNotNull(it)[0].toInt() })
+            assertTrue(found.depths.all { abs(requireNotNull(it)[1] - 2000) <= 1 })
+        }
+    }
+
+    @Test
+    fun groupsThatDoNotFitAreRefused() {
+        val cameras = List(4) { doubleArrayOf(it.toDouble(), 0.0, 0.0) }
+        fun group(pictures: IntRange, pixels: Int = 1) =
+            DepthGroup(
+                pictures,
+                pictures.map { FloatArray(pixels) { 2f } },
+                cameras.slice(pictures),
+            )
+        assertThrows(IllegalArgumentException::class.java) {
+            DepthGroup(0..2, List(2) { FloatArray(1) }, cameras.take(3))
+        }
+        for (wrong in
+            listOf(
+                listOf(),
+                listOf(group(1..3), group(0..2)),
+                listOf(group(0..2), group(1..3, 2)),
+            )) {
+            assertThrows(IllegalArgumentException::class.java) { sizedDepth(wrong, cameras) }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            sizedDepth(listOf(group(0..3)), cameras.take(3))
+        }
+    }
 }
