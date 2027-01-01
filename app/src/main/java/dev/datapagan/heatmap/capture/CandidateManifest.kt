@@ -1,7 +1,13 @@
 package dev.datapagan.heatmap.capture
 
+import dev.datapagan.heatmap.ReconstructionFrame
+import dev.datapagan.heatmap.reconstruction.ReplayBasis
+import dev.datapagan.heatmap.reconstruction.transform
+import java.io.File
+import kotlin.math.abs
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 internal data class CandidateDigest(val bytes: Long, val sha256: String)
 
@@ -30,7 +36,11 @@ internal data class CandidateResult(
     val settings: JsonObject,
     val status: String,
     val poseBasis: String,
-)
+    val coordinateFrame: ReconstructionFrame? = null,
+) {
+    val comparisonOnly: Boolean
+        get() = settings["experimental_unvalidated_geometry"] == JsonPrimitive(true)
+}
 
 internal data class CandidateManifest(
     val source: CandidateSource,
@@ -47,6 +57,8 @@ private val InputFiles =
         "feature_points" to setOf("feature_points.csv", "feature_points.bin"),
         "planes" to setOf("planes.csv", "planes.bin"),
     )
+
+internal val CandidateInputNames = InputFiles.keys
 
 internal val CandidateSourceNames =
     InputFiles.values.flatten().toSet() +
@@ -147,8 +159,22 @@ private fun JsonObject.artifact(): CandidateArtifact {
     return CandidateArtifact(kind, path, role, evidence, models, digest())
 }
 
-private fun JsonObject.result(artifacts: List<CandidateArtifact>): CandidateResult {
-    candidateFields("engine", "version", "settings", "status", "pose_basis", "candidate_only")
+private fun JsonObject.coordinateFrame(): ReconstructionFrame {
+    candidateFields("name", "origin", "level_from_anchor", "max_up_deviation_deg")
+    require(candidateText("name") == "gravity_aligned_anchor_relative_metres")
+    require(candidateText("origin") == "observed_anchor_origin")
+    return ReconstructionFrame(
+            getValue("level_from_anchor").candidateArray().map { it.candidateFiniteNumber() },
+            getValue("max_up_deviation_deg").candidateFiniteNumber(),
+        )
+        .also { require(it.valid()) { "Invalid gravity-aligned result frame" } }
+}
+
+private fun JsonObject.result(artifacts: List<CandidateArtifact>, schema: Long): CandidateResult {
+    val fields = listOf("engine", "version", "settings", "status", "pose_basis", "candidate_only")
+    require(keys == (if (schema == 2L) fields + "coordinate_frame" else fields).toSet()) {
+        "Unexpected or missing manifest fields"
+    }
     require(candidateBoolean("candidate_only"))
     val status = candidateText("status")
     val basis = candidateText("pose_basis")
@@ -161,6 +187,10 @@ private fun JsonObject.result(artifacts: List<CandidateArtifact>): CandidateResu
         getValue("settings").candidateObject(),
         status,
         basis,
+        if (schema == 2L) {
+            require(basis == "recorded") { "Levelling is not a refined pose solution" }
+            getValue("coordinate_frame").candidateObject().coordinateFrame()
+        } else null,
     )
 }
 
@@ -168,7 +198,8 @@ private fun JsonObject.result(artifacts: List<CandidateArtifact>): CandidateResu
 internal fun parseCandidateManifest(json: String): CandidateManifest {
     val root = Json.parseToJsonElement(json).candidateObject()
     root.candidateFields("schema_version", "source", "result", "artifacts")
-    require(root.candidateInteger("schema_version") == 1L)
+    val schema = root.candidateInteger("schema_version")
+    require(schema == 1L || schema == 2L)
     val artifacts =
         root.getValue("artifacts").candidateArray().map { it.candidateObject().artifact() }
     require(artifacts.isNotEmpty())
@@ -176,7 +207,47 @@ internal fun parseCandidateManifest(json: String): CandidateManifest {
     require(artifacts.map { it.path }.distinct().size == artifacts.size)
     return CandidateManifest(
         root.getValue("source").candidateObject().candidateSource(),
-        root.getValue("result").candidateObject().result(artifacts),
+        root.getValue("result").candidateObject().result(artifacts, schema),
         artifacts,
     )
+}
+
+private const val FRAME_MATCH_TOLERANCE = 1e-6
+private const val UP_DEVIATION_MATCH_DEGREES = 1e-5
+
+/** v2 provenance must agree with the exact source anchors, not merely be a proper rotation. */
+internal fun checkCandidateCoordinateFrame(
+    root: File,
+    manifest: CandidateManifest,
+    checkpoint: () -> Unit,
+) {
+    val declared = manifest.result.coordinateFrame ?: return
+    require(manifest.source.captureComplete) { "Gravity-aligned frame requires a complete source" }
+    require(root.listFiles()?.map { it.name }?.toSet() == manifest.source.files.keys) {
+        "Unknown capture source files"
+    }
+    val actual = ReplayBasis.fromAnchors { consume ->
+        readCandidateIndexRows(
+            resolveCandidateFile(root, "poses.csv"),
+            POSE_HEADER,
+            manifest.source.files.getValue("poses.csv"),
+            checkpoint,
+        ) { row ->
+            if (
+                row.integer("segment") == manifest.source.segment &&
+                    row["tracking"] == CaptureTracking.TRACKING.name
+            ) {
+                row.transform("anchor_")?.let(consume)
+            }
+        }
+    }
+    require(
+        actual.matrix().zip(declared.levelFromAnchor).all { (a, b) ->
+            abs(a - b) <= FRAME_MATCH_TOLERANCE
+        } &&
+            abs(actual.maximumUpDeviationDegrees - declared.maxUpDeviationDegrees) <=
+                UP_DEVIATION_MATCH_DEGREES
+    ) {
+        "Declared coordinate frame does not match the recorded anchors"
+    }
 }

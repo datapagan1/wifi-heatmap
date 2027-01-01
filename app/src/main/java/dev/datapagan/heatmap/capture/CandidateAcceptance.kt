@@ -24,7 +24,8 @@ private const val PADDING = .6f
 private const val SHORT_DIGEST = 12
 
 internal fun CandidatePlanRead.FingerprintChecked.canCopy() =
-    sourceIndex == CandidateSourceIndex.MATCHED_COMPLETE_INDEX &&
+    !manifest.result.comparisonOnly &&
+        sourceIndex == CandidateSourceIndex.MATCHED_COMPLETE_INDEX &&
         manifest.source.captureComplete &&
         plan.walls.isNotEmpty() &&
         plan.walls.size.toLong() + plan.doors.size <= MAX_WALLS
@@ -82,6 +83,7 @@ internal fun candidateFloor(
                     artifact.evidence,
                     artifact.digest.sha256,
                     artifact.models.map { ReconstructionModel(it.name, it.weightsSha256) },
+                    manifest.result.coordinateFrame,
                 ),
         )
     checkFloor(floor)
@@ -111,6 +113,7 @@ internal fun Maps.saveCandidateCopy(source: File, value: CandidatePlanRead.Finge
                     checkCandidateSourceFingerprints(expected, source, expected.segment) {
                         ensureActive()
                     }
+                    checkCandidateCoordinateFrame(source, value.manifest) { ensureActive() }
                     checkCandidateSourceFileSet(source, expected)
                     candidateFloor(value, before)
                 }

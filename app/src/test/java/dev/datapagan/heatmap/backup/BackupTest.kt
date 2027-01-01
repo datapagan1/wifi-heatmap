@@ -23,6 +23,7 @@ import dev.datapagan.heatmap.MapsDb
 import dev.datapagan.heatmap.PLAN_ENTRY
 import dev.datapagan.heatmap.PingOutcome
 import dev.datapagan.heatmap.Pt
+import dev.datapagan.heatmap.ReconstructionFrame
 import dev.datapagan.heatmap.ReconstructionModel
 import dev.datapagan.heatmap.ReconstructionOrigin
 import dev.datapagan.heatmap.Rejected
@@ -310,6 +311,40 @@ class BackupTest {
     }
 
     @Test
+    fun levelledFloorProvenanceSurvivesEncryptedVersionThreeBackup() {
+        val frame = ReconstructionFrame(listOf(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0), .1)
+        val origin =
+            ReconstructionOrigin(
+                "measured-depth",
+                "1.0",
+                0,
+                "partial",
+                "recorded",
+                "measured",
+                "ab".repeat(32),
+                emptyList(),
+                frame,
+            )
+        val estimate =
+            Floor("Reconstructed plans", "Levelled estimate", reconstructionOrigin = origin)
+        save(estimate)
+        assertEquals("Backup saved.", backup(estimate))
+        val manifest =
+            Json.decodeFromString<Manifest>(entries().getValue(MANIFEST_ENTRY).decodeToString())
+        assertEquals(3, manifest.version)
+        assertEquals(origin, manifest.floor.reconstructionOrigin)
+        assertEquals("Restored Levelled estimate (restored).", restore())
+        assertEquals(
+            origin,
+            load()
+                .floors
+                .value!!
+                .single { it.name == "Levelled estimate (restored)" }
+                .reconstructionOrigin,
+        )
+    }
+
+    @Test
     fun suggestedFileNameHoldsOnlyTheDate() {
         assertEquals(
             "wifi-heatmap backup 2026-01-02.whbackup",
@@ -477,7 +512,7 @@ class BackupTest {
         fun entries(all: List<Wall>) =
             mapOf(
                 MANIFEST_ENTRY to
-                    Json.encodeToString(Manifest(BACKUP_VERSION, Floor("a", "b", walls = all)))
+                    Json.encodeToString(Manifest(2, Floor("a", "b", walls = all)))
                         .encodeToByteArray()
             )
         assertThrows(IllegalArgumentException::class.java) { validate(entries(walls + doors)) }
@@ -487,7 +522,7 @@ class BackupTest {
     @Test
     fun restoreDoesNotTrustIdentifiersInTheFile() {
         backup()
-        val edited = Json.encodeToString(Manifest(BACKUP_VERSION, floor)).encodeToByteArray()
+        val edited = Json.encodeToString(Manifest(2, floor)).encodeToByteArray()
         secrets.forEach { assertTrue(it in edited.decodeToString()) }
         val file =
             zip(
@@ -585,9 +620,10 @@ class BackupTest {
         rejected("truncated", raw.apply { writeBytes(zip(good).readBytes().copyOf(200)) })
         rejected(
             "newer",
-            json("\"version\":1", "\"new\":[[{}]],\"version\":3"),
+            json("\"version\":1", "\"new\":[[{}]],\"version\":${BACKUP_VERSION + 1}"),
             "newer version of the app",
         )
+        rejected("missing v3 frame", json("\"version\":1", "\"version\":$BACKUP_VERSION"))
         rejected("no version", json("\"version\":1,", ""))
         rejected("malformed", with("floor.json", "{".encodeToByteArray()))
         rejected("deep", with("floor.json", "[".repeat(100_000).encodeToByteArray()))

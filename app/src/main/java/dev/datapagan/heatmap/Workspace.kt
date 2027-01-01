@@ -866,6 +866,7 @@ private fun ReconstructionDetails(origin: ReconstructionOrigin) {
     Text("Reconstructed estimate", style = MaterialTheme.typography.titleMedium)
     Text("${origin.engine} ${origin.engineVersion} · ${origin.status} · segment ${origin.segment}")
     Text("Evidence: ${origin.evidence.replace('_', ' ')} · poses: ${origin.poseBasis}")
+    if (origin.coordinateFrame != null) Text("Coordinates: gravity-aligned anchor-relative metres")
     Text("Plan SHA-256: ${origin.artifactSha256}")
     origin.models.forEach { model -> Text("${model.name}: ${model.weightsSha256}") }
     Text(

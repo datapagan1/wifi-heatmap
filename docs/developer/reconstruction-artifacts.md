@@ -36,6 +36,17 @@ The `reconstruction.json` envelope contains:
 - Declared engine, version, settings, complete/partial result and pose basis.
   These are caller assertions, not a proof of which algorithm produced bytes.
   Every manifest is candidate-only.
+- Outer schema 2 adds an explicit result `coordinate_frame` for gravity-aligned
+  geometry: name `gravity_aligned_anchor_relative_metres`, origin
+  `observed_anchor_origin`, a row-major nine-number proper rotation
+  `level_from_anchor`, and `max_up_deviation_deg`. Source identity remains
+  schema 1 with observed-anchor coordinates. The frame uses one shortest
+  rotation from mean tracked anchor gravity to +Y; maximum angular deviation
+  must be at most 1° (provisional numerical/engineering gate, not measured
+  floor accuracy). The Android verifier recomputes both from the fingerprinted
+  pose index. All surface and wall/door coordinates in this result use the
+  levelled frame. It preserves the origin and uses recorded poses, **not**
+  trajectory correction. Schema 1 retains its old meaning.
 - Artifact kind, role, relative file path, byte counts and SHA-256. A first
   narrow vocabulary: surface points/mesh as derived geometry candidates,
   wall proposals as derived plan candidates (explicit finite wall/door
@@ -231,8 +242,11 @@ while reserving that recording against export or deletion. The verified
 in-memory plan is copied into a new floor under **Reconstructed plans** with
 a new identifier, empty survey, estimated wall/door flags and metric X/Z
 mapped to plan X/Y without snapping or scaling. Existing opening precedence
-and editable floor size bounds apply. Its display name records the candidate segment and a short plan artifact digest; the floor keeps structured engine, evidence, model weight hashes, full artifact digest, segment, pose basis and partial/complete provenance in Details and version-2 backups. It does not keep the recording identity or local path.
-The database transaction must succeed before the new floor is listed.
+and editable floor size bounds apply. Its display name records the candidate segment and a short plan artifact digest; the floor keeps structured engine, evidence, model weight hashes, full artifact digest, segment, pose basis and partial/complete provenance in Details and version-2 backups; gravity-aligned frame provenance is retained in version-3 backups. Older backups remain readable. It does not keep the recording identity or local path.
+Measured comparison packages explicitly mark
+`experimental_unvalidated_geometry: true` in result settings. They may be
+inspected but cannot be copied to an editable floor until the engine is
+validated. The database transaction must succeed before the new floor is listed.
 Verification is cancellable before the transaction. This is a separate
 editable estimate, not geometry acceptance, registration or replacement of
 an existing plan; no Wi-Fi readings or original recording are changed. Old floor records and version-1 backups remain readable. The preview and copy remain internal-test-only.
