@@ -4,7 +4,9 @@ Known metric target points in the left camera at each nominal exposure, known
 rigid baseline and intrinsics, and local gyro measurements. No image matching,
 rolling-shutter correction, translation, or estimation of the global trajectory.
 The experiment deliberately distinguishes jitter shared by a frame from
-independent feature noise. It is not a real-phone calibration or depth claim.
+independent feature noise. The filter is given the true synthetic noise
+scales; real measurements require checking/estimating them from innovations.
+It is not a real-phone calibration or depth claim.
 """
 
 import argparse
@@ -139,20 +141,25 @@ def study(seed, motion, config=Config()):
     if min(config.pixel_noise, config.focal_px, config.baseline_m) <= 0:
         raise ValueError("Positive geometry and detection noise required")
     frames = list(simulate(seed, motion, config))
-    fixed, cov, singular = initialize(frames[: config.initialization], config.gyro_noise_rad_s)
+    fixed, _, singular = initialize(frames[: config.initialization], config.gyro_noise_rad_s)
     result = dict(seed=seed, motion=motion, singular_values=singular.tolist())
     if fixed is None:
         return result | dict(status="unobservable")
-    state, covariance = fixed.copy(), cov.copy()
+    # The static batch ignores shift drift during initialization, so its
+    # covariance is not a valid filter prior. Process the entire series once
+    # from a wide prior rather than inheriting that overconfident covariance.
+    state, covariance = np.zeros(3), np.diag([50.0**2, 10.0**2, 10.0**2])
     # Offset fixed; shift is allowed to drift. Model covariance not a guarantee.
     process = np.diag([0, config.shift_walk_px**2, config.shift_walk_px**2])
     series = {key: [] for key in ("uncorrected", "batch", "kalman")}
     errors, uncertainties = [], []
-    for h, y, eval_h, eval_y, truth, _ in frames[config.initialization :]:
+    for i, (h, y, eval_h, eval_y, truth, _) in enumerate(frames):
         prior = covariance + process
         # Information-form small Kalman update with whitened measurements.
         covariance = np.linalg.inv(np.linalg.inv(prior) + h.T @ h)
         state += covariance @ h.T @ (y - h @ state)
+        if i < config.initialization:
+            continue
         for key, x in (("uncorrected", np.zeros(3)), ("batch", fixed), ("kalman", state)):
             series[key].extend((eval_y - eval_h @ x).reshape(-1, 2))
         errors.append(state - truth)
@@ -173,6 +180,7 @@ def study(seed, motion, config=Config()):
         final_state_ms_px=state.tolist(),
         state_rms_error_ms_px=np.sqrt(np.mean(errors**2, axis=0)).tolist(),
         final_sigma_ms_px=uncertainties[-1].tolist(),
+        final_standardized_error=(errors[-1] / uncertainties[-1]).tolist(),
         metrics=metrics,
     )
 

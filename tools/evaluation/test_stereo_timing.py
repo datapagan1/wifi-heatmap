@@ -47,3 +47,22 @@ class StereoTimingTest(unittest.TestCase):
                 result = timing.study(seed, motion)
                 self.assertEqual(result["status"], "unobservable")
                 self.assertNotIn("final_state_ms_px", result)
+
+    def test_offset_uncertainty_remains_calibrated_with_shift_drift(self):
+        from dataclasses import replace
+
+        np = self.np
+        # The static batch covariance gave >2-sigma errors in 87% of faster
+        # shift-walk runs. Check both cases with a broad sample tolerance.
+        for shift in (0.015, 0.1):
+            config = replace(timing.Config(), shift_walk_px=shift)
+            z = np.array(
+                [
+                    timing.study(seed, "excited", config)["final_standardized_error"][0]
+                    for seed in range(30)
+                ]
+            )
+            rms = np.sqrt(np.mean(z**2))
+            self.assertGreater(rms, 0.5)
+            self.assertLess(rms, 1.6)
+            self.assertLessEqual(np.mean(np.abs(z) > 2), 0.2)
