@@ -26,7 +26,9 @@ import dev.datapagan.heatmap.reconstruction.ReplayVideoClip
 import dev.datapagan.heatmap.reconstruction.ReplayVideoIndex
 import dev.datapagan.heatmap.reconstruction.ReplayVideoUnit
 import dev.datapagan.heatmap.reconstruction.VideoRange
+import dev.datapagan.heatmap.reconstruction.colourEncoding
 import dev.datapagan.heatmap.reconstruction.decodeReplayVideo
+import dev.datapagan.heatmap.reconstruction.replayRgb
 import dev.datapagan.heatmap.walk.WalkConfig
 import java.io.File
 import java.nio.file.Files
@@ -126,6 +128,25 @@ class CaptureVideoDeviceTest {
         GLES20.glDisable(GLES20.GL_SCISSOR_TEST)
     }
 
+    private fun checkColour(image: Image, format: MediaFormat, pixels: Long) {
+        val encoding = runCatching { format.colourEncoding() }.getOrNull()
+        if (encoding == null) {
+            report(
+                "No supported explicit codec colour matrix/range; learned replay refuses this output"
+            )
+            return
+        }
+        val rgb = image.replayRgb(encoding, pixels * 3) {}
+        report("RGB conversion using $encoding")
+        val stride = image.cropRect.width() * 3
+        val upper = stride * MARGIN_ROWS
+        val lower = rgb.size - stride * (MARGIN_ROWS + 1)
+        repeat(3) { channel ->
+            assertTrue((rgb[upper + channel].toInt() and LUMA) > BRIGHT)
+            assertTrue((rgb[lower + channel].toInt() and LUMA) < DARK)
+        }
+    }
+
     /** The mean luma near the first and the last row of each decoded frame. */
     private fun decode(
         encoder: VideoEncoder,
@@ -175,8 +196,9 @@ class CaptureVideoDeviceTest {
                     pixels,
                     maxBytes,
                     decoderName = name,
-                ) { unit, image, _ ->
+                ) { unit, image, format ->
                     rows.add(ends(image))
+                    checkColour(image, format, pixels)
                     times.add(unit.ptsUs)
                 }
             assertTrue(actual.isNotBlank())

@@ -82,8 +82,23 @@ internal fun readReplayVideoIndex(
     maxUnitBytes: Int,
     checkpoint: () -> Unit = {},
 ): ReplayVideoIndex {
+    require(clipId >= 0)
+    return readReplayVideoIndices(root, source, clipId, maxIndexRecords, maxUnitBytes, checkpoint)
+        .single()
+}
+
+/** Complete selected segment, one bounded descriptor budget across all of its clips. */
+@Suppress("LongParameterList")
+internal fun readReplayVideoIndices(
+    root: File,
+    source: CandidateSource,
+    clipId: Long?,
+    maxIndexRecords: Int,
+    maxUnitBytes: Int,
+    checkpoint: () -> Unit = {},
+): List<ReplayVideoIndex> {
     require(source.captureComplete && source.inputs == listOf("poses", "video"))
-    require(clipId >= 0 && maxIndexRecords > 0 && maxUnitBytes > 0)
+    require((clipId == null || clipId >= 0) && maxIndexRecords > 0 && maxUnitBytes > 0)
     checkCandidateSourceFingerprints(source, root, source.segment, checkpoint)
     require(root.listFiles()?.map { it.name }?.toSet() == source.files.keys)
     require(
@@ -119,12 +134,13 @@ internal fun readReplayVideoIndex(
     val end = complete.getValue("end_elapsed_ns").jsonPrimitive.long
     val reader = VideoIndexReader(root, source, maxIndexRecords, maxUnitBytes, checkpoint)
     val clips = reader.clips(start, end, complete.getValue("video_clip_count").jsonPrimitive.long)
-    val selected = clips.getOrNull(Math.toIntExact(clipId)) ?: error("Video clip not present")
-    require(selected.segment == source.segment && selected.configuration.bytes <= maxUnitBytes)
-    return ReplayVideoIndex(
-        selected,
-        reader.units(clips, selected, end, complete.getValue("video_count").jsonPrimitive.long),
-    )
+    val selected = clips.filter {
+        it.segment == source.segment && (clipId == null || it.id == clipId)
+    }
+    require(selected.isNotEmpty() && selected.all { it.configuration.bytes <= maxUnitBytes }) {
+        "No compatible video clip in selected segment"
+    }
+    return reader.units(clips, selected, end, complete.getValue("video_count").jsonPrimitive.long)
 }
 
 private class VideoIndexReader(
@@ -183,15 +199,16 @@ private class VideoIndexReader(
         return clips
     }
 
-    @Suppress("LongMethod") // One streamed packet validation.
+    @Suppress("LongMethod", "CyclomaticComplexMethod") // One streamed packet validation.
     fun units(
         clips: List<ReplayVideoClip>,
-        selected: ReplayVideoClip,
+        selected: List<ReplayVideoClip>,
         end: Long,
         expectedCount: Long,
-    ): List<ReplayVideoUnit> {
-        val units = ArrayList<ReplayVideoUnit>()
+    ): List<ReplayVideoIndex> {
+        val byClip = selected.associate { it.id to ArrayList<ReplayVideoUnit>() }
         val pts = HashSet<Long>()
+        var retained = 0L
         RandomAccessFile(resolveCandidateFile(root, "video.bin"), "r").use { video ->
             var offset = 0L
             var lastClip = -1L
@@ -222,14 +239,17 @@ private class VideoIndexReader(
                     val timestamp = row.integer("pts_us")
                     val pose = row["pose_id"].takeIf(String::isNotEmpty)?.let(::indexInteger)
                     val frame = row.integer("frame_ns")
-                    if (id == selected.id) {
+                    if (id != lastClip) pts.clear()
+                    val units = byClip[id]
+                    if (units != null) {
                         require(
-                            clips.size.toLong() + units.size < maxIndexRecords &&
+                            clips.size.toLong() + retained < maxIndexRecords &&
                                 range.bytes <= maxUnitBytes
                         ) {
                             "Video index or access unit exceeds working memory budget"
                         }
                         require(pts.add(timestamp)) { "Duplicate video presentation timestamp" }
+                        retained++
                         units.add(
                             ReplayVideoUnit(
                                 row.integer("id"),
@@ -251,8 +271,12 @@ private class VideoIndexReader(
                 "Video payload completion mismatch"
             }
         }
-        require(units.isNotEmpty()) { "No camera access units in selected clip" }
-        return units
+        // A declared empty clip has no pictures and cannot become an inference group.
+        val result = selected.mapNotNull { clip ->
+            byClip.getValue(clip.id).takeIf { it.isNotEmpty() }?.let { ReplayVideoIndex(clip, it) }
+        }
+        require(result.isNotEmpty()) { "No camera access units in selected clip or segment" }
+        return result
     }
 }
 

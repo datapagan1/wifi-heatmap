@@ -107,6 +107,53 @@ class ReplayVideoIndexTest {
     }
 
     @Test
+    fun colourSelectionUsesExactPoseAndDistinctVideoClipBoundaries() {
+        val (root, source) = fixture()
+        // A second clip uses the next recorded pose only 10cm away. It must keep its own first
+        // view.
+        val clips = File(root, "video_clips.csv")
+        clips.appendText("1,145,0,H264,640,480,90,5,5\n")
+        val config = File(root, "video_config.bin")
+        config.appendBytes(config.readBytes())
+        val video = File(root, "video.csv")
+        video.appendText("1,1,150,51,0,1,45,true,2.0,2.0,1.0,0.5,4,4\n")
+        val bytes = File(root, "video.bin")
+        bytes.appendBytes(bytes.readBytes())
+        val marker = File(root, "complete.json")
+        val meta = Json.parseToJsonElement(marker.readText()).jsonObject.toMutableMap()
+        meta["video_count"] = JsonPrimitive(2)
+        meta["video_clip_count"] = JsonPrimitive(2)
+        marker.writeText(JsonObject(meta).toString())
+        val replay = readColourReplay(root, source.rehash(root, 2), 20, 100)
+        assertEquals(ReplaySampling(.20, 15.0), replay.sampling)
+        assertEquals(listOf(0L, 1L), replay.selected.values.map { it.clipId })
+        assertEquals(listOf(0L, 1L), replay.selected.values.map { it.unit.poseId })
+        assertEquals(listOf(0, 0), replay.selected.values.map { it.stretch })
+        assertArrayEquals(
+            floatArrayOf(1f, 0f, 0f, 0f, 0f, -1f, 0f, 1.5f, 0f, 0f, -1f, 0f),
+            replay.selected.getValue(0).anchorToCamera,
+            1e-6f,
+        )
+        replay.verify {}
+        // Same identifier with a different camera timestamp is not an allowed join.
+        video.writeText(video.readText().replace("150,51,0,1,45", "150,52,0,1,45"))
+        assertThrows(IllegalArgumentException::class.java) {
+            readColourReplay(root, source.rehash(root, 2), 20, 100)
+        }
+        assertThrows(IllegalArgumentException::class.java) { replay.verify {} }
+    }
+
+    @Test
+    fun colourSelectionDoesNotPromoteRepeatedFrameTimestamps() {
+        val (root, source) = fixture()
+        addPacket(root, 12)
+        val replay = readColourReplay(root, source.rehash(root, 2), 20, 100)
+        assertEquals(listOf(1L), replay.selected.keys.toList())
+        assertEquals(1, replay.exclusions.nonIncreasingFrame)
+        assertEquals(0, replay.exclusions.thinned)
+    }
+
+    @Test
     fun decoderOutputMustMatchSubmittedOriginalPtsInDisplayOrder() {
         val (root, source) = fixture()
         addPacket(root, 12)
