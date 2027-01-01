@@ -50,7 +50,8 @@ internal fun Walk.estimatedWalls(planes: List<Wall>?): List<Wall> {
     val plans = wallCandidates(planes) ?: return emptyList()
     val useDepth = plans.depth.walls.isNotEmpty()
     wallSummary =
-        "\nWalls on the small map: ${planes.orEmpty().summary()}\nWalls from depth: ${plans.depth}\nWalls from surfaces: ${plans.surfaces}" +
+        "\nWalls on the small map: ${planes.orEmpty().summary()}" +
+            "\nWalls from depth: ${plans.depth}\nWalls from surfaces: ${plans.surfaces}" +
             "\nWalls combined: ${plans.combined}\nSaved: ${if (useDepth) "depth" else "surfaces"}"
     return (if (useDepth) plans.depth else plans.surfaces).walls
 }
