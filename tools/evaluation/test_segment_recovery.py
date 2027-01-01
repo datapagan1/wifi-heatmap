@@ -27,7 +27,7 @@ class SegmentRecoveryTest(unittest.TestCase):
             result = simulate(seed, "coherent_alias")
             self.assertEqual(result["status"], "geometry_candidate_only")
             self.assertGreater(result["truth_translation_error_m"], 1.8)
-            self.assertLess(result["validation_translation_rms_m"], 0.12)
+            self.assertLess(result["validation_camera_displacement_rms_m"], 0.12)
             self.assertFalse(result["applied"])
 
     def test_independence_is_required_before_geometry(self):
@@ -61,3 +61,59 @@ class SegmentRecoveryTest(unittest.TestCase):
             self.assertEqual(result["status"], "ambiguous_consensus")
             self.assertEqual(result["ambiguity_source"], "validation")
             self.assertNotIn("anchor_from_local", result)
+
+    def test_pooled_competitor_vetoes_without_refitting(self):
+        for seed in range(10):
+            result = simulate(seed, "pooled_competitor")
+            self.assertEqual(result["status"], "ambiguous_consensus")
+            self.assertEqual(result["ambiguity_source"], "pooled")
+            self.assertNotIn("anchor_from_local", result)
+
+    def test_origin_offset_cannot_hide_camera_displacement(self):
+        import numpy as np
+        from scipy.spatial.transform import Rotation
+
+        from tools.evaluation.segment_recovery import Limits, distances, support
+
+        reference = np.eye(4)
+        other = np.eye(4)
+        other[:3, :3] = Rotation.from_euler("z", 3, degrees=True).as_matrix()
+        points = np.array([[0, 0, 0], [5, 0, 0]])
+        t, r = distances(reference, np.array([other]), points)
+        self.assertAlmostEqual(t[0], 10 * np.sin(np.deg2rad(1.5)))
+        self.assertAlmostEqual(r[0], 3)
+        self.assertFalse(support(reference, np.array([other]), Limits(), points)[0])
+
+    def test_reexpressing_segment_origin_preserves_fit_and_decision(self):
+        import numpy as np
+
+        from tools.reconstruction.revisit_graph import exp_se3
+
+        rng = np.random.default_rng(42)
+        shift = exp_se3([5, -3, 1, 0.1, 0.2, -0.3])
+        truth = exp_se3([1, 2, -1, 0.2, 0.1, -0.3])
+        rows, shifted = [], []
+        for i in range(10):
+            anchor = exp_se3(rng.normal(0, 0.2, 6))
+            local = exp_se3(rng.normal(0, 0.3, 6))
+            link = truth @ exp_se3(rng.normal(0, 0.01, 6))
+            relative = np.linalg.inv(anchor) @ link @ local
+            rows.append(Evidence(i * 3, 50 + i * 3, i, anchor, local, relative))
+            shifted.append(
+                Evidence(i * 3, 50 + i * 3, i, anchor, np.linalg.inv(shift) @ local, relative)
+            )
+        original = consistent_candidates(rows[:6], rows[6:])
+        changed = consistent_candidates(shifted[:6], shifted[6:])
+        self.assertEqual(original["status"], "geometry_candidate_only")
+        self.assertEqual(changed["status"], original["status"])
+        self.assertEqual(changed["fit_groups"], original["fit_groups"])
+        self.assertEqual(changed["validation_groups"], original["validation_groups"])
+        np.testing.assert_allclose(
+            changed["anchor_from_local"],
+            np.array(original["anchor_from_local"]) @ shift,
+            atol=1e-10,
+        )
+        self.assertAlmostEqual(
+            changed["validation_camera_displacement_rms_m"],
+            original["validation_camera_displacement_rms_m"],
+        )

@@ -42,46 +42,62 @@ class Limits:
     validation_groups: int = 2
 
 
-def distances(reference, transforms):
+def distances(reference, transforms, points=None):
+    """Rotation and maximum displacement at sampled local camera centers.
+
+    The default origin-only distance is retained for a descriptive truth score.
+    Consensus supplies camera centers, so shifting the local origin cannot
+    hide a rotation-induced positional disagreement.
+    """
     import numpy as np
     from scipy.spatial.transform import Rotation
 
     delta = np.linalg.inv(reference) @ transforms
-    return np.linalg.norm(delta[:, :3, 3], axis=1), Rotation.from_matrix(
-        delta[:, :3, :3]
-    ).magnitude() * 180 / np.pi
+    if points is None:
+        points = np.zeros((1, 3))
+    moved = np.einsum("nij,pj->npi", delta[:, :3, :3], points) + delta[:, None, :3, 3]
+    displacement = np.linalg.norm(moved - points, axis=2).max(axis=1)
+    return displacement, Rotation.from_matrix(delta[:, :3, :3]).magnitude() * 180 / np.pi
 
 
-def mean_transform(transforms):
+def mean_transform(transforms, points):
     import numpy as np
     from scipy.spatial.transform import Rotation
 
+    # Average where the transforms put the fit-camera centroid, rather than
+    # their origin-dependent translation vectors.
+    center = points.mean(axis=0)
+    mapped = transforms[:, :3, :3] @ center + transforms[:, :3, 3]
     result = np.eye(4)
     result[:3, :3] = Rotation.from_matrix(transforms[:, :3, :3]).mean().as_matrix()
-    result[:3, 3] = transforms[:, :3, 3].mean(axis=0)
+    result[:3, 3] = mapped.mean(axis=0) - result[:3, :3] @ center
     return result
 
 
-def support(candidate, transforms, limits):
-    t, r = distances(candidate, transforms)
+def support(candidate, transforms, limits, points):
+    t, r = distances(candidate, transforms, points)
     return (t <= limits.translation_m) & (r <= limits.rotation_deg)
 
 
-def hypotheses(transforms, minimum, limits):
+def hypotheses(transforms, minimum, limits, points):
     """Find every supported cluster before any validation filtering."""
     import numpy as np
 
+    # Cluster noisy individual measurements at a common, coordinate-invariant
+    # camera centroid. Extrapolation to every sampled camera is reserved for
+    # comparing whole hypotheses (and validation), not finding competitors.
+    center = points.mean(axis=0, keepdims=True)
     found = {}
     for seed in transforms:
-        selected = support(seed, transforms, limits)
+        selected = support(seed, transforms, limits, center)
         if selected.sum() < minimum:
             continue
-        candidate = mean_transform(transforms[selected])
-        selected = support(candidate, transforms, limits)
+        candidate = mean_transform(transforms[selected], points)
+        selected = support(candidate, transforms, limits, center)
         if selected.sum() < minimum:
             continue
-        candidate = mean_transform(transforms[selected])
-        selected = support(candidate, transforms, limits)
+        candidate = mean_transform(transforms[selected], points)
+        selected = support(candidate, transforms, limits, center)
         if selected.sum() < minimum:
             continue
         key = tuple(np.flatnonzero(selected).tolist())
@@ -125,13 +141,18 @@ def consistent_candidates(fit, validation, limits=Limits()):
     }
     if len(left) < limits.fit_groups or len(right) < limits.validation_groups:
         return result
-    ranked = hypotheses(left, limits.fit_groups, limits)
+    fit_points = np.array([rigid(row.local_camera)[:3, 3] for row in fit])
+    all_points = np.array([rigid(row.local_camera)[:3, 3] for row in combined])
+    ranked = hypotheses(left, limits.fit_groups, limits, fit_points)
     if not ranked:
         return result | {"status": "no_consensus"}
     _, (candidate, selected) = ranked[0]
     alternatives = np.array([entry[1][0] for entry in ranked])
     # Validation must not select between plausible fits by silently dropping one.
-    if any(not np.all(support(hypothesis, alternatives, limits)) for hypothesis in alternatives):
+    if any(
+        not np.all(support(hypothesis, alternatives, limits, all_points))
+        for hypothesis in alternatives
+    ):
         return result | {
             "status": "ambiguous_consensus",
             "hypothesis_count": len(ranked),
@@ -139,25 +160,35 @@ def consistent_candidates(fit, validation, limits=Limits()):
         }
     # Validation can also veto a fit when it contains a coherent alternative.
     # Such a cluster cannot become the returned transform.
-    validation_hypotheses = hypotheses(right, limits.fit_groups, limits)
+    validation_hypotheses = hypotheses(right, limits.fit_groups, limits, all_points)
     alternatives = np.array([entry[1][0] for entry in validation_hypotheses]).reshape(-1, 4, 4)
-    if len(alternatives) and not np.all(support(candidate, alternatives, limits)):
+    if len(alternatives) and not np.all(support(candidate, alternatives, limits, all_points)):
         return result | {
             "status": "ambiguous_consensus",
             "hypothesis_count": len(validation_hypotheses),
             "ambiguity_source": "validation",
         }
-    verified = support(candidate, right, limits)
+    # A competitor can be too small in either split but coherent in their
+    # union. Pooled hypotheses may only veto, never refine or replace the fit.
+    pooled = hypotheses(np.concatenate((left, right)), limits.fit_groups, limits, all_points)
+    alternatives = np.array([entry[1][0] for entry in pooled]).reshape(-1, 4, 4)
+    if len(alternatives) and not np.all(support(candidate, alternatives, limits, all_points)):
+        return result | {
+            "status": "ambiguous_consensus",
+            "hypothesis_count": len(pooled),
+            "ambiguity_source": "pooled",
+        }
+    verified = support(candidate, right, limits, all_points)
     result["validation_disagree_count"] = int(len(right) - verified.sum())
     if verified.sum() < limits.validation_groups:
         return result | {"status": "validation_refused"}
-    t, r = distances(candidate, right[verified])
+    t, r = distances(candidate, right[verified], all_points)
     return result | {
         "status": "geometry_candidate_only",
         "anchor_from_local": candidate.tolist(),
         "fit_groups": [fit[i].group for i in np.flatnonzero(selected)],
         "validation_groups": [validation[i].group for i in np.flatnonzero(verified)],
-        "validation_translation_rms_m": float(np.sqrt(np.mean(t**2))),
+        "validation_camera_displacement_rms_m": float(np.sqrt(np.mean(t**2))),
         "validation_rotation_rms_deg": float(np.sqrt(np.mean(r**2))),
     }
 
@@ -177,6 +208,7 @@ def simulate(seed, case):
         "fit_competitor_scattered": ("TTTTTAAA", "TAAFFFFF"),
         "fit_competitor_weak_alias": ("TTTTTAAA", "TTA"),
         "validation_competitor": ("TTTTTTFF", "TTAAAFFF"),
+        "pooled_competitor": ("AAATT", "AATT"),
     }
     fit_pattern, validation_pattern = cases.get(case, ("", ""))
     pattern = fit_pattern + validation_pattern
@@ -229,6 +261,7 @@ def main():
                     "fit_competitor_scattered",
                     "fit_competitor_weak_alias",
                     "validation_competitor",
+                    "pooled_competitor",
                 )
             ],
             indent=2,
