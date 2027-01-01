@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -150,7 +151,7 @@ private suspend fun compareRecording(
                         { ensureActive() },
                     ) { count ->
                         progress.value =
-                            "Reconstructing · $count pictures processed; then checking output…"
+                            "Reconstructing · $count depth images processed; then checking output…"
                     }
                 }
             }
@@ -170,10 +171,17 @@ private suspend fun compareRecording(
 @Composable
 internal fun MeasuredComparisonPage(vm: Maps, run: File, back: () -> Unit) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val view = LocalView.current
     var stage by remember(run) { mutableStateOf<ComparisonStage>(ComparisonStage.Working) }
     val progress = remember(run) { MutableStateFlow("Checking recorded segments…") }
     val message by progress.collectAsStateWithLifecycle()
     var worker by remember(run) { mutableStateOf<Job?>(null) }
+    val working = stage == ComparisonStage.Working
+    DisposableEffect(view, working) {
+        val previous = view.keepScreenOn
+        if (working) view.keepScreenOn = true
+        onDispose { if (working) view.keepScreenOn = previous }
+    }
     DisposableEffect(lifecycle, run) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE) worker?.cancel()
@@ -196,6 +204,11 @@ internal fun MeasuredComparisonPage(vm: Maps, run: File, back: () -> Unit) {
             stage = ComparisonStage.Failure(failure.message ?: "Could not compare this recording")
         } catch (failure: IllegalArgumentException) {
             stage = ComparisonStage.Failure(failure.message ?: "Could not compare this recording")
+        } catch (_: OutOfMemoryError) {
+            stage =
+                ComparisonStage.Failure(
+                    "Not enough memory to compare this recording. Try again after closing other apps"
+                )
         } catch (_: Exception) {
             stage = ComparisonStage.Failure("Could not read or reconstruct this recording")
         } finally {
@@ -244,7 +257,7 @@ internal fun MeasuredComparisonPage(vm: Maps, run: File, back: () -> Unit) {
 @Composable
 private fun FloorConfirmation(stage: ComparisonStage.Confirm) {
     val floor = confirmedFloor(stage.metadata)
-    Text("${stage.count} selected smoothed depth pictures · 0.30 m / 20° sampling")
+    Text("${stage.count} selected smoothed depth images · 0.30 m / 20° sampling")
     stage.metadata?.let {
         Text(
             String.format(
@@ -264,10 +277,10 @@ private fun FloorConfirmation(stage: ComparisonStage.Confirm) {
                 "Fixed weight can retain more distant surfaces; median may remove weak evidence and real walls."
         )
         FilledTonalButton({ stage.rule.complete(MeasuredWeightRule.FIXED) }) {
-            Text("Confirm floor · fixed 0.7")
+            Text("Confirm floor · more walls (fixed 0.7)")
         }
         FilledTonalButton({ stage.rule.complete(MeasuredWeightRule.MEDIAN) }) {
-            Text("Confirm floor · median")
+            Text("Confirm floor · fewer walls (median)")
         }
     }
 }

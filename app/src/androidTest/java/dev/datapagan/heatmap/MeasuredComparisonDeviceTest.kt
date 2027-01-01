@@ -71,7 +71,7 @@ class MeasuredComparisonDeviceTest {
             }
             ui.onNodeWithText("New comparison").performClick()
             ui.waitUntil(15000) {
-                ui.onAllNodesWithText("Confirm floor · fixed 0.7")
+                ui.onAllNodesWithText("Confirm floor · more walls (fixed 0.7)")
                     .fetchSemanticsNodes()
                     .isNotEmpty()
             }
