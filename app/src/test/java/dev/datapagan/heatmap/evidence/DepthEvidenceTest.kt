@@ -1,7 +1,5 @@
 package dev.datapagan.heatmap.evidence
 
-import dev.datapagan.heatmap.limit
-import dev.datapagan.heatmap.report
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -65,6 +63,27 @@ class DepthEvidenceTest {
         grid.finishFrame()
         assertTrue(grid.usable)
         assertTrue(grid.report.contains("0 floor changes"))
+    }
+
+    @Test
+    fun diagnosticsSeparatePixelAndHeightRejectionFromHits() {
+        val grid = DepthEvidence()
+        repeat(3) { grid.updateFloor(0f) }
+        val origin = EvidencePoint(0f, 1f, 0f)
+        grid.reject(2, 3)
+        grid.add(origin, EvidencePoint(4f, 1f, 0f), 255)
+        grid.add(origin, EvidencePoint(1f, 2.2f, 0f), 255)
+        grid.add(origin, EvidencePoint(1f, 1f, 0f), 255)
+        grid.finishFrame()
+        assertTrue(
+            grid.report,
+            grid.report.contains(
+                "2 no depth · 3 low confidence · 1 invalid/range · 1 outside hit height (of these 1 free-only rays)"
+            ),
+        )
+        assertTrue(grid.report, grid.report.contains("Evidence-cell area:"))
+        repeat(3) { grid.updateFloor(.2f) }
+        assertTrue(grid.report, grid.report.contains("Largest floor rise/drop: 20/0 cm"))
     }
 
     @Test
