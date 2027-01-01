@@ -96,7 +96,8 @@ internal fun candidateFloor(
 /** Main-thread reservation prevents delete/export while the exact local recording is rechecked. */
 @Suppress("TooGenericExceptionCaught")
 internal fun Maps.saveCandidateCopy(source: File, value: CandidatePlanRead.FingerprintChecked) {
-    val ready = candidateSavingRun.value == null && floors.value != null
+    val ready =
+        candidateSavingRun.value == null && comparisonRun.value == null && floors.value != null
     if (!ready || !source.isDirectory || inUse(source)) {
         viewModelScope.launch { report("Recording or floor store is not available for saving.") }
         return
@@ -146,9 +147,11 @@ internal fun recordingBusy(
     active: Set<String>,
     removing: Set<String>,
     saving: String?,
+    comparing: String? = null,
 ) =
     when {
         id in active -> "Still being recorded or saved"
+        id == comparing -> "Comparing recorded depth…"
         id == saving -> "Checking plan before saving…"
         id in removing -> "Deleting…"
         else -> null

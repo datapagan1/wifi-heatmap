@@ -26,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -64,6 +65,7 @@ internal fun Maps.inUse(run: File, includeCandidateSave: Boolean = true) =
     run.name in activeRecordings.value ||
         run.name in recordingDeletions.value ||
         recordingExport.value?.run == run.name ||
+        comparisonRun.value == run.name ||
         (includeCandidateSave && candidateSavingRun.value == run.name) ||
         // Neither a link nor anything but a direct child.
         run.canonicalFile != File(recordingsDirectory(app).canonicalFile, run.name)
@@ -73,7 +75,7 @@ internal fun Maps.inUse(run: File, includeCandidateSave: Boolean = true) =
  * Runs in viewModelScope and reports through vm.error, so the outcome outlives the activity.
  */
 internal fun Maps.exportRecording(uri: Uri, run: File) {
-    val refused = inUse(run) || recordingExport.value != null
+    val refused = inUse(run) || recordingExport.value != null || comparisonRun.value != null
     if (!refused) recordingExport.value = RecordingExport(run.name, 0, 0)
     val job = viewModelScope.launch {
         val result = runCatching {
@@ -117,7 +119,15 @@ internal suspend fun Maps.deleteRecording(run: File) {
     if (free) recordingDeletions.update { it + run.name }
     val deleted =
         try {
-            free && withContext(Dispatchers.IO) { run.deleteRecursively() }
+            free &&
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                            val derived = comparisonDirectory(app.noBackupFilesDir, run)
+                            (!derived.exists() || derived.deleteRecursively()) &&
+                                run.deleteRecursively()
+                        }
+                        .getOrDefault(false)
+                }
         } finally {
             if (free) recordingDeletions.update { it - run.name }
         }
@@ -147,14 +157,20 @@ private fun SavedRecording.details() =
         )
         .joinToString(" · ")
 
-@Suppress("FunctionNaming")
+@Suppress("FunctionNaming", "LongMethod") // One list, reservations and its dialogs.
 @Composable
-internal fun RecordingsList(vm: Maps, back: () -> Unit, preview: ((File, CandidateKind) -> Unit)?) {
+internal fun RecordingsList(
+    vm: Maps,
+    back: () -> Unit,
+    preview: ((File, CandidateKind) -> Unit)?,
+    compare: ((File) -> Unit)? = null,
+) {
     val root = remember(vm) { recordingsDirectory(vm.app) }
     val active by activeRecordings.collectAsStateWithLifecycle()
     val removing by vm.recordingDeletions.collectAsStateWithLifecycle()
     val export by vm.recordingExport.collectAsStateWithLifecycle()
     val saving by vm.candidateSavingRun.collectAsStateWithLifecycle()
+    val comparing by vm.comparisonRun.collectAsStateWithLifecycle()
     var runs by remember { mutableStateOf<List<SavedRecording>?>(null) }
     var deletions by remember { mutableIntStateOf(0) }
     var warning by rememberSaveable { mutableStateOf("") }
@@ -177,11 +193,20 @@ internal fun RecordingsList(vm: Maps, back: () -> Unit, preview: ((File, Candida
             val id = run.directory.name
             RecordingEntry(
                 run,
-                busy = recordingBusy(id, active, removing, saving),
+                busy = recordingBusy(id, active, removing, saving, comparing),
                 export = export,
                 cancel = { vm.recordingExportJob?.cancel() },
                 save = { warning = id },
                 preview = preview?.let { choose -> { kind -> choose(run.directory, kind) } },
+                compare =
+                    compare
+                        ?.takeIf {
+                            comparing == null &&
+                                active.isEmpty() &&
+                                removing.isEmpty() &&
+                                saving == null
+                        }
+                        ?.let { { it(run.directory) } },
                 delete = { deleting = id },
             )
         }
@@ -216,7 +241,8 @@ private fun DeleteWarning(run: SavedRecording, dismiss: () -> Unit, delete: () -
         title = { Text("Delete recording?") },
         text = {
             Text(
-                "${run.title()}, ${sizeText(run.bytes)}. This cannot be undone.",
+                "${run.title()}, ${sizeText(run.bytes)}. This also deletes local comparison packages. " +
+                    "This cannot be undone.",
                 Modifier.verticalScroll(rememberScrollState()),
             )
         },
@@ -234,6 +260,7 @@ private fun RecordingEntry(
     cancel: () -> Unit,
     save: () -> Unit,
     preview: ((CandidateKind) -> Unit)?,
+    compare: (() -> Unit)?,
     delete: () -> Unit,
 ) {
     val title = run.title()
@@ -271,6 +298,16 @@ private fun RecordingEntry(
                         ) {
                             Text("Preview ${kind.label}")
                         }
+                    }
+                if (compare != null && run.state == RunState.COMPLETE)
+                    TextButton(
+                        compare,
+                        Modifier.testTag("recording-compare-${run.directory.name}").semantics {
+                            contentDescription = "Compare measured depth for recording of $title"
+                        },
+                        enabled = busy == null && export == null,
+                    ) {
+                        Text("Compare measured depth")
                     }
                 TextButton(
                     delete,

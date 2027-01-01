@@ -1,5 +1,14 @@
 package dev.datapagan.heatmap
 
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.datapagan.heatmap.capture.CandidatePlanRead
 import dev.datapagan.heatmap.capture.CaptureDepth
@@ -12,7 +21,10 @@ import dev.datapagan.heatmap.capture.CapturePose
 import dev.datapagan.heatmap.capture.CaptureTracking
 import dev.datapagan.heatmap.capture.CaptureTransform
 import dev.datapagan.heatmap.capture.CaptureWriter
+import dev.datapagan.heatmap.capture.comparisonDirectory
+import dev.datapagan.heatmap.capture.inUse
 import dev.datapagan.heatmap.capture.readCandidatePlan
+import dev.datapagan.heatmap.capture.recordingsDirectory
 import dev.datapagan.heatmap.reconstruction.MeasuredMemoryAvailable
 import dev.datapagan.heatmap.reconstruction.MeasuredWeightRule
 import dev.datapagan.heatmap.reconstruction.ReplayBudget
@@ -22,11 +34,58 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.file.Files
+import java.util.UUID
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 class MeasuredComparisonDeviceTest {
+    @get:Rule val ui = createAndroidComposeRule<MainActivity>()
+
+    @Test(timeout = 90_000)
+    fun recordingEntryReservesSourceThroughFloorConfirmationAndBackCancels() {
+        val vm = ViewModelProvider(ui.activity)[Maps::class.java]
+        val capture =
+            File(recordingsDirectory(vm.app).apply { mkdirs() }, "comparison-${UUID.randomUUID()}")
+        makeCapture(capture)
+        val original = capture.listFiles()!!.associate { it.name to it.length() }
+        try {
+            ui.waitUntil(15000) { vm.floors.value != null }
+            ui.onNodeWithContentDescription("Settings").performClick()
+            ui.onNodeWithText("Recordings").performScrollTo().performClick()
+            ui.waitUntil(15000) {
+                ui.onAllNodesWithTag("recording-compare-${capture.name}")
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+            ui.onNodeWithTag("recording-compare-${capture.name}").performScrollTo().performClick()
+            ui.waitUntil(15000) {
+                ui.onAllNodesWithText("Segment 0").fetchSemanticsNodes().isNotEmpty()
+            }
+            ui.runOnIdle { assertTrue(vm.inUse(capture)) }
+            ui.onNodeWithText("Segment 0").performClick()
+            ui.waitUntil(15000) {
+                ui.onAllNodesWithText("New comparison").fetchSemanticsNodes().isNotEmpty()
+            }
+            ui.onNodeWithText("New comparison").performClick()
+            ui.waitUntil(15000) {
+                ui.onAllNodesWithText("Confirm floor · fixed 0.7")
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+            ui.runOnIdle { assertTrue(vm.inUse(capture)) }
+            ui.onNodeWithContentDescription("Back").performClick()
+            ui.waitUntil(15000) { vm.comparisonRun.value == null }
+            assertNull(vm.comparisonRun.value)
+            assertEquals(original, capture.listFiles()!!.associate { it.name to it.length() })
+        } finally {
+            comparisonDirectory(vm.app.noBackupFilesDir, capture).deleteRecursively()
+            capture.deleteRecursively()
+        }
+    }
+
     @Test
     fun stoppedSmoothedRecordingToReadOnlyCandidateThroughActualEngine() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext

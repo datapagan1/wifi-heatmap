@@ -287,7 +287,7 @@ private class ReplayIndexBuilder(
 
     private fun budgetCheck() {
         require(poses.size.toLong() + depth.size < budget.maxIndexRecords) {
-            "Replay metadata exceeds working memory budget"
+            "Not enough working memory for this segment comparison; the recording is intact"
         }
     }
 
