@@ -38,12 +38,10 @@ def project(camera, k, distortion):
     return np.floor(np.column_stack((fx * xd + cx, fy * yd + cy)) + 0.5)
 
 
-def integrate(grid, depth, k, distortion, rotation, translation):
-    """Vectorize the reference TSDF, only adding native distorted projection."""
+def projected_voxels(grid, depth, k, distortion, rotation, translation):
+    """Yield observed voxels in fixed slice order, with axial depths and clipped SDF."""
     import numpy as np
 
-    sums = np.frombuffer(grid.sums, dtype=np.float32)
-    weights = np.frombuffer(grid.weights, dtype=np.float32)
     nx, ny, nz = grid.shape
     # Bound temporary projection memory independently of total grid size.
     y, z = np.meshgrid(grid.axes[1], grid.axes[2], indexing="ij")
@@ -68,7 +66,20 @@ def integrate(grid, depth, k, distortion, rotation, translation):
             & (distance >= -grid.truncation_m)
         )
         indexes = ix * ny * nz + ids[valid]
-        sums[indexes] += np.minimum(1, distance[valid] / grid.truncation_m)
+        values = np.minimum(1, distance[valid] / grid.truncation_m)
+        yield indexes, observed[valid], camera[valid], values
+
+
+def integrate(grid, depth, k, distortion, rotation, translation):
+    """Vectorize the reference TSDF, only adding native distorted projection."""
+    import numpy as np
+
+    sums = np.frombuffer(grid.sums, dtype=np.float32)
+    weights = np.frombuffer(grid.weights, dtype=np.float32)
+    for indexes, _, _, values in projected_voxels(
+        grid, depth, k, distortion, rotation, translation
+    ):
+        sums[indexes] += values
         weights[indexes] += 1
 
 
