@@ -177,7 +177,7 @@ fun WalkScreen(
     }
     LaunchedEffect(state, ready) {
         val current = walk.latestTracking
-        loopCheck = loopCheck.observe(current, walk.trackingGeneration)
+        loopCheck = loopCheck.observe(walk.trackingGeneration)
         val at = current.freshPosition(SystemClock.elapsedRealtime())
         if (transform == null) {
             if (

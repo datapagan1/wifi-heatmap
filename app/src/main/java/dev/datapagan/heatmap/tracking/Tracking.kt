@@ -65,8 +65,16 @@ internal data class LandmarkProgress(val first: Pt? = null, val needsRemark: Boo
     fun markFirst(p: Pt) = LandmarkProgress(first = p)
 }
 
-/** Counts observed transitions, not frames. No pose, camera image or network identity is stored. */
-data class TrackingEvidence(val losses: Int = 0, val reasons: Map<String, Int> = emptyMap()) {
+/**
+ * Counts observed transitions, not frames. No pose, camera image or network identity is stored.
+ *
+ * @property lossesMs how long each loss lasted that tracking came back from, in order.
+ */
+data class TrackingEvidence(
+    val losses: Int = 0,
+    val reasons: Map<String, Int> = emptyMap(),
+    val lossesMs: List<Long> = emptyList(),
+) {
     fun summary(): String =
         "Tracking losses: $losses" +
             if (reasons.isEmpty()) ""
@@ -85,6 +93,7 @@ internal class TrackingHealth {
     val durations = TrackingDurations()
     private var previous: Pair<String, String>? = null
     private var seenTracking = false
+    private var lostAt: Long? = null
     var evidence = TrackingEvidence()
         private set
 
@@ -92,6 +101,7 @@ internal class TrackingHealth {
         durations.resume(nowMs)
         previous = null
         seenTracking = false
+        lostAt = null
     }
 
     /**
@@ -102,16 +112,21 @@ internal class TrackingHealth {
         val next = state to reason
         if (next == previous) return false
         durations.observe(state == "TRACKING", reason, nowMs)
-        if (state == "TRACKING") seenTracking = true
-        else {
+        if (state == "TRACKING") {
+            seenTracking = true
+            lostAt?.let { evidence = evidence.copy(lossesMs = evidence.lossesMs + (nowMs - it)) }
+            lostAt = null
+        } else {
             val loss = if (previous?.first == "TRACKING") 1 else 0
+            if (loss > 0) lostAt = nowMs
             val key = if (reason != "NONE") reason else if (seenTracking) "NO_REASON" else null
             val reasons = evidence.reasons
             evidence =
-                TrackingEvidence(
-                    evidence.losses + loss,
-                    if (key == null) reasons
-                    else reasons + (key to (reasons.getOrDefault(key, 0) + 1)),
+                evidence.copy(
+                    losses = evidence.losses + loss,
+                    reasons =
+                        if (key == null) reasons
+                        else reasons + (key to (reasons.getOrDefault(key, 0) + 1)),
                 )
         }
         previous = next
