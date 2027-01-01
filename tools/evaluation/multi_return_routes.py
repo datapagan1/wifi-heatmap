@@ -4,8 +4,11 @@ The 1/2/4-return routes are prefixes of one itinerary. Each designated return
 re-observes a different original waypoint on a separate traversal of the same
 route. Designation is NOT verified overlap, nor independent evidence: later
 truth-only eligibility must enumerate all actual overlaps, even unplanned ones.
-For factor-count ablation on a fixed trajectory use the four-return schedule
-and nested subsets of the designated pair list, not different path lengths.
+Factor-count ablation is valid ONLY on the fixed four-return schedule
+with nested subsets of the designated exact pairs. The forward repeat passes
+re-observe many more views than the reverse pass; never compare recognizer
+performance across these prefixes as if they supply 1/2/4 opportunities.
+The prefixes instead compare different scan effort (walking the route again).
 Schedule generation does not render images; the optional designated-pair audit
 uses only fresh development truth depth. Neither changes v3 or permits a
 held-out experiment.
@@ -107,8 +110,26 @@ def native_schedule(keys):
     yield SECOND + (len(keys) - 1) * SECOND, *keys[-1]
 
 
+def rough_repeat_keys(initial, keys):
+    """Count later keys near any first-pass key in position and yaw only.
+
+    At least 20s apart, distance <=0.30m and circular yaw delta <=15 degrees.
+    Each later key counted once; not a depth overlap or independent return.
+    """
+    return sum(
+        any(
+            i - j >= MIN_SEPARATION_S
+            and math.dist(a[0], b[0]) <= 0.30
+            and abs((a[1] - b[1] + 180) % 360 - 180) <= 15
+            for j, b in enumerate(initial)
+        )
+        for i, a in enumerate(keys[len(initial) :], len(initial))
+    )
+
+
 def record(seed, returns):
     keys, designated = route(seed, returns)
+    initial = fixture.frame_poses(fixture.layout_definition(f"random-{seed}"), "walking")
     record = dict(
         schema_version=1,
         seed=seed,
@@ -117,11 +138,14 @@ def record(seed, returns):
         designated=designated,
         fps=FPS,
         contains_truth_poses=True,
+        first_pass_key_count=len(initial),
+        rough_first_pass_repeat_key_count=rough_repeat_keys(initial, keys),
+        rough_repeat_rule=dict(apart_s=MIN_SEPARATION_S, max_distance_m=0.30, max_yaw_deg=15),
         keys=keys,
         code_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         fixture_sha256=hashlib.sha256(Path(fixture.__file__).read_bytes()).hexdigest(),
         homes_sha256=hashlib.sha256(Path(homes.__file__).read_bytes()).hexdigest(),
-        caveat="Truth-only route schedule, designated pairs are not all eligible pairs or independent factors.",
+        caveat="Truth-only route schedule. Repeat-key count is position/yaw only, not eligible pairs. Factor-count comparison only uses subsets on fixed 4-return capture, not recognizer comparisons across prefixes.",
     )
     return record
 

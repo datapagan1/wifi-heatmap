@@ -46,6 +46,19 @@ class MultiReturnRoutesTest(unittest.TestCase):
                 all(33_333_333 <= b[0] - a[0] <= 33_333_334 for a, b in zip(native, native[1:]))
             )
 
+    def test_rough_repeat_counts_show_forward_pass_confound(self):
+        expected = ((3, 38, 76), (5, 45, 92), (3, 41, 83))
+        for seed, row in zip(routes.DEVELOPMENT_SEEDS, expected, strict=True):
+            actual = tuple(
+                routes.record(seed, n)["rough_first_pass_repeat_key_count"]
+                for n in routes.RETURN_COUNTS
+            )
+            self.assertEqual(actual, row)
+        # Multiple earlier matching keys count one later key; yaw wraps at zero.
+        initial = [((0, 0, 0), 359, 0), ((0, 0, 0), 2, 0)]
+        keys = initial + [((10, 0, 0), 0, 0)] * 19 + [((0.2, 0, 0), 1, 0)]
+        self.assertEqual(routes.rough_repeat_keys(initial, keys), 1)
+
     def test_heldout_and_unknown_count_refused(self):
         with self.assertRaises(ValueError):
             routes.route(21000, 4)
