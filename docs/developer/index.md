@@ -1,6 +1,6 @@
 # Contributor setup
 
-WiFi Heatmap is a single-module native Android app written primarily in Kotlin. The Android Gradle project includes Compose/Material 3 UI, Hilt, Room/DataStore storage, optional ARCore and an NDK C++ wall fitter. There is no separate backend service or required Play services dependency for manual surveying. The project is licensed under [LGPL 2.1](https://github.com/datapagan1/wifi-heatmap/blob/main/LICENSE).
+WiFi Heatmap is a native Android app written primarily in Kotlin. The Gradle project has two modules: `:app`, and `:trial`, a [separate test app](https://github.com/datapagan1/wifi-heatmap/blob/main/trial/README.md) for phone experiments that is never part of a release. The app includes Compose/Material 3 UI, Hilt, Room/DataStore storage, optional ARCore and an NDK C++ wall fitter. There is no separate backend service or required Play services dependency for manual surveying. The project is licensed under [LGPL 2.1](https://github.com/datapagan1/wifi-heatmap/blob/main/LICENSE).
 
 ## Toolchain
 

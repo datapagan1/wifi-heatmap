@@ -11,7 +11,7 @@ the local research utilities are not part of its APK.
 | `app/src/main/java/dev/datapagan/heatmap/` | Kotlin production code; `capture/` records multimedia, owns wire formats and contains recording controls, listing and export UI, `network/` handles connectivity, `viewer/` owns the 3D viewer, `plan/` contains the 2D plan canvas and editing geometry, `overlay/` handles AR signal rendering, `tracking/` handles tracking diagnostics, `walk/` owns AR walk UI, lifecycle, mapping transforms and provisional wall gaps (serialized WalkDraft and JNI-bound DepthWalls remain root), `evidence/` handles wall evidence, `rendering/` owns interpolation, shared raster, plan image import and PNG output, `backup/` contains backup controller/UI/passphrase handling; the existing serialized format and JNI-bound encryption stay in the root package, and `settings/` contains settings UI, privacy notices and local bug-report helpers |
 | `app/src/main/jni/` | Native geometry and encryption code, including pinned Argon2 sources |
 | `app/src/test/`, `app/src/androidTest/` | Local, native, visual and device regressions |
-| `trial/` | Separate test app that measures the exported depth network on a phone; `trial/README.md` explains it |
+| `trial/` | Separate test app for phone experiments: depth network, Gaussian splat, two lenses and taped depth; `trial/README.md` explains it |
 | `tools/maintenance/` | Refresh official device support and check reviewed runtime notices |
 | `tools/validation/` | Build synthetic backup trials and evaluate walk accuracy or device performance |
 | `tools/capture/` | Capture reader, source fingerprints, depth/IMU/RGB/video replay and exports |

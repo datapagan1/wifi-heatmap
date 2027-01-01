@@ -6,6 +6,27 @@ never automatically upload recordings, and keep source capture separate from
 derived results. Start with the [repository layout](repository-layout.md)
 for implementation locations.
 
+## What we know so far
+
+The goal is a floor plan that is correct without redrawing it. **No method
+here is good enough for the app yet.** Percentages are wall length within 15 cm
+of the true wall. "Found" is how much of the real walls was drawn, "correct" how
+much of the drawn walls is real.
+
+| Question | Answer so far | Evidence |
+| --- | --- | --- |
+| Is sparse measured depth enough? | No. In the median home all drawn walls are correct but only 33% are found, with an exact camera path | [Six unseen simulated homes](reconstruction-benchmark.md) |
+| Does a learned depth network help? | Yes. 62% found, 77% correct, if the camera path is exact | [Six other unseen simulated homes](reconstruction-learned-depth.md) |
+| What if the path drifts? | It costs about half of the walls: 30% found, 36% correct after drifting to 0.5 m and 6° | [The same homes](reconstruction-learned-depth.md) |
+| Can the path be corrected afterwards? | Sometimes. It failed its locked test, so it is not accepted | [Revisits](reconstruction-revisits.md#held-out-test-v3-failed) |
+| Can a phone run the network? | Yes. A Galaxy S24+ takes 19 to 25 s and 2.3 GB for 16 pictures | [Trial app](https://github.com/datapagan1/wifi-heatmap/blob/main/trial/README.md) |
+| Can a phone train a Gaussian splat? | Yes, but a splat is a view and not a floor plan | [Trial app](https://github.com/datapagan1/wifi-heatmap/blob/main/trial/README.md) |
+
+**Not known yet:** how far a real phone drifts in a home
+([#23](https://github.com/datapagan1/wifi-heatmap/issues/23)), and how exact its
+measured depth is ([#239](https://github.com/datapagan1/wifi-heatmap/issues/239)).
+The next decisions wait for these two numbers.
+
 ## Capture and replay
 
 | Guide | Purpose |
