@@ -29,6 +29,22 @@ Fields include battery level/temperature, charge counter (if supported), powered
 
 HWUI `dumpsys gfxinfo` is a diagnostic for Android-rendered UI, not the camera stream or OpenGL AR surface. Counters may reset if the app restarts, and histories/percentiles need not cover the whole run. Compare frame-count deltas only when cumulative counters are monotonic; do not subtract percentiles. Use a sanitized Perfetto trace or manual instrumented timings on a spare device if actual GL frame time is needed. A separate local stopwatch or instrumented debug measurement is needed for checkpoint latency, foreground/resume and first responsive action after export. Checkpoint evidence must verify durable state, not just the time a UI message appears. Report gaps rather than inventing measurements.
 
+Summarize one complete or partial run offline with
+`python3 -m tools.validation.survey_summary manual-01.csv`. The JSON reports sample count,
+elapsed time from first query start to last query end, build type, collection mode, sampled memory and thermal
+peaks, battery drop in percentage points and cumulative HWUI counter changes. The maximum
+sampled UI p95 is the highest reported snapshot, not a percentile over the entire run. Missing metrics
+are `null`. One sample cannot establish a change. A powered sample, unknown power state or
+missing battery value invalidates the battery comparison. A missing counter, observed reset
+or inconsistent frame count invalidates both frame deltas.
+
+Check sample times against the planned interval. The summary accepts long gaps between rows.
+Power is observed only at sample times, so a brief connection to a charger can go unnoticed.
+Frame deltas assume the same app process throughout. A restarted process can exceed the
+previous counts before the next sample. Exclude affected comparisons if you suspect either
+interruption. Keep partial runs labelled as such. A summary alone cannot establish that
+a phone meets a performance budget.
+
 ## Encrypted backup memory and recovery gate
 
 This is an agreed **pre-release gate**, not a timing claim. Run the full floor export and restore
