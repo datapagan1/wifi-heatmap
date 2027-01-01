@@ -249,7 +249,14 @@ at `f6b24c3186f729642e5666728bf23c1ec30dcb6b99619b122afd6aec0508b379`
 on the same used CID-SIMS apartment1_2 selection. Six tests passed;
 reconstruction took about 8 s and LAS scoring about 28 s on that host.
 The reference is the original independent LAS, with no alignment fit.
-Rounded reported numbers:
+The [exact metric and source/output hash record](https://github.com/datapagan1/wifi-heatmap/pull/398#issuecomment-8284965755)
+pins the same 44-depth selection, original LAS SHA-256
+`8d4bf907889f9526639f7d39472840f97cc86ad05aecfd4ddffb52832465c960`,
+reconstruction report SHA-256
+`d461ee10ccea2f8582be6601b62ecf4da962125da4b33ba5647ee4530ffc061f`
+and score report SHA-256
+`da395cacc1decfa3eb13465a92ee107bc3c99220777c2e85a5fdf8000f807aa8`.
+Reverse coverage is on the deterministic stride-32 reference rows. Rounded numbers:
 
 | Crossings | Points | Within 10 cm | 90th pct error | Laser coverage within 10 cm |
 | --- | ---: | ---: | ---: | ---: |
@@ -258,6 +265,8 @@ Rounded reported numbers:
 | Corroborated, not vetoed | 10,398 | 86.3% | 12.6 cm | 21.4% |
 | Vetoed | 294 | 83.7% | 11.3 cm | 0.7% |
 | Unverified | 3,267 | 75.1% | 28.3 cm | 5.9% |
+| Conflict (subset of vetoed) | 150 | 86.7% | 11.1 cm | 0.4% |
+| Shared seen ≥ 3 and corroborated | 4,769 | 87.1% | 11.8 cm | 11.4% |
 
 The proposed subset improves forward within-10-cm precision by **2.7
 percentage points**, not the required 5; reverse coverage loses 3.3 points
