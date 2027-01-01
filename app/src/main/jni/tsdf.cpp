@@ -98,12 +98,13 @@ struct Tsdf {
     }
 
     // The median weight of the surface. With a fixed limit, a few wrong pictures draw walls once
-    // there are many pictures. See issue #410.
+    // there are many pictures. The price: up to half of a surface is left out, even a correct one.
+    // See issue #410.
     float enough() const {
         std::vector<size_t> bins(kBins, 0);
         size_t count = 0;
         surface(.3f, [&](const std::array<float, 3>&, float weight) {
-            ++bins[std::min(size_t(weight / kBin), kBins - 1)];
+            ++bins[size_t(std::min(weight / kBin, float(kBins - 1)))];
             ++count;
         });
         size_t bin = 0;

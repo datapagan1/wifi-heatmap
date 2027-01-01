@@ -144,6 +144,12 @@ class NativeTsdfTest(unittest.TestCase):
         self.assertGreater(len(before), 300)
         self.assertLess(max(after[2::3]), -1.8)
 
+    def test_very_many_pictures_stay_within_the_histogram(self):
+        grid = self.grid((-0.3, 0.9, -2.3), (0.3, 1.5, -1.7), 0.1, 0.3)
+        for _ in range(1100):
+            self.integrate(grid, [2000] * (WIDTH * HEIGHT), None, camera(0, 1.2, 0, 0))
+        self.assertAlmostEqual(self.native.tsdf_enough(grid), 999.9, delta=0.1)
+
     def test_refuses_a_surface_with_too_many_points(self):
         grid = self.grid((-1, 0, -3), (1, 2, 0), 0.1, 0.3)
         self.integrate(grid, [2000] * (WIDTH * HEIGHT), None, camera(0, 1.2, 0, 0))

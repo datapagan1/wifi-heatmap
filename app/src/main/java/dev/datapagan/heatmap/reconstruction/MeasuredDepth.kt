@@ -5,13 +5,13 @@ import dev.datapagan.heatmap.Wall
 import kotlin.math.abs
 import kotlin.math.floor
 
-private const val VOXEL_M = .05f // The wall fitter needs this; at 10 cm it finds almost nothing.
+internal const val VOXEL_M = .05f // The wall fitter needs this; at 10 cm it finds almost nothing.
 private const val TRUNCATION_M = .3f
 private const val REACH_M = 8f // At 5 m, simulated homes lose a quarter of their walls.
 private const val BELOW_FLOOR_M = .1f
 private const val ABOVE_FLOOR_M = 2.4f
-private const val MAX_CELLS = 48_000_000 // 8 bytes each: 384 MB, or about 2,400 m² with the reach.
-private const val MAX_POINTS = 2_000_000 // 24 MB, and the same again while it is copied.
+internal const val MAX_CELLS = 48_000_000 // 8 bytes each: 384 MB, or about 2,400 m² with the reach.
+internal const val MAX_POINTS = 2_000_000 // 24 MB, and the same again while it is copied.
 private const val MAX_COORDINATE = 999f // As in the live walk.
 private const val ROWS = 3
 private const val COLUMNS = 4
@@ -152,6 +152,10 @@ internal fun depthBounds(input: EngineInput, step: (Int) -> Unit): Pair<FloatArr
  * Walls and the surface from measured depth alone. Nothing is closed, joined or moved, and no door
  * is guessed. Depth more than 8 m from its camera or outside the height of a room is left out.
  *
+ * @param least the weight a point needs. Null takes the median of the surface, which draws fewer
+ *   false walls from many pictures but can also drop the less seen half of correct ones (#410).
+ * @param admit gets the bounds after the first reading, before memory is taken for them. To refuse,
+ *   throw from it.
  * @param step gets the number of pictures read so far, twice the number of pictures in the end, and
  *   that last number again between the final stages. To cancel, throw from it. Fitting the walls
  *   cannot be stopped halfway; for the largest area it took 4 s on a computer.
@@ -160,8 +164,15 @@ internal fun depthBounds(input: EngineInput, step: (Int) -> Unit): Pair<FloatArr
  *   differs
  * @throws OutOfMemoryError if the phone has less memory left than the limits allow
  */
-internal fun measuredDepth(input: EngineInput, step: (Int) -> Unit): EngineResult {
+internal fun measuredDepth(
+    input: EngineInput,
+    least: Float? = null,
+    admit: (FloatArray) -> Unit = {},
+    step: (Int) -> Unit,
+): EngineResult {
+    require(least == null || (least > 0 && least.isFinite())) { "Minimum weight" }
     val (bounds, count) = depthBounds(input, step)
+    admit(bounds.copyOf())
     val grid = Tsdf.create(bounds, VOXEL_M, TRUNCATION_M, MAX_CELLS)
     check(grid != 0L) { "The area is too large for this phone's memory" }
     try {
@@ -189,11 +200,11 @@ internal fun measuredDepth(input: EngineInput, step: (Int) -> Unit): EngineResul
             step(count + ++read)
         }
         check(read == count) { "The recording changed while it was read" }
-        val least = Tsdf.enough(grid)
+        val needed = least ?: Tsdf.enough(grid)
         step(2 * count)
-        val evidence = Tsdf.evidence(grid, least, input.floorY)
+        val evidence = Tsdf.evidence(grid, needed, input.floorY)
         step(2 * count)
-        val surface = Tsdf.surface(grid, least, MAX_POINTS)
+        val surface = Tsdf.surface(grid, needed, MAX_POINTS)
         step(2 * count)
         return EngineResult(
             DepthWalls.extract(evidence, input.route),
@@ -201,7 +212,8 @@ internal fun measuredDepth(input: EngineInput, step: (Int) -> Unit): EngineResul
             mapOf(
                 "voxel_m" to "$VOXEL_M",
                 "truncation_m" to "$TRUNCATION_M",
-                "min_weight" to "$least",
+                "min_weight" to "$needed",
+                "min_weight_rule" to if (least == null) "median" else "fixed",
                 "reach_m" to "$REACH_M",
                 "bounds_m" to bounds.joinToString(" "),
                 "pictures" to "$count",

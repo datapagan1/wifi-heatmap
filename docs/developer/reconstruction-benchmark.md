@@ -95,6 +95,20 @@ At 20 cm: sparse 97.9% / 82.3%, dense 98.1% / 94.7%. Grid arrays grew to
 1,442,688 bytes; host integration/extraction about 1.0–1.3 s. Both voxel and
 truncation settings changed, so this is not an isolated voxel-size ablation.
 
+## Minimum weight of the app's measured engine
+
+`measuredDepth()` has two settings. Both are for comparison only; neither is good enough for a
+floor plan. Means over 30 simulated homes, [chosen by rules fixed beforehand](https://github.com/datapagan1/wifi-heatmap/issues/410#issuecomment-8290411546):
+
+| | Fixed at 0.7 | Median of the surface (default) |
+| --- | --- | --- |
+| Many pictures | A few wrong ones draw walls | 86–95% of walls found, 9–37% false |
+| A flat wall of 4.60 m with perfect depth, 9 pictures | 4.60 m | **2.60 m** |
+
+The median can drop up to half of the surface, the less seen part, even where it is correct. Smaller parts
+of the median and joining weaker cells to stronger ones
+[kept the wall but brought the false walls back](https://github.com/datapagan1/wifi-heatmap/pull/418#issuecomment-8291322862).
+
 ## Metric floor-plan topology scores
 
 For an engine that actually emits a floor plan (not raw points or a visual
