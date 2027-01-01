@@ -99,6 +99,15 @@ stops the run.
 
 ## Depth gaps
 
+Version 9 separates raw-depth acquisition, confidence acquisition, timestamp
+and dimension mismatches, and metadata/close exceptions. It reports raw image
+stamp freshness independently of successful depth-confidence pairing, signed
+timestamp mismatch range and direction, counts matching previously observed raw
+stamps or same-callback smoothed/camera stamps, first mismatched dimensions, and bounded counts of
+exception classes by stage (never messages or images). It does not relax the
+pairing rule or restart after raw-only failure. The matched joint
+`NotYetAvailable` trigger is unchanged.
+
 This isolated diagnostic compares a control walk with an experimental depth-mode
 toggle after at least five seconds of simultaneous raw and smoothed
 `NotYetAvailable` and at least one metre of estimated horizontal displacement

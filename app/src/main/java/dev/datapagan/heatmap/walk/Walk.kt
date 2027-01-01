@@ -518,6 +518,7 @@ class Walk(
                 updateEvidenceFloor(
                     planes,
                     pose.ty(),
+                    now,
                     rawDepthInput.takeIf { estimateWalls && depth },
                 )
                 val vertical = planes.filter { it.type == Plane.Type.VERTICAL }
@@ -662,17 +663,23 @@ private fun Image.addToSurveyCloud(camera: Camera, pose: Pose, cloud: Voxels) {
 
 private const val MIN_EVIDENCE_FLOOR_AREA = .35f
 
-private fun updateEvidenceFloor(planes: List<Plane>, cameraY: Float, input: RawDepthInput?) {
+private fun updateEvidenceFloor(
+    planes: List<Plane>,
+    cameraY: Float,
+    now: Long,
+    input: RawDepthInput?,
+) {
     if (input == null) return
-    planes
-        .filter {
-            it.type == Plane.Type.HORIZONTAL_UPWARD_FACING &&
-                it.extentX * it.extentZ > MIN_EVIDENCE_FLOOR_AREA
-        }
-        .map { it.centerPose.ty() }
-        .filter { plausibleEvidenceFloor(cameraY, it) }
-        .minOrNull()
-        ?.let(input::observeFloor)
+    val candidate =
+        planes
+            .filter {
+                it.type == Plane.Type.HORIZONTAL_UPWARD_FACING &&
+                    it.extentX * it.extentZ > MIN_EVIDENCE_FLOOR_AREA
+            }
+            .map { it.centerPose.ty() }
+            .filter { plausibleEvidenceFloor(cameraY, it) }
+            .minOrNull()
+    input.observeFloor(now, candidate)
 }
 
 // The same camera and image size at 30 frames a second, if the phone would use more.
