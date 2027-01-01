@@ -116,7 +116,8 @@ internal class DepthAcquisitionStats {
     }
 
     /** Capture both bins on the camera thread before handing a frame to the worker. */
-    @Synchronized fun bins() = timeBin to pathBin
+    val bins: Pair<DepthBin, DepthBin>
+        @Synchronized get() = timeBin to pathBin
 
     @Synchronized
     fun integrated(bins: Pair<DepthBin, DepthBin>, newCells: Int, contributed: Boolean) {
@@ -187,7 +188,7 @@ internal class DepthAcquisitionStats {
     }
 
     @Synchronized
-    fun report(wall: Boolean = true): String {
+    fun report(): String {
         val end = previous
         val last = lastAccepted
         val initial = maxOf(initialMax, if (end != null && last == null) end - segmentStart else 0)
@@ -202,16 +203,18 @@ internal class DepthAcquisitionStats {
             " · longest $longest ms (${movement(longestTravel)})\n" +
             "Initial/no-image max $initial ms · tail max $tail ms · no-image segments $noImages\n" +
             "Longest interval incl initial/tail $allDuration ms (${movement(allTravel)})\n" +
-            "Admitted/eligible/attempts" +
+            motion.report()
+    }
+
+    @Synchronized
+    fun binsReport(wall: Boolean = true): String =
+        "Admitted/eligible/attempts" +
             (if (wall) "/contributing images/new cells (hit or free, includes discarded floors)"
             else "") +
             "\n" +
             "Elapsed (30 s): ${formatBins(elapsed, BIN_SECONDS, "s", wall)}\n" +
             "Estimated path (5 m): ${formatBins(distance, BIN_METRES, "m", wall)}" +
-            (if (unknown.eligible > 0) " unknown:${unknown.text(wall)}" else "") +
-            "\n" +
-            motion.report()
-    }
+            (if (unknown.eligible > 0) " unknown:${unknown.text(wall)}" else "")
 }
 
 /**

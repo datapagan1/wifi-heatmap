@@ -109,7 +109,7 @@ class DepthPixelsTest {
         }
         // Attempts at 1000, 1050, 1400, 1750 and 1800. Stale pairs retry immediately.
         for (source in listOf(raw, smooth)) {
-            val report = source.toString()
+            val report = source.acquisition.binsReport()
             assertTrue(report, report.contains("0s:1/17/5/0/0"))
         }
         assertTrue(raw.toString().contains("2 old/reprojected images · 2 unavailable"))
@@ -130,13 +130,14 @@ class DepthPixelsTest {
                     floatArrayOf(1f, 1f, 0f, 255f),
                     4,
                     0,
-                    bins = raw.acquisition.bins(),
+                    bins = raw.acquisition.bins,
                 )
             listOf(raw).integrate(0f, listOf(raw to frame))
             raw.used(now, now, now)
         }
         val count = raw.evidence.cellCount
         assertTrue(count > 0)
-        assertTrue(raw.toString(), raw.toString().contains("0m:2/2/2/2/$count"))
+        val bins = raw.acquisition.binsReport()
+        assertTrue(bins, bins.contains("0m:2/2/2/2/$count"))
     }
 }

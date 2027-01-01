@@ -69,6 +69,8 @@ internal class WalkSurveyStats {
                 "paused ${callbacks[CameraCallbackKind.PAUSED.ordinal]} · " +
                 "nontracking ${callbacks[CameraCallbackKind.NONTRACKING.ordinal]} · " +
                 "frozen ${callbacks[CameraCallbackKind.FROZEN.ordinal]} · " +
-                "repeated ${callbacks[CameraCallbackKind.REPEATED.ordinal]}\n" +
-                depth.report(false)
+                "repeated ${callbacks[CameraCallbackKind.REPEATED.ordinal]}"
+
+    val details
+        get() = "Survey cloud · ${depth.report()}\n${depth.binsReport(false)}"
 }

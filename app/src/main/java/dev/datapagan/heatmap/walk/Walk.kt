@@ -694,4 +694,6 @@ internal fun Walk.trackingReport(context: Context): String =
         (if (light) "\nPlanes: horizontal" else "\nPlanes: horizontal + vertical") +
         "\n" +
         "Thermal status: ${thermalAtStart ?: "Unavailable"} at start · ${thermalStatus(context)} now\n" +
-        timing.summary()
+        timing.summary() +
+        (if (depth && estimateWalls) "\n${rawDepthInput.details}" else "") +
+        (if (depth) "\n${cloudDepth.details}" else "")

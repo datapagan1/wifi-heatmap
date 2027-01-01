@@ -29,7 +29,8 @@ class WalkSurveyStatsTest {
         stats.attempt(evidenceAttempted = false)
         stats.consumed(timestamp = 20, now = 2600)
 
-        val report = stats.report
+        assertTrue("Estimated path" !in stats.report)
+        val report = stats.report + stats.details
         assertTrue(report, report.contains("5 attempts"))
         assertTrue(report, report.contains("2 fresh / 1 stale consumed"))
         assertTrue(

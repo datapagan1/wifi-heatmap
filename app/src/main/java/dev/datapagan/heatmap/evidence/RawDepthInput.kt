@@ -148,6 +148,10 @@ internal class RawDepthInput {
         get() =
             "$raw\n$smoothed\nDepth worker: $busySkips busy skips · $intervalSkips interval skips · ${worker.report}"
 
+    val details
+        get() =
+            "Raw · ${raw.acquisition.binsReport()}\nSmoothed · ${smoothed.acquisition.binsReport()}"
+
     fun gap(resetThrottle: Boolean = false) {
         depthAgeMs = null
         raw.acquisition.gap()
@@ -302,7 +306,7 @@ internal class RawDepthInput {
             for (value in world) rays[used++] = value
             rays[used++] = trusted.toFloat()
         }
-        return EvidenceFrame(origin, rays, used, rejected, lowConfidence, source.acquisition.bins())
+        return EvidenceFrame(origin, rays, used, rejected, lowConfidence, source.acquisition.bins)
     }
 }
 

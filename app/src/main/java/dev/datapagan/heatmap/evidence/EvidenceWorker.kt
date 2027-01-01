@@ -52,7 +52,10 @@ internal class EvidenceWorker {
         return true
     }
 
-    /** The caller must stop offering images first. Wait only off the UI/GL threads. */
+    /**
+     * Stop offering images first and wait off the UI/GL threads. Never synchronize this wait: the
+     * worker needs the same monitor to publish its counters before the future completes.
+     */
     fun awaitIdle() {
         pending?.get()
     }
