@@ -126,6 +126,24 @@ includes elapsed time so far. These are observed app states, not proof of unseen
   accuracy. For the new extractor, inspect the plan locally and report false/missing walls
   qualitatively and tape-measured distances only; do not share private scans or recordings.
   The independent research recording and survey Geometry PLY remain separate from this grid.
+  For acquisition diagnostics, an **eligible callback** is a fresh tracked camera frame during
+  active depth-enabled surveying. Admission means an actual fresh image accepted by the bounded
+  worker, not a sensor measurement at the camera frame time. Failed image acquisition retries count
+  as attempts (not distinct missing frames); raw-confidence unavailability is a subset of failures.
+  Interval and busy skips are separate. A 30-second relative-time histogram reports admitted /
+  eligible callbacks (after ten minutes, counts aggregate into a labelled overflow bin, not a
+  capture limit). Gap durations are between observed admissions within the same contiguous
+  eligible interval, with initial/no-image and tail durations separate; pauses, tracking loss or
+  stale callbacks split intervals. Estimated horizontal travel in the longest interval is computed
+  locally from successive observed poses, not measured distance or precise drift. No coordinates
+  or raw images are included in these counts.
+  Evidence-cell area counts unique 5 cm X/Z cells with any hit or free-space evidence, not actual
+  room/floor area or completeness. Report rejected depth pixels, invalid/range, low confidence,
+  absence of stable floor, endpoints outside height bands and the subset of free-only rays, plus
+  the largest confirmed floor change in each direction (not absolute floor height).
+  Separate smooth-depth survey-cloud attempts and failures, including coincident wall-acquisition
+  callbacks, help check acquisition overlap; they do not prove that simultaneous requests caused
+  an unavailable image.
 - Report how many callbacks requested Depth, Dots, Field, recording and survey collection.
   Requested options are not evidence of actual rendering or output. Keep settings unchanged within
   each trial if comparing workloads.

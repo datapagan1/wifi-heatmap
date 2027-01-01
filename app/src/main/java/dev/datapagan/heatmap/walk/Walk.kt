@@ -2,6 +2,7 @@ package dev.datapagan.heatmap.walk
 
 import android.app.Activity
 import android.content.Context
+import android.media.Image
 import android.opengl.EGL14
 import android.opengl.GLES11Ext.GL_TEXTURE_EXTERNAL_OES
 import android.opengl.GLES20.*
@@ -225,6 +226,10 @@ class Walk(
     private var lastCameraTimestamp = 0L
     private var lastCameraArrival = 0L
     private var lastDepth = 0L
+    private val cloudDepth = SurveyCloudAcquisition()
+    internal val cloudDepthReport
+        get() = cloudDepth.report
+
     private var floor: Float? = null
     private var walls = emptyList<Wall>()
     @Volatile
@@ -246,6 +251,7 @@ class Walk(
             field = value
             if (changed) {
                 evidencePath.gap()
+                queueEvent { rawDepthInput.gap() }
                 floorOverlay.invalidate()
             }
         }
@@ -263,7 +269,7 @@ class Walk(
         health.resume(SystemClock.elapsedRealtime())
         timing.resume()
         cameraStates.resume()
-        rawDepthInput.resume()
+        rawDepthInput.gap(resetThrottle = true)
         evidencePath.gap()
         if (thermalAtStart == null) thermalAtStart = thermalStatus(activity)
         lastCameraTimestamp = 0L
@@ -342,6 +348,7 @@ class Walk(
         } finally {
             imu.stop()
             evidencePath.gap()
+            rawDepthInput.gap()
         }
     }
 
@@ -415,6 +422,7 @@ class Walk(
             timestamp = frame.timestamp
             if (timestamp == 0L) {
                 evidencePath.gap()
+                rawDepthInput.gap()
                 floorOverlay.invalidate()
                 if (latestTracking.position != null) {
                     health.observe("INTERRUPTED", "NO_CAMERA_FRAME", SystemClock.elapsedRealtime())
@@ -439,11 +447,15 @@ class Walk(
                     postTracking(epoch, unavailable("Waiting for a new camera frame"))
                 }
                 evidencePath.gap()
+                rawDepthInput.gap()
                 floorOverlay.invalidate()
                 return
             }
             cameraPaused = tracking != TrackingState.TRACKING
-            if (cameraPaused || !collecting) evidencePath.gap()
+            if (cameraPaused || !collecting) {
+                evidencePath.gap()
+                rawDepthInput.gap()
+            }
             if (cameraPaused && health.observe(tracking.name, reason, now)) {
                 postTracking(epoch, unavailable(health.message(tracking.name, reason)))
             }
@@ -454,8 +466,11 @@ class Walk(
             stage = "RECORDING_FRAME"
             feed?.frame(ar, frame, floor, alignment, preview::drawCoded)
             val evidenceEnabled = collecting && depth && estimateWalls
-            if (newCameraFrame && !cameraPaused && evidenceEnabled)
-                rawDepthInput.capture(frame, camera, camera.pose, now)
+            val evidenceAttempted =
+                newCameraFrame &&
+                    !cameraPaused &&
+                    evidenceEnabled &&
+                    rawDepthInput.capture(frame, camera, camera.pose, now)
             if (now - last < 150) return
             last = now
             if (tracking != TrackingState.TRACKING) return
@@ -494,7 +509,7 @@ class Walk(
                 if (lines.isNotEmpty()) walls = mergeWalls(lines)
                 if (depth && now - lastDepth > 350) {
                     lastDepth = now
-                    capture(frame, camera, pose)
+                    capture(frame, camera, pose, evidenceAttempted)
                 }
             }
             val signalPosition =
@@ -522,6 +537,7 @@ class Walk(
         } catch (_: Exception) {
             error = true
             evidencePath.gap()
+            rawDepthInput.gap()
             floorOverlay.invalidate()
             val reason = stage
             if (
@@ -544,31 +560,61 @@ class Walk(
         }
     }
 
-    private fun capture(frame: Frame, camera: Camera, pose: Pose) {
-        val image =
-            try {
-                frame.acquireDepthImage16Bits()
-            } catch (_: NotYetAvailableException) {
-                return
-            }
-        image.use {
-            val plane = it.planes[0]
-            val data = plane.buffer.order(ByteOrder.LITTLE_ENDIAN)
-            val lens = camera.depthIntrinsics(it.width, it.height)
-            val v = FloatArray(3)
-            val world = FloatArray(3)
-            for (row in 0 until it.height step 4) for (col in 0 until it.width step 4) {
-                val z =
-                    (data.getShort(plane.rowStride * row + plane.pixelStride * col).toInt() and
-                        65535) * .001f
-                if (z !in .25f..5f) continue
-                v[0] = (col + .5f - lens.cx) * z / lens.fx
-                v[1] = -(row + .5f - lens.cy) * z / lens.fy
-                v[2] = -z
-                pose.transformPoint(v, 0, world, 0)
-                cloud.add(Point3(Pt(world[0], world[2]), world[1]))
-            }
+    private fun capture(frame: Frame, camera: Camera, pose: Pose, evidenceAttempted: Boolean) {
+        cloudDepth.acquire(frame, evidenceAttempted)?.use {
+            it.addToSurveyCloud(camera, pose, cloud)
         }
+    }
+}
+
+private class SurveyCloudAcquisition {
+    @Volatile private var attempts = 0L
+    @Volatile private var unavailable = 0L
+    @Volatile private var coincident = 0L
+    @Volatile private var coincidentUnavailable = 0L
+
+    val report
+        get() =
+            "Survey cloud depth attempts: $attempts · $unavailable unavailable · " +
+                "$coincident on wall-acquisition callback · $coincidentUnavailable unavailable among those"
+
+    fun acquire(frame: Frame, evidenceAttempted: Boolean): Image? {
+        attempts++
+        if (evidenceAttempted) coincident++
+        return try {
+            frame.acquireDepthImage16Bits()
+        } catch (_: NotYetAvailableException) {
+            unavailable++
+            if (evidenceAttempted) coincidentUnavailable++
+            null
+        }
+    }
+}
+
+private const val CLOUD_AXES = 3
+private const val CLOUD_STRIDE = 4
+private const val CLOUD_PIXEL_MASK = 65535
+private const val CLOUD_MM_TO_METRE = .001f
+private const val CLOUD_MIN_RANGE = .25f
+private const val CLOUD_MAX_RANGE = 5f
+private const val CLOUD_PIXEL_CENTRE = .5f
+
+private fun Image.addToSurveyCloud(camera: Camera, pose: Pose, cloud: Voxels) {
+    val plane = planes[0]
+    val data = plane.buffer.order(ByteOrder.LITTLE_ENDIAN)
+    val lens = camera.depthIntrinsics(width, height)
+    val v = FloatArray(CLOUD_AXES)
+    val world = FloatArray(CLOUD_AXES)
+    for (row in 0 until height step CLOUD_STRIDE) for (col in 0 until width step CLOUD_STRIDE) {
+        val z =
+            (data.getShort(plane.rowStride * row + plane.pixelStride * col).toInt() and
+                CLOUD_PIXEL_MASK) * CLOUD_MM_TO_METRE
+        if (z !in CLOUD_MIN_RANGE..CLOUD_MAX_RANGE) continue
+        v[0] = (col + CLOUD_PIXEL_CENTRE - lens.cx) * z / lens.fx
+        v[1] = -(row + CLOUD_PIXEL_CENTRE - lens.cy) * z / lens.fy
+        v[2] = -z
+        pose.transformPoint(v, 0, world, 0)
+        cloud.add(Point3(Pt(world[0], world[2]), world[1]))
     }
 }
 
@@ -630,6 +676,7 @@ internal fun Walk.trackingReport(context: Context): String =
         cameraStates.summary() +
         "\n$imuSummary" +
         (if (depth && estimateWalls) "\n${rawDepthInput.report}" else "") +
+        (if (depth) "\n$cloudDepthReport" else "") +
         wallSummary +
         (if (cloud.saturated) "\nSurvey depth cloud partial (point budget reached)" else "") +
         (if (evidencePath.saturated) "\nWalk path budget reached; evidence walls disabled"
