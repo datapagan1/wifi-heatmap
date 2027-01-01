@@ -188,3 +188,66 @@ python -m tools.evaluation.wall_faces C-score.json > C-faces.json
 
 The [per-walk numbers](https://github.com/datapagan1/wifi-heatmap/issues/239#issuecomment-8273324018) with
 the output hashes are in the issue.
+
+## Rules for the next correction test
+
+**Agreed, but not signed and not run.** A correction that avoids the harm above
+comes first. No new home may be drawn before the signed version names the code,
+the rooms and every limit. Passing would be a result for simulated homes, not for
+phones.
+
+**Which walks count** comes from the true geometry, never from the method.
+`tools/evaluation/eligible.py` lists them: at least one pair of pictures, 20
+seconds or more apart, in which each shows at least 60% of the other. Its output
+and its own code are hashed and signed before any method runs, and no method may
+read it. The exact point, depth and pixel rule is in the file.
+
+On the used v3 homes, raw picture matches were right for 48% of the pairs with
+60–70% overlap, for 82% above that and for almost none below 30%. All six homes
+with a return are listed; the three look-alike homes and the three without a
+return are not. The list also names separate returns, more than 20 seconds from
+each other. Walks with one and with several are reported separately. Returns can
+share their first picture, so they are not independent evidence.
+
+| Measure, over all eligible walks | Large drift, as in B | Small drift, as in C |
+| --- | --- | --- |
+| Walls found within 10 cm of a face, mean | at least 10 points more | not worse |
+| Drawn wall that is correct within 10 cm, mean | not worse | not worse |
+| Either one, in any single walk | at most 5 points worse | at most 5 points worse |
+| Doorways newly closed | none | none |
+
+- **A walk the method declines counts as no gain.** With large drift, declining
+  everything therefore fails. With small drift it can pass: that part shows
+  safety, not benefit. The result must say which of the two was shown.
+- The share of corrected walks is always reported. There is no minimum, because
+  that would reward risky corrections.
+- No false match and no match that could not be scored. In the homes named
+  beforehand as having no return, no accepted match at all. An ordinary walk
+  below 60% overlap may still hold a true return, so a right match there is no
+  failure.
+- A walk without an accepted match stays byte-identical.
+- Path rules stay as in v3. Shares at 5 and 15 cm and every face are reported and
+  decide nothing.
+
+```sh
+python -m tools.evaluation.eligible HOME... > eligible.json
+```
+
+## Joining pieces after tracking breaks
+
+This needs its own test. Agreed so far:
+
+- **Matching pictures alone never join two pieces, however many agree.** If only
+  the look-alike room was recorded, every match is wrong and still fits within a
+  centimetre (`tools/evaluation/segment_context_stress.py`).
+- Evidence from the path must exclude the other plausible places. Being
+  consistent with one is not enough.
+- A place confirmed by the user is a separate, manual way.
+- Otherwise the pieces stay separate, and the person is asked to walk on to a
+  corner that looks different.
+
+**Tried and dropped:** asking whether a match would mean looking through a
+measured surface. On the used homes it did not separate 51 right from 159 wrong
+matches. Look-alike rooms hardly contradict, and depth errors and drift make
+right matches contradict too. Script and numbers are
+[in the issue](https://github.com/datapagan1/wifi-heatmap/issues/239#issuecomment-8274850867).
