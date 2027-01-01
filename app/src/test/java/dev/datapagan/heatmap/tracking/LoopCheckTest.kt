@@ -15,13 +15,13 @@ class LoopCheckTest {
         z: Float,
         y: Float,
         time: Long,
-        losses: Int = 0,
+        lossesMs: List<Long> = emptyList(),
     ) =
         Tracking(
             "Tracking",
             Point3(Pt(x, z), y),
             observedAtMs = time,
-            health = TrackingEvidence(losses),
+            health = TrackingEvidence(lossesMs.size, lossesMs = lossesMs),
         )
 
     @Test
@@ -37,11 +37,41 @@ class LoopCheckTest {
     }
 
     @Test
-    fun interruptedOrRestartedTrialDoesNotReportDisplacement() {
+    fun lossesSinceTheStartAreReportedWithTheDistance() {
+        val start = LoopCheck().start(tracking(0f, 0f, 1f, 1000, listOf(9000)), 7, 1000)
+        val lost = Tracking("Lost", health = TrackingEvidence(2, lossesMs = listOf(9000)))
+        assertEquals(start, start.observe(7))
+        assertTrue(start.returned(lost, 7, 2000).report!!.contains("unavailable"))
+        val back = tracking(1f, 0f, 1f, 3000, listOf(9000, 60, 1500))
+        val report = start.returned(back, 7, 3000).report!!
+        assertTrue(report, report.contains("horizontal 1.00 m"))
+        assertTrue(
+            report,
+            report.endsWith(
+                "Interrupted and not verified: 2 tracking losses, 1.56 s in total, longest 1.50 s."
+            ),
+        )
+    }
+
+    @Test
+    fun lossLastsUntilTrackingReturnsWhateverItsReasons() {
+        val health = TrackingHealth()
+        health.observe("PAUSED", "NONE", 0) // not yet tracked
+        health.observe("TRACKING", "NONE", 100)
+        health.observe("PAUSED", "EXCESSIVE_MOTION", 200)
+        health.observe("PAUSED", "INSUFFICIENT_FEATURES", 250)
+        assertEquals(emptyList<Long>(), health.evidence.lossesMs)
+        health.observe("TRACKING", "NONE", 300)
+        assertEquals(listOf(100L), health.evidence.lossesMs)
+        health.observe("PAUSED", "NONE", 400)
+        health.resume(5000) // a deliberate pause
+        health.observe("TRACKING", "NONE", 9000)
+        assertEquals(listOf(100L), health.evidence.lossesMs)
+    }
+
+    @Test
+    fun restartedTrialDoesNotReportDisplacement() {
         val start = LoopCheck().start(tracking(0f, 0f, 1f, 1000), 7, 1000)
-        val moved = tracking(1f, 0f, 1f, 2000, losses = 1)
-        assertNull(start.observe(moved, 7).mark)
-        assertTrue(start.returned(moved, 7, 2000).report!!.contains("canceled"))
         val restarted = tracking(1f, 0f, 1f, 2000)
         assertTrue(start.returned(restarted, 8, 2000).report!!.contains("canceled"))
     }

@@ -16,21 +16,22 @@ internal data class LoopMark(
     val losses: Int,
 )
 
-/** Optional in-memory same-mark trial. Only its completed scalar result goes in the report. */
+/**
+ * Optional in-memory same-mark trial. Only its completed scalar result goes in the report. ARCore
+ * keeps its world frame through a loss, but may come back displaced, so the report names losses.
+ */
 internal data class LoopCheck(val mark: LoopMark? = null, val report: String? = null) {
     fun start(tracking: Tracking, generation: Long, nowMs: Long): LoopCheck {
         val point = tracking.freshPosition(nowMs)?.takeIf { it.finite() }
         val observed = tracking.observedAtMs
         return if (point == null || observed == null) {
             LoopCheck(report = "Loop check unavailable: wait for fresh tracking.")
-        } else LoopCheck(LoopMark(point, observed, generation, tracking.health.losses))
+        } else LoopCheck(LoopMark(point, observed, generation, tracking.health.lossesMs.size))
     }
 
-    fun observe(tracking: Tracking, generation: Long): LoopCheck {
+    fun observe(generation: Long): LoopCheck {
         val start = mark ?: return this
-        return if (generation != start.generation || tracking.health.losses != start.losses)
-            cancel("tracking interrupted or camera restarted")
-        else this
+        return if (generation != start.generation) cancel("camera restarted") else this
     }
 
     fun cancel(reason: String): LoopCheck =
@@ -38,18 +39,23 @@ internal data class LoopCheck(val mark: LoopMark? = null, val report: String? = 
 
     fun returned(tracking: Tracking, generation: Long, nowMs: Long): LoopCheck {
         val start = mark ?: return this
-        val checked = observe(tracking, generation)
+        val checked = observe(generation)
         val point = tracking.freshPosition(nowMs)?.takeIf { it.finite() }
         val observed = tracking.observedAtMs
         return when {
             checked.mark == null -> checked
             point == null || observed == null -> cancel("return pose unavailable")
             observed <= start.observedAtMs -> cancel("return pose is not newer")
-            else -> completed(start, point, observed)
+            else -> completed(start, point, observed, tracking.health.lossesMs.drop(start.losses))
         }
     }
 
-    private fun completed(start: LoopMark, point: Point3, observed: Long): LoopCheck {
+    private fun completed(
+        start: LoopMark,
+        point: Point3,
+        observed: Long,
+        lossesMs: List<Long>,
+    ): LoopCheck {
         val horizontal = (point.p - start.position.p).length()
         val vertical = abs(point.z - start.position.z)
         val displacement = hypot(horizontal, vertical)
@@ -65,7 +71,18 @@ internal data class LoopCheck(val mark: LoopMark? = null, val report: String? = 
                     vertical,
                     displacement,
                     seconds,
-                )
+                ) + interruptions(lossesMs)
         )
     }
 }
+
+private fun interruptions(lossesMs: List<Long>): String =
+    if (lossesMs.isEmpty()) ""
+    else
+        String.format(
+            Locale.ROOT,
+            " Interrupted and not verified: %d tracking losses, %.2f s in total, longest %.2f s.",
+            lossesMs.size,
+            lossesMs.sum() / LOOP_MILLIS_PER_SECOND,
+            lossesMs.max() / LOOP_MILLIS_PER_SECOND,
+        )
