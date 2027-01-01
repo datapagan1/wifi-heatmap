@@ -9,6 +9,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import dev.datapagan.heatmap.walk.FinishedWalk
+import dev.datapagan.heatmap.walk.Registration
+import dev.datapagan.heatmap.walk.WalkWallChoice
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
@@ -73,6 +76,37 @@ class LoadTest {
         ui.waitUntil(15000) { reloaded.floors.value != null }
         assertEquals(listOf(edited), reloaded.floors.value)
         assertEquals(bad, withDb { it.all() }.filter { it.floorId != healthy.id })
+    }
+
+    @Test
+    fun comparisonCheckpointSurvivesReloadWithoutSavingTheFloor() {
+        val wall = Wall(Pt(0f, 0f), Pt(2f, 0f), estimated = true)
+        val prior = Survey(samples = listOf(Sample(Pt(1f, 1f), rssi = -65)))
+        val floor = Floor("Home", "Saved", surveys = listOf(prior))
+        val current = Survey(samples = listOf(Sample(Pt(2f, 1f), rssi = -51)), geometry = true)
+        val finished =
+            FinishedWalk(
+                current,
+                Registration.identity,
+                0f,
+                listOf(Pt(2f, 1f)),
+                listOf(WalkWallChoice("Combined", listOf(wall), "1 surface")),
+            )
+        val vm = Maps(app)
+        ui.waitUntil(15000) { vm.floors.value != null }
+        val unfinished = floor.copy(walkDraft = finished.recoveryDraft())
+        assertTrue(runBlocking { vm.saveWalk(unfinished) })
+
+        val restarted = Maps(app)
+        ui.waitUntil(15000) { restarted.floors.value != null }
+        val loaded = restarted.floors.value!!.single()
+        assertEquals(unfinished, loaded)
+        assertEquals(listOf(prior), loaded.surveys)
+        assertTrue(loaded.walls.isEmpty())
+        val recovered = requireNotNull(loaded.walkDraft).recover(loaded)
+        assertEquals(listOf(wall), recovered.walls)
+        assertEquals(listOf(prior, current.copy(geometry = false)), recovered.surveys)
+        assertNull(recovered.walkDraft)
     }
 
     @Test
