@@ -20,7 +20,7 @@ class DepthAcquisitionStatsTest {
         stats.observe(20_000, 0f, 0f)
         stats.accepted(20_000)
         stats.accepted(20_000) // Duplicate notification is not a second image.
-        val report = stats.report()
+        val report = stats.report() + stats.binsReport()
         assertTrue(report, report.contains("Eligible callbacks: 19 · admitted: 3"))
         assertTrue(
             report,
@@ -48,9 +48,9 @@ class DepthAcquisitionStatsTest {
         stats.observe(3000, 10f, 0f)
         stats.accepted(3000)
         stats.observe(601_100, Float.NaN, 0f)
-        val report = stats.report()
+        val report = stats.report() + stats.binsReport()
         assertTrue(report, report.contains("0/0/0/0/0 · longest 0 ms (travel n/a)"))
-        assertTrue(report, report.contains("0s:2/2 600+s:0/1"))
+        assertTrue(report, report.contains("0s:2/2/0/0/0 600+s:0/1/0/0/0"))
     }
 
     @Test
@@ -91,5 +91,61 @@ class DepthAcquisitionStatsTest {
         stats.observe(10_000L, 0f, 0f, Float.NaN)
         stats.observe(10_250L, 0f, 0f, Float.NaN)
         assertTrue(stats.report(), stats.report().contains("within 1 s 1000/250/1000/250"))
+    }
+
+    @Test
+    fun lateWorkerResultsStayInTheirOriginalBinsAndPausesDoNotAddDistance() {
+        val stats = DepthAcquisitionStats()
+        stats.observe(0, 0f, 0f)
+        stats.attempt()
+        val bins = stats.bins
+        stats.accepted(0)
+        for (i in 1..60) stats.observe(i * 500L, i / 10f, 0f)
+        stats.attempt()
+        stats.integrated(bins, 13, true)
+        stats.gap()
+        stats.observe(90_000, 742.125f, -123.125f)
+        stats.attempt()
+        stats.accepted(90_000)
+        val report = stats.report() + stats.binsReport()
+        assertTrue(
+            report,
+            report.contains("Elapsed (30 s): 0s:1/60/1/1/13 30s:0/1/1/0/0 90s:1/1/1/0/0"),
+        )
+        assertTrue(report, report.contains("Estimated path (5 m): 0m:1/50/1/1/13 5m:1/12/2/0/0"))
+        assertTrue(report, "742" !in report && "123" !in report)
+    }
+
+    @Test
+    fun invalidIntermediatePoseMakesMotionUnknownAndBreaksDistance() {
+        val stats = DepthAcquisitionStats()
+        stats.observe(0, 0f, 0f, 0f)
+        stats.observe(500, Float.NaN, 0f, 0f)
+        stats.observe(1000, 10f, 0f, 0f)
+        val report = stats.report() + stats.binsReport()
+        assertTrue(report, report.contains("within 1 s 0/0/0/1000"))
+        assertTrue(report, report.contains("Estimated path (5 m): 0m:0/2/0/0/0 unknown:0/1/0/0/0"))
+    }
+
+    @Test
+    fun missingHeadingCannotEstablishStillnessOrTurning() {
+        val stats = DepthAcquisitionStats()
+        stats.observe(0, 0f, 0f, 0f)
+        stats.observe(500, 0f, 0f, Float.NaN)
+        stats.observe(1000, 0f, 0f, 90f)
+        stats.observe(1500, .5f, 0f, Float.NaN)
+        stats.observe(2000, 1f, 0f, 90f)
+        val report = stats.report()
+        assertTrue(report, report.contains("within 1 s 0/0/0/1000; beyond 1 s 0/0/1000/0"))
+        assertTrue(report, "Estimated path" !in report)
+    }
+
+    @Test
+    fun longWalkUsesFixedOverflowBins() {
+        val stats = DepthAcquisitionStats()
+        for (i in 0..2000) stats.observe(i * 500L, i / 2f, 0f)
+        val report = stats.report() + stats.binsReport()
+        assertTrue(report, report.contains("100+m:0/1801/0/0/0"))
+        assertTrue(report, report.contains("600+s:0/801/0/0/0"))
     }
 }

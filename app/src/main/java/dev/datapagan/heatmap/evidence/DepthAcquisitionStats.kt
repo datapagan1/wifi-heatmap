@@ -6,6 +6,7 @@ import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 private const val BIN_SECONDS = 30
+private const val BIN_METRES = 5
 private const val MS_PER_SECOND = 1000L
 private const val CM_PER_METRE = 100
 private const val BIN_MS = BIN_SECONDS * MS_PER_SECOND
@@ -28,8 +29,14 @@ private val GAP_LIMITS_MS =
  * collection interruptions close a segment at its last eligible callback.
  */
 internal class DepthAcquisitionStats {
-    private val eligibleBins = LongArray(BINS + 1)
-    private val acceptedBins = LongArray(BINS + 1)
+    private val elapsed = Array(BINS + 1) { DepthBin() }
+    private val distance = Array(BINS + 1) { DepthBin() }
+    private val unknown = DepthBin()
+    private var timeBin = elapsed.first()
+    private var pathBin = unknown
+    private var pathX = Float.NaN
+    private var pathZ = Float.NaN
+    private var metres = 0.0
     private val gaps = LongArray(GAP_LIMITS_MS.size + 1)
     private var start: Long? = null
     private var previous: Long? = null
@@ -84,7 +91,42 @@ internal class DepthAcquisitionStats {
         previousZ = z
         acceptedThisCallback = false
         eligible++
-        eligibleBins[bin(now)]++
+        timeBin = elapsed[elapsedBin(now - (start ?: now))]
+        pathBin = path(x, z)
+        timeBin.eligible++
+        pathBin.eligible++
+    }
+
+    // Independent of admissions so both wall sources use the same path. Never join across gaps.
+    private fun path(x: Float, z: Float): DepthBin {
+        val step = hypot(x.toDouble() - pathX, z.toDouble() - pathZ)
+        if (!step.isFinite() || step >= TRAVEL_STEP_M) {
+            if (step.isFinite()) metres += step
+            pathX = x
+            pathZ = z
+        }
+        if (!x.isFinite() || !z.isFinite()) return unknown
+        return distance[(metres / BIN_METRES).toInt().coerceAtMost(BINS)]
+    }
+
+    @Synchronized
+    fun attempt() {
+        timeBin.attempts++
+        pathBin.attempts++
+    }
+
+    /** Capture both bins on the camera thread before handing a frame to the worker. */
+    val bins: Pair<DepthBin, DepthBin>
+        @Synchronized get() = timeBin to pathBin
+
+    @Synchronized
+    fun integrated(bins: Pair<DepthBin, DepthBin>, newCells: Int, contributed: Boolean) {
+        if (contributed) {
+            bins.first.contributing++
+            bins.second.contributing++
+        }
+        bins.first.added += newCells
+        bins.second.added += newCells
     }
 
     @Synchronized
@@ -111,7 +153,8 @@ internal class DepthAcquisitionStats {
         countedZ = previousZ
         travelKnown = previousX.isFinite() && previousZ.isFinite()
         accepted++
-        acceptedBins[bin(now)]++
+        timeBin.admitted++
+        pathBin.admitted++
     }
 
     @Synchronized
@@ -124,6 +167,8 @@ internal class DepthAcquisitionStats {
             initialMax = maxOf(initialMax, end - segmentStart)
         } else tailMax = maxOf(tailMax, end - last)
         motion.end()
+        pathX = Float.NaN
+        pathZ = Float.NaN
         previous = null
         lastAccepted = null
         travel = 0.0
@@ -142,15 +187,6 @@ internal class DepthAcquisitionStats {
         }
     }
 
-    private fun movement(value: Double?) =
-        value
-            ?.takeIf { it.isFinite() }
-            ?.let { "${(it * CM_PER_METRE).roundToInt()} cm estimated horizontal travel" }
-            ?: "travel n/a"
-
-    private fun bin(now: Long) =
-        ((now - (start ?: now)).coerceAtLeast(0) / BIN_MS).coerceAtMost(BINS.toLong()).toInt()
-
     @Synchronized
     fun report(): String {
         val end = previous
@@ -162,22 +198,23 @@ internal class DepthAcquisitionStats {
         val allDuration = maxOf(longestAny, openDuration)
         val allTravel =
             if (openDuration > longestAny) travel.takeIf { travelKnown } else longestAnyTravel
-        val bins =
-            eligibleBins.indices
-                .filter { eligibleBins[it] > 0 }
-                .joinToString(" ") {
-                    val label =
-                        if (it == BINS) "${BINS * BIN_SECONDS}+s" else "${it * BIN_SECONDS}s"
-                    "$label:${acceptedBins[it]}/${eligibleBins[it]}"
-                }
         return "Eligible callbacks: $eligible · admitted: $accepted\n" +
             "Between admissions (≤0.5/1/3/10/>10 s): ${gaps.joinToString("/")}" +
             " · longest $longest ms (${movement(longestTravel)})\n" +
             "Initial/no-image max $initial ms · tail max $tail ms · no-image segments $noImages\n" +
             "Longest interval incl initial/tail $allDuration ms (${movement(allTravel)})\n" +
-            "Admitted/eligible by elapsed 30 s bins: ${bins.ifEmpty { "none" }}\n" +
             motion.report()
     }
+
+    @Synchronized
+    fun binsReport(wall: Boolean = true): String =
+        "Admitted/eligible/attempts" +
+            (if (wall) "/contributing images/new cells (hit or free, includes discarded floors)"
+            else "") +
+            "\n" +
+            "Elapsed (30 s): ${formatBins(elapsed, BIN_SECONDS, "s", wall)}\n" +
+            "Estimated path (5 m): ${formatBins(distance, BIN_METRES, "m", wall)}" +
+            (if (unknown.eligible > 0) " unknown:${unknown.text(wall)}" else "")
 }
 
 /**
@@ -198,6 +235,8 @@ private class DepthMotionTime {
     private var startX = 0f
     private var startZ = 0f
     private var startYaw = Float.NaN
+    private var validPosition = false
+    private var validYaw = false
     private var available = 0L
     private var unavailable = 0L
     private var previous = 0L
@@ -208,9 +247,13 @@ private class DepthMotionTime {
         startX = x
         startZ = z
         startYaw = yaw
+        validPosition = x.isFinite() && z.isFinite()
+        validYaw = yaw.isFinite()
     }
 
     fun observe(now: Long, x: Float, z: Float, yaw: Float, without: Long) {
+        validPosition = validPosition && x.isFinite() && z.isFinite()
+        validYaw = validYaw && yaw.isFinite()
         unavailable += without
         available += now - previous - without
         previous = now
@@ -219,9 +262,9 @@ private class DepthMotionTime {
             val turn = abs((yaw - startYaw + HALF_TURN + FULL_TURN) % FULL_TURN - HALF_TURN)
             val index =
                 when {
-                    !distance.isFinite() -> Motion.UNKNOWN
+                    !validPosition || !distance.isFinite() -> Motion.UNKNOWN
                     distance >= MOVING_M -> Motion.MOVING
-                    !turn.isFinite() -> Motion.UNKNOWN
+                    !validYaw || !turn.isFinite() -> Motion.UNKNOWN
                     turn >= TURNING_DEGREES -> Motion.TURNING
                     else -> Motion.STILL
                 }
@@ -251,3 +294,31 @@ private class DepthMotionTime {
             "within 1 s ${with.joinToString("/")}; beyond 1 s ${without.joinToString("/")}"
     }
 }
+
+internal class DepthBin {
+    var eligible = 0L
+    var attempts = 0L
+    var admitted = 0L
+    var contributing = 0L
+    var added = 0L
+
+    fun text(wall: Boolean) =
+        "$admitted/$eligible/$attempts" + if (wall) "/$contributing/$added" else ""
+}
+
+private fun formatBins(bins: Array<DepthBin>, width: Int, unit: String, wall: Boolean) =
+    bins.indices
+        .filter { bins[it].eligible > 0 }
+        .joinToString(" ") {
+            val suffix = if (it == bins.lastIndex) "+" else ""
+            "${it * width}$suffix$unit:${bins[it].text(wall)}"
+        }
+        .ifEmpty { "none" }
+
+private fun movement(value: Double?) =
+    value
+        ?.takeIf { it.isFinite() }
+        ?.let { "${(it * CM_PER_METRE).roundToInt()} cm estimated horizontal travel" }
+        ?: "travel n/a"
+
+private fun elapsedBin(ms: Long) = (ms / BIN_MS).coerceIn(0, BINS.toLong()).toInt()

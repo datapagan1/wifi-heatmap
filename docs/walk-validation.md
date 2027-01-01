@@ -131,9 +131,37 @@ includes elapsed time so far. These are observed app states, not proof of unseen
   active depth-enabled surveying. Admission means an actual fresh image accepted by the bounded
   worker, not a sensor measurement at the camera frame time. Failed image acquisition retries count
   as attempts (not distinct missing frames); raw-confidence unavailability is a subset of failures.
-  Interval and busy skips are separate. A 30-second relative-time histogram reports admitted /
-  eligible callbacks (after ten minutes, counts aggregate into a labelled overflow bin, not a
-  capture limit). Gap durations are between observed admissions within the same contiguous
+  A wall admission from either source throttles both for 350 ms. When neither image is
+  admitted, the next eligible callback can retry. A fresh raw image whose confidence image
+  is unavailable does not advance the raw timestamp. Interval and busy skips are separate.
+  Worker counts refer to batches of one or both sources. Peak dispatch and work times
+  are separate maxima in milliseconds. Failed batches count uncaught worker failures.
+  Per-image integration exceptions are recorded as invalid images.
+
+  The longest simultaneous wall miss spans the first through last eligible callback
+  without either admission, including interval and busy skips. Recovery time includes
+  the next successful callback. A tracking, camera, collection, session or callback
+  break ends the span. SILENCE means the eligible callback gap exceeded the tracking
+  age limit or time regressed. Several break labels may precede the same span.
+  Both unavailable counts paired depth-image refusals only. CONFIDENCE means the raw
+  image arrived but its confidence did not. EXHAUSTED is a resource exception, not
+  proof of a leaked image. Cloud counts here cover coincident wall attempts only,
+  with ADMITTED indicating a fresh cloud image. None of these establish causation.
+
+  The detailed bins follow the timing summary. Live snapshots can include a frame still
+  in flight. Compare totals only once the worker has drained. Read each wall bin as
+  **admitted / eligible / attempts / contributing images / new cells**.
+  An image contributes if it marks at least one hit or free cell, even on a revisit.
+  Newly retained cells measure growth after that frame's floor update. A floor restart
+  can cause the same area to be counted again. Do not sum bins or sources to estimate
+  floor area. The report keeps only aggregate counters for 30 s elapsed bins and 5 m
+  estimated horizontal path bins, with overflow at 600 s and 100 m. Elapsed time since
+  the first eligible callback includes pauses, but no gap or travel bridges a pause.
+  Path advances on steps of at least 5 cm, with invalid positions counted separately.
+  Distance is estimated independently at each sampling cadence, so compare trends,
+  not exact alignment of cloud and wall bins.
+
+  Gap durations are between observed admissions within the same contiguous
   eligible interval, with initial/no-image and tail durations separate; pauses, tracking loss or
   stale callbacks split intervals. Estimated horizontal travel in the longest interval is computed
   locally using steps of at least 5 cm from the last counted point, not measured distance or precise drift.
@@ -147,9 +175,13 @@ includes elapsed time so far. These are observed app states, not proof of unseen
   room/floor area or completeness. Report rejected depth pixels, invalid/range, low confidence,
   absence of stable floor, endpoints outside height bands and the subset of free-only rays, plus
   the largest confirmed floor change in each direction (not absolute floor height).
-  Separate smooth-depth survey-cloud attempts and failures, including coincident wall-acquisition
-  callbacks, help check acquisition overlap; they do not prove that simultaneous requests caused
-  an unavailable image.
+  The saved survey cloud samples separately after the pose gate (150 ms) and more than
+  350 ms since its last attempt, including failures. Cloud bins omit cell counts. Admission
+  here means a newly timestamped image was processed, even if no point survived filtering.
+  A repeated or older image may still be consumed but does not reset the fresh-image clock.
+  Cloud motion has no yaw input, so only horizontal movement or unknown can be reported.
+  Camera callback conditions can overlap. Paused counts callbacks with collection off,
+  not time in the background. Coincident attempts do not establish camera contention.
 - Report how many callbacks requested Depth, Dots, Field, recording and survey collection.
   Requested options are not evidence of actual rendering or output. Keep settings unchanged within
   each trial if comparing workloads.
