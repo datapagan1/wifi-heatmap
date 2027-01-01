@@ -501,6 +501,30 @@ class BackupTest {
     }
 
     @Test
+    fun aMemoryRefusalPreservesThePreviousBackupAndTheSavedFloor() {
+        assertEquals("Backup saved.", backup())
+        val previous = archive.readBytes()
+        try {
+            for (failure in listOf(1, -22)) { // Java heap and native allocation failures.
+                FakeArgon2.result = failure
+                assertEquals(
+                    "Could not save the backup. Your phone did not have enough free memory. " +
+                        "Close other apps and try again.",
+                    backup(),
+                )
+                assertArrayEquals(previous, archive.readBytes())
+            }
+        } finally {
+            FakeArgon2.result = 0
+        }
+        vm = load()
+        assertEquals(listOf(floor), vm.floors.value)
+        assertArrayEquals(plan, vm.image(floor).readBytes())
+        assertArrayEquals(cloud, vm.cloud(floor.surveys[1]).readBytes())
+        assertEquals("Restored Ground (restored).", restore())
+    }
+
+    @Test
     fun aFailedWriteIsReported() {
         val uri = Uri.parse("content://test/backup")
         shadowOf(app.contentResolver)
