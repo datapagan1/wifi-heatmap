@@ -283,7 +283,7 @@ internal class ReplayVideoClock(private val index: ReplayVideoIndex) {
 
     fun finish() {
         require(submitted == index.units.size && pending.isEmpty()) {
-            "Missing decoded camera images"
+            "Missing ${index.units.size - submitted + pending.size} of ${index.units.size} decoded camera images"
         }
     }
 }

@@ -51,6 +51,7 @@ internal fun decodeReplayVideo(
                 MediaFormat.KEY_COLOR_FORMAT,
                 MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible,
             )
+            setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, index.units.maxOf { it.payload.bytes })
             setByteBuffer("csd-0", ByteBuffer.wrap(config))
         }
     val decoder =
