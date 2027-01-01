@@ -35,6 +35,7 @@ class TrialActivity : Activity() {
     private lateinit var start: List<Button>
     private lateinit var cancel: Button
     private lateinit var splat: Button
+    private lateinit var pair: Button
     private lateinit var cameras: Button
     @Volatile private var cancelled = false
     private var runs = 0
@@ -93,6 +94,10 @@ class TrialActivity : Activity() {
             button("Gaussian splat trial") {
                 startActivity(Intent(this, SplatActivity::class.java))
             }
+        pair =
+            button("Two lenses together") {
+                startActivity(Intent(this, PairActivity::class.java))
+            }
         cameras =
             button("Check the cameras") {
                 // Shown, but not kept with the depth results.
@@ -120,6 +125,7 @@ class TrialActivity : Activity() {
         cancel.isEnabled = !yes
         // Two trials at once would measure each other.
         splat.isEnabled = yes
+        pair.isEnabled = yes
         cameras.isEnabled = yes
         val awake = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
         if (yes) window.clearFlags(awake) else window.addFlags(awake)

@@ -54,7 +54,7 @@ jobs:
       - name: Check merged APK permissions
         run: |
           ci/permissions
-          ci/permissions trial/build/outputs/apk/debug/trial-debug.apk /dev/null
+          ci/permissions trial/build/outputs/apk/debug/trial-debug.apk ci/trial-permissions.txt
       - name: Rehearse repeatable test signing with an ephemeral key
         run: bash ci/test-internal-sign
       - name: Verify test discovery and report results
