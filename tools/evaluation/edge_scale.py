@@ -1,7 +1,7 @@
 """Learned depth sized by measured depth near wall edges, on used homes (#239).
 
 The network sees only pictures and the exact path. One factor per picture, the
-median of measured over learned depth near edges, then sizes its depth. The
+median of measured over learned depth there, then sizes its depth. The
 measured depth is synthetic: an assumption about phones, not a phone value.
 Development only, no app result and no acceptance.
 """
@@ -19,7 +19,8 @@ from tools.evaluation import wall_depth_dropout as dropout
 from tools.reconstruction import learned_recording
 
 PAINTS = ("pattern", "plain", "white")
-EDGES = ("all", "upright")
+EDGES = ("off_wall_middle", "upright")
+CAMERA = ("fx", "fy", "cx", "cy")
 WHITE = (232, 232, 228)
 PICTURE_NOISE = 2  # grey levels
 MIN_POINTS = 200  # measured points near edges, else the picture is left out
@@ -53,10 +54,11 @@ def painted(paint):
 
 
 def near_edges(depth_m, camera, pose, surfaces, edges):
-    """Pixels within 15 cm of a wall face's bounds; `upright` only beside its two ends."""
+    """`upright`: wall pixels within 15 cm of a face's two ends. `off_wall_middle`: everything
+    but the middle of wall faces, so floor, ceiling and furniture too, as in `edge_all`."""
     import numpy as np
 
-    if edges == "all":
+    if edges == "off_wall_middle":
         blocked = dropout.blocked_masks(depth_m, camera, pose, surfaces, set())
         return (depth_m > 0) & ~blocked["edge_all"]
     v, u = np.indices(depth_m.shape)
@@ -88,23 +90,30 @@ def measured(depth_m, seed, frame):
     return np.where((rng.random(depth_m.shape) < dropout.FRACTION) & (depth_m > 0), noisy, 0)
 
 
-def size_from(depth, camera, points, source):
-    """Factor for the learned depth, or None with too few measured points in its view."""
+def ratios(depth, camera, points, source):
+    """Measured over learned depth for every valid pair in the learned picture's view."""
     import numpy as np
 
-    y, x = np.nonzero(points)
+    y, x = np.nonzero(np.isfinite(points) & (points > 0))
     u = np.rint((x - source["cx"]) / source["fx"] * camera["fx"] + camera["cx"]).astype(int)
     v = np.rint((y - source["cy"]) / source["fy"] * camera["fy"] + camera["cy"]).astype(int)
     seen = (u >= 0) & (u < depth.shape[1]) & (v >= 0) & (v < depth.shape[0])
     learned = depth[v[seen], u[seen]]
-    used = learned > 0
-    if used.sum() < MIN_POINTS:
-        return None
-    return float(np.median(points[y, x][seen][used] / learned[used]))
+    used = np.isfinite(learned) & (learned > 0)
+    found = points[y, x][seen][used] / learned[used]
+    return found[np.isfinite(found) & (found > 0)]
 
 
-def predict(seed, paint, networks):
-    """Pictures, ideal depth and the network's depth, before any truth is used to size it."""
+def size_from(depth, camera, points, source):
+    """Factor for the learned depth, or None with too few valid pairs."""
+    import numpy as np
+
+    found = ratios(depth, camera, points, source)
+    return float(np.median(found)) if len(found) >= MIN_POINTS else None
+
+
+def views(seed, paint):
+    """Network pictures with their cameras and poses, and the ideal depth."""
     import numpy as np
 
     if seed not in dropout.SEEDS:
@@ -123,12 +132,39 @@ def predict(seed, paint, networks):
             images.append(image)
             cameras.append(camera)
             ideal.append(depth / 1000)
-    size = learned_recording.network_size(dropout.WIDTH, dropout.HEIGHT)
-    files = learned_recording.network_files(networks, size)
-    learned, _ = learned_recording.learned_depth(
-        files, images, cameras, poses, [0] * len(images), learned_recording.LIMIT, 4
+    return np.array(images), cameras, poses, ideal
+
+
+def save(path, seed, learned, cameras, poses, ideal):
+    """Everything the scores are computed from, without loss: metres, 0 is unknown."""
+    import numpy as np
+
+    surfaces = fixture.scene(True, layout=f"random-{seed}")
+    source = fixture.intrinsics(dropout.WIDTH, dropout.HEIGHT)
+    measured_m = {
+        f"measured_{edges}_m": np.array(
+            [
+                measured(z, seed, i) * near_edges(z, source, pose, surfaces, edges)
+                for i, (z, pose) in enumerate(zip(ideal, poses, strict=True))
+            ]
+        )
+        for edges in EDGES
+    }
+    np.savez_compressed(
+        path,
+        learned=learned,
+        poses=poses,
+        cameras=np.array([[c[k] for k in CAMERA] for c in cameras]),
+        source=np.array([source[k] for k in CAMERA], float),
+        **measured_m,
     )
-    return images, np.array(learned, np.float32), cameras, poses, ideal
+
+
+def load(path):
+    import numpy as np
+
+    with np.load(path, allow_pickle=False) as file:
+        return dict(file)
 
 
 def score(seed, learned, cameras, poses, factors):
@@ -147,42 +183,54 @@ def score(seed, learned, cameras, poses, factors):
     return dict(pictures=len(frames), factors=factors, walls=result, faces=report)
 
 
+def replay(seed, path):
+    """Factors and scores from the saved arrays alone."""
+    import numpy as np
+
+    arrays = load(path)
+    cameras = [dict(zip(CAMERA, row, strict=True)) for row in arrays["cameras"].tolist()]
+    source = dict(zip(CAMERA, arrays["source"].tolist(), strict=True))
+    learned = arrays["learned"]
+    factors, pairs = dict(path=[1.0] * len(learned)), {}
+    for edges in EDGES:
+        points = arrays[f"measured_{edges}_m"]
+        pictures = list(zip(learned, cameras, points, strict=True))
+        pairs[edges] = [len(ratios(z, camera, p, source)) for z, camera, p in pictures]
+        factors[edges] = [size_from(z, camera, p, source) for z, camera, p in pictures]
+        # the network alone on the pictures that got a size: is leaving some out the whole gain?
+        factors[f"path_as_{edges}"] = [None if f is None else 1.0 for f in factors[edges]]
+    return dict(
+        arrays={
+            name: dict(
+                dtype=value.dtype.str,
+                shape=value.shape,
+                sha256=hashlib.sha256(np.ascontiguousarray(value).tobytes()).hexdigest(),
+            )
+            for name, value in arrays.items()
+        },
+        valid_pairs=pairs,
+        scores={k: score(seed, learned, cameras, arrays["poses"], f) for k, f in factors.items()},
+    )
+
+
 def evaluate(seed, paint, networks, output):
     import numpy as np
 
-    images, learned, cameras, poses, ideal = predict(seed, paint, networks)
-    hashes = {
-        name: hashlib.sha256(np.ascontiguousarray(values).tobytes()).hexdigest()
-        for name, values in dict(images=np.array(images), learned=learned, poses=poses).items()
-    }
-    surfaces = fixture.scene(True, layout=f"random-{seed}")
-    source = fixture.intrinsics(dropout.WIDTH, dropout.HEIGHT)
-    factors = dict(path=[1.0] * len(learned))
-    arrays = {}
-    for edges in EDGES:
-        points = [
-            measured(z, seed, i) * near_edges(z, source, pose, surfaces, edges)
-            for i, (z, pose) in enumerate(zip(ideal, poses, strict=True))
-        ]
-        arrays[edges] = np.rint(np.array(points) * 1000).astype(np.uint16)
-        factors[edges] = [
-            size_from(z, camera, p, source)
-            for z, camera, p in zip(learned, cameras, points, strict=True)
-        ]
-        # the network alone on the pictures that got a size: is leaving some out the whole gain?
-        factors[f"path_as_{edges}"] = [f and 1.0 for f in factors[edges]]
-    np.savez_compressed(
-        output / f"{seed}-{paint}.npz",
-        learned=learned,
-        poses=poses,
-        cameras=np.array([[c[k] for k in ("fx", "fy", "cx", "cy")] for c in cameras]),
-        **{f"edges_{k}_mm": v for k, v in arrays.items()},
+    images, cameras, poses, ideal = views(seed, paint)
+    size = learned_recording.network_size(dropout.WIDTH, dropout.HEIGHT)
+    files = learned_recording.network_files(networks, size)
+    learned, _ = learned_recording.learned_depth(
+        files, images, cameras, poses, [0] * len(images), learned_recording.LIMIT, 4
     )
+    path = output / f"{seed}-{paint}.npz"
+    save(path, seed, np.array(learned, np.float32), cameras, poses, ideal)
     return dict(
         seed=seed,
         paint=paint,
-        sha256=hashes,
-        scores={k: score(seed, learned, cameras, poses, f) for k, f in factors.items()},
+        images_sha256=hashlib.sha256(images.tobytes()).hexdigest(),
+        networks_sha256={part: learned_recording.sha256(file) for part, file in files.items()},
+        file_sha256=learned_recording.sha256(path),
+        **replay(seed, path),
         code_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         numpy_version=np.__version__,
         caveat="Synthetic pictures and measured depth, exact path, used homes. Not a phone result.",
