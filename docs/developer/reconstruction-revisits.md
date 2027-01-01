@@ -199,13 +199,15 @@ phones.
 **Which walks count** comes from the true geometry, never from the method.
 `tools/evaluation/eligible.py` lists them: at least one pair of pictures, 20
 seconds or more apart, in which each shows at least 60% of the other. Its output
-is hashed and signed before any method runs, and no method may read it.
+and its own code are hashed and signed before any method runs, and no method may
+read it. The exact point, depth and pixel rule is in the file.
 
 On the used v3 homes, raw picture matches were right for 48% of the pairs with
 60–70% overlap, for 82% above that and for almost none below 30%. All six homes
 with a return are listed; the three look-alike homes and the three without a
-return are not. Walks with one and with several independent returns are reported
-separately.
+return are not. The list also names separate returns, more than 20 seconds from
+each other. Walks with one and with several are reported separately. Returns can
+share their first picture, so they are not independent evidence.
 
 | Measure, over all eligible walks | Large drift, as in B | Small drift, as in C |
 | --- | --- | --- |
@@ -214,11 +216,18 @@ separately.
 | Either one, in any single walk | at most 5 points worse | at most 5 points worse |
 | Doorways newly closed | none | none |
 
-- **A walk the method declines counts as no gain.** Declining everything fails.
-- No false match, and no accepted match in a home without a return.
+- **A walk the method declines counts as no gain.** With large drift, declining
+  everything therefore fails. With small drift it can pass: that part shows
+  safety, not benefit. The result must say which of the two was shown.
+- The share of corrected walks is always reported. There is no minimum, because
+  that would reward risky corrections.
+- No false match and no match that could not be scored. In the homes named
+  beforehand as having no return, no accepted match at all. An ordinary walk
+  below 60% overlap may still hold a true return, so a right match there is no
+  failure.
 - A walk without an accepted match stays byte-identical.
-- Path rules stay as in v3. Shares at 5 and 15 cm, every face and the share of
-  declined walks are reported and decide nothing.
+- Path rules stay as in v3. Shares at 5 and 15 cm and every face are reported and
+  decide nothing.
 
 ```sh
 python -m tools.evaluation.eligible HOME... > eligible.json
