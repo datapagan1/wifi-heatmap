@@ -1,3 +1,4 @@
+import math
 import unittest
 
 from tools.evaluation.wall_faces import face_report, wall_faces
@@ -47,7 +48,34 @@ class WallFacesTest(unittest.TestCase):
         report = face_report(FACES, [])
         self.assertEqual(set(report["walls_found"].values()), {0})
         self.assertEqual(set(report["drawn_correct"].values()), {None})
-        self.assertEqual(report["drawn_distance_m"], dict(median=None, p95=None))
+        distances = report["drawn_distance_m"]
+        self.assertEqual([distances["median"], distances["p95"]], [None, None])
+
+    def test_splitting_a_line_changes_nothing(self):
+        faces = [[((0, 0), (4, 0))]]
+        right, wrong = ((0, 0), (1.1, 0)), ((2, 0.3), (3, 0.3))
+        pieces = [((2 + i / 100, 0.3), (2 + (i + 1) / 100, 0.3)) for i in range(100)]
+        whole, split = (face_report(faces, [right, *x]) for x in ([wrong], pieces))
+        for key, value in whole["drawn_distance_m"].items():
+            self.assertAlmostEqual(split["drawn_distance_m"][key], value)
+        self.assertAlmostEqual(whole["drawn_distance_m"]["median"], 0)
+        self.assertAlmostEqual(whole["drawn_distance_m"]["p95"], 0.3)
+        self.assertAlmostEqual(split["drawn_correct"]["5cm"], whole["drawn_correct"]["5cm"])
+
+    def test_a_line_across_every_face_counts_as_drawn_but_not_measured(self):
+        distances = face_report(FACES, [line(0), ((1, 0), (1, 3))])["drawn_distance_m"]
+        self.assertAlmostEqual(distances["measured_length"], 4)
+        self.assertAlmostEqual(distances["drawn_length"], 7)
+
+    def test_a_diagonal_wall_compares_opposite_points(self):
+        # Rounding its two faces apart once gave them 40 and 41 samples.
+        a, turn = (0.1, 0.2), math.radians(1)
+        wall = (a, (a[0] + math.cos(turn), a[1] + math.sin(turn)))
+        faces = wall_faces([wall], 0, 0.3)
+        for drawn in faces[0]:
+            report = face_report(faces, [drawn])
+            self.assertAlmostEqual(report["walls_found"]["5cm"], 1)
+            self.assertAlmostEqual(report["faces_found"]["15cm"], 0.5)
 
     def test_invalid_walls_are_refused(self):
         for args in (([OUTER], 2, 0.1), ([OUTER], 1, float("nan")), ([OUTER], 1, -1)):

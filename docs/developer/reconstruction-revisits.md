@@ -166,8 +166,25 @@ How to read the new measure:
 
 - A drawn line counts as one face. A line along the middle of a thick wall is
   half a thickness wrong.
-- "Walls found" needs one face per wall, "faces found" every face, also those
-  that no camera saw.
+- "Walls found" needs one face per wall. "Faces found" is the coverage of every
+  modelled face, seen by a camera or not, corners included. Which faces a camera
+  really saw is not modelled yet.
 - All three tolerances are always reported. Limits for a next test must be
   agreed before new homes are drawn.
 - Doorways and wall topology are still scored by `plan_score.py`.
+
+The table can be recomputed from the two stored scores. Each output starts with
+the hash of its input and holds one row per corrected walk:
+
+```sh
+python -m tools.evaluation.wall_faces B-score.json > B-faces.json
+python -m tools.evaluation.wall_faces C-score.json > C-faces.json
+```
+
+| Input | SHA-256 |
+| --- | --- |
+| B score | `5eabb734e108d45b349b27ab74e3240d606456dec025a52d2f8f240841097516` |
+| C score | `9594c622ddcf7431b30c0bb43f1553047607437b38af2185dd02a5b000cf913c` |
+
+The [per-walk numbers](https://github.com/datapagan1/wifi-heatmap/issues/239) with
+the output hashes are in the issue.
