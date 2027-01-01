@@ -203,21 +203,26 @@ private fun grid(depth: Image, confidence: Image?): DepthGrid {
 
 // GL thread only. Every image is closed before this returns.
 private fun measureDepth(run: TapeRun, frame: Frame, camera: Camera, kind: Kind) {
-    try {
-        val image =
-            if (kind == Kind.RAW) frame.acquireRawDepthImage16Bits()
-            else frame.acquireDepthImage16Bits()
-        image.use { depth ->
-            run.image(kind, depth.timestamp, frame.timestamp) {
+    val image = runCatching {
+        if (kind == Kind.RAW) frame.acquireRawDepthImage16Bits()
+        else frame.acquireDepthImage16Bits()
+    }
+        .getOrElse {
+            if (it is NotYetAvailableException) run.missing(kind) else run.invalid(kind)
+            return
+        }
+    image.use { depth ->
+        run.image(kind, depth.timestamp, frame.timestamp) {
+            runCatching {
                 val confidence =
                     if (kind == Kind.RAW) frame.acquireRawDepthConfidenceImage() else null
                 confidence.use {
+                    if (it != null && it.timestamp != depth.timestamp) run.unpaired()
                     centralPixels(grid(depth, it), camera.pinhole(depth.width, depth.height))
                 }
             }
+                .getOrNull()
         }
-    } catch (_: NotYetAvailableException) {
-        run.missing(kind)
     }
 }
 
@@ -351,7 +356,7 @@ internal class TapeCamera(
                 ar.update()
             }
                 .onFailure {
-                    run?.frame(0, null)
+                    run?.failed()
                     say("Camera error: $it")
                 }
                 .getOrNull() ?: return
@@ -362,7 +367,10 @@ internal class TapeCamera(
                 measure(frame)
             }
         }
-            .onFailure { say("Camera error: $it") }
+            .onFailure {
+                run?.failed()
+                say("Camera error: $it")
+            }
     }
 
     private fun measure(frame: Frame) {

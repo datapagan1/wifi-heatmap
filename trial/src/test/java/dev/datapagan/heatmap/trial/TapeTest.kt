@@ -47,15 +47,15 @@ class TapeTest {
         assertEquals(2.0, fit.distance, .001)
         assertEquals(30.0, fit.angle, .1)
         assertTrue(fit.residual < .001)
-        assertTrue(fit.clear)
+        assertTrue(fit.wide)
         assertEquals(2 / cos(tilt), quantile(pixels.map { it.point.z }, .5)!!, .01)
     }
 
     @Test
-    fun `an upright strip one centimetre wide is unclear`() {
+    fun `an upright strip one centimetre across says no direction`() {
         val strip = List(200) { Vec((it % 2) * .01, it * .002, 2.0 + (it % 3) * .001) }
         val fit = fitPlane(strip)
-        assertFalse(fit.clear)
+        assertFalse(fit.wide)
         assertEquals(.005, fit.spreadSmall, .0005)
         assertTrue(fit.spreadLarge > .1)
     }
@@ -116,12 +116,12 @@ class TapeTest {
         assertTrue("points=${pixels.size}" in band("raw_all"))
         assertTrue("images=1 few=0" in band("raw_128"))
         assertTrue("points=${pixels.count { it.confidence >= 128 }}" in band("raw_128"))
-        assertTrue("images=0 few=1 axial_m=- iqr_mm=- plane_m=- clear=0" in band("raw_192"))
+        assertTrue("images=0 few=1 axial_m=- iqr_mm=- plane_m=- wide=0" in band("raw_192"))
         assertTrue("images=0 few=0" in band("smooth"))
         assertEquals(
             listOf(
-                "images kind=raw new=1 used=1 edge=0 old=1 missing=0 same=0 lag_ms=30/30/30",
-                "images kind=smooth new=0 used=0 edge=0 old=0 missing=1 same=0 lag_ms=-/-/-",
+                "images kind=raw new=1 used=1 edge=0 old=1 missing=0 invalid=0 unpaired=0 same=0 lag_ms=30/30/30",
+                "images kind=smooth new=0 used=0 edge=0 old=0 missing=1 invalid=0 unpaired=0 same=0 lag_ms=-/-/-",
             ),
             lines.takeLast(2),
         )
@@ -150,8 +150,65 @@ class TapeTest {
         assertTrue("images=1" in lines.single { "depth n=1 band=raw_all" in it })
         assertTrue("images=0" in lines.single { "depth n=2 band=raw_all" in it })
         assertEquals(
-            "images kind=raw new=3 used=1 edge=2 old=1 missing=0 same=0 lag_ms=12/19/27",
+            "images kind=raw new=3 used=1 edge=2 old=1 missing=0 invalid=0 unpaired=0 same=0 lag_ms=12/19/27",
             lines[lines.lastIndex - 1],
+        )
+    }
+
+    @Test
+    fun `an image from the future, out of order or unreadable is invalid and not remembered`() {
+        val run = TapeRun(2, 100)
+        val wall = centralPixels(grid { _, _ -> 2000 }, lens)
+        run.rest(0.0)
+        fun raw(stamp: Long, frame: Long, pixels: List<Pixel>? = wall) =
+            run.image(Kind.RAW, stamp * MS, frame * MS) { pixels }
+        raw(300, 50)
+        raw(40, 50, null)
+        raw(40, 51)
+        raw(30, 52)
+        raw(41, 53)
+        run.invalid(Kind.RAW)
+        run.unpaired()
+        run.rest(1.0)
+        val lines = run.report("").lines()
+        assertTrue("images=2" in lines.single { "band=raw_all" in it })
+        assertEquals(
+            "images kind=raw new=2 used=2 edge=0 old=0 missing=0 invalid=4 unpaired=1 same=0 " +
+                "lag_ms=11/12/12",
+            lines[lines.lastIndex - 1],
+        )
+    }
+
+    @Test
+    fun `a stall or a failed frame voids its leg, and at a rest both legs there`() {
+        val run = TapeRun(2, 100)
+        run.rest(0.0)
+        time += 200 // One more than allowed with the next frame.
+        run.see(.5)
+        run.rest(1.0)
+        run.see(.5)
+        run.rest(0.0)
+        run.see(.5)
+        run.tap()
+        time += 300
+        run.rest(1.0)
+        run.see(.5)
+        run.rest(0.0)
+        run.failed()
+        run.rest(1.0)
+        run.see(.5)
+        run.rest(0.0)
+        val legs = run.report("").lines().filter { it.startsWith("leg ") }
+        assertEquals(
+            listOf(
+                "yes lost=0 gap_ms=201",
+                "no lost=0 gap_ms=1",
+                "yes lost=0 gap_ms=301",
+                "yes lost=0 gap_ms=301",
+                "yes lost=1 gap_ms=1",
+                "no lost=0 gap_ms=1",
+            ),
+            legs.map { it.substringAfter("void=").substringBefore(" travel") },
         )
     }
 
@@ -168,12 +225,12 @@ class TapeTest {
             run.rest(to)
         }
         val depth =
-            "images=1 few=0 axial_m=2.000 iqr_mm=0.0 plane_m=2.000 clear=1 " +
+            "images=1 few=0 axial_m=2.000 iqr_mm=0.0 plane_m=2.000 wide=1 " +
                 "residual_mm=0.0 angle_deg=0.0 spread_mm=151.0 points=716"
         val legs =
             (1..LEGS).flatMap { n ->
                 listOf(
-                    "leg n=$n way=${if (n % 2 == 1) "out" else "back"} void=no lost=0 " +
+                    "leg n=$n way=${if (n % 2 == 1) "out" else "back"} void=no lost=0 gap_ms=1 " +
                         "travel_mm=600.0 sideways_mm=5.0 heading_deg=0.0 rest_mm=0.0/0.0"
                 ) +
                     listOf("raw_all", "raw_128", "raw_192", "smooth").map {
@@ -188,7 +245,7 @@ class TapeTest {
             ) +
                 legs +
                 listOf("raw", "smooth").map {
-                    "images kind=$it new=6 used=6 edge=0 old=0 missing=0 same=0 lag_ms=40/40/40"
+                    "images kind=$it new=6 used=6 edge=0 old=0 missing=0 invalid=0 unpaired=0 same=0 lag_ms=40/40/40"
                 },
             run.report("Taped depth, test").lines(),
         )
@@ -205,8 +262,8 @@ class TapeTest {
                 "Distance 3 m, slide 20 cm",
                 "Stopped early",
                 "run distance_m=3 slide_cm=20 closure_mm=- legs=0 stopped=yes",
-                "images kind=raw new=0 used=0 edge=0 old=0 missing=0 same=0 lag_ms=-/-/-",
-                "images kind=smooth new=0 used=0 edge=0 old=0 missing=0 same=0 lag_ms=-/-/-",
+                "images kind=raw new=0 used=0 edge=0 old=0 missing=0 invalid=0 unpaired=0 same=0 lag_ms=-/-/-",
+                "images kind=smooth new=0 used=0 edge=0 old=0 missing=0 invalid=0 unpaired=0 same=0 lag_ms=-/-/-",
             ),
             run.report("t").lines(),
         )

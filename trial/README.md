@@ -70,25 +70,32 @@ Services for AR and a phone with ARCore depth. **No picture, depth image or list
 of positions is saved or sent**, only the numbers in the result. See
 [#239](https://github.com/datapagan1/wifi-heatmap/issues/239).
 
-One run at 2 m is enough to begin with.
+Begin with one run at 2 m. The other distances are only worth it if that one is
+clear.
 
-1. Pick a flat, patterned wall or a closed door, and a straight table edge
-   parallel to it. Tape two marks on the edge for the ends of the slide; about
-   1 m apart is better than a short slide. With the phone at each mark, tape the
-   distance from its lens to the wall and note both values.
+1. Pick a flat, patterned wall or a closed door with a table in front of it. Lay
+   the phone on its long side with its back against a low box or book and the
+   camera above that, so that it stays upright. Box and phone slide together.
+   Mark two places on the table; about 1 m apart is better than a short slide.
+   Do not trust the table to be parallel to the wall: at **both** marks, tape the
+   distance from the lens to the wall and from the left and the right end of the
+   phone to the wall. Note all six values. The two ends show how far the phone
+   is turned.
 2. Choose 1, 2 or 3 m and enter the slide length, 20 to 200 cm. Keep the wall in
    the yellow circle, the part that is measured. Move the phone a little until
    the screen says **Tracking**, then tap **Start**.
 3. Rest the phone at the left mark, tap the large button and hold still until it
    asks for the next tap. Slide to the right mark, rest and tap. Go on until the
    seventh tap: out, back, out, back, out, back.
-4. Tap **Copy result**. For more distances, repeat at 1 and 3 m.
+4. Tap **Copy result**.
 
-A leg is `void` if tracking was lost during it or at either of its marks; it
-gets no depth lines. A depth image counts for a leg only if it was taken while
-the phone was moving. The result gives no verdict or error; compare it with your
-tape measurements and their uncertainty afterwards. Leaving the screen stops the
-run.
+A leg is `void` if tracking was lost or no camera picture came for more than
+200 ms, during it or at either of its marks; it gets no depth lines. A depth
+image counts for a leg only if it was taken while the phone was moving. `wide`
+counts the images whose points spread enough to fit a plane. That does not make
+the plane accurate; see `residual_mm`. The result gives no verdict; compare it
+with your tape measurements and their uncertainty afterwards. Leaving the screen
+stops the run.
 
 ## What it runs
 
