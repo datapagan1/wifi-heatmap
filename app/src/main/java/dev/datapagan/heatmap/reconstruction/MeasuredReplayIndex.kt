@@ -117,13 +117,17 @@ internal data class ReplayExclusions(
 )
 
 /** Development-only frame selection; the source itself is never thinned or modified. */
-internal data class ReplaySampling(val translationMetres: Double, val rotationDegrees: Double) {
+internal data class ReplaySampling(
+    val translationMetres: Double,
+    val rotationDegrees: Double? = null,
+) {
     init {
         require(translationMetres.isFinite() && translationMetres > 0)
         require(
-            rotationDegrees.isFinite() &&
-                rotationDegrees > 0 &&
-                rotationDegrees <= HALF_TURN_DEGREES
+            rotationDegrees == null ||
+                (rotationDegrees.isFinite() &&
+                    rotationDegrees > 0 &&
+                    rotationDegrees <= HALF_TURN_DEGREES)
         )
     }
 }
@@ -147,7 +151,8 @@ internal fun KeptView.differs(other: KeptView, policy: ReplaySampling): Boolean 
             }
         }
     val angle = acos(((trace - 1) / 2).coerceIn(-1.0, 1.0)) * HALF_TURN_DEGREES / PI
-    return distance >= policy.translationMetres || angle >= policy.rotationDegrees
+    return distance >= policy.translationMetres ||
+        (policy.rotationDegrees?.let { angle >= it } ?: false)
 }
 
 internal data class ReplayFrame(
@@ -168,8 +173,8 @@ internal data class ReplayMetadata(
 )
 
 internal class MeasuredReplayIndex(
-    private val source: CandidateSource,
-    private val root: File,
+    val source: CandidateSource,
+    val root: File,
     private val descriptors: List<ReplayFrame>,
     private val route: FloatArray,
     private val budget: ReplayBudget,

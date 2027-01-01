@@ -243,7 +243,10 @@ in-memory plan is copied into a new floor under **Reconstructed plans** with
 a new identifier, empty survey, estimated wall/door flags and metric X/Z
 mapped to plan X/Y without snapping or scaling. Existing opening precedence
 and editable floor size bounds apply. Its display name records the candidate segment and a short plan artifact digest; the floor keeps structured engine, evidence, model weight hashes, full artifact digest, segment, pose basis and partial/complete provenance in Details and version-2 backups; gravity-aligned frame provenance is retained in version-3 backups. Older backups remain readable. It does not keep the recording identity or local path.
-The database transaction must succeed before the new floor is listed.
+Measured comparison packages explicitly mark
+`experimental_unvalidated_geometry: true` in result settings. They may be
+inspected but cannot be copied to an editable floor until the engine is
+validated. The database transaction must succeed before the new floor is listed.
 Verification is cancellable before the transaction. This is a separate
 editable estimate, not geometry acceptance, registration or replacement of
 an existing plan; no Wi-Fi readings or original recording are changed. Old floor records and version-1 backups remain readable. The preview and copy remain internal-test-only.

@@ -24,7 +24,8 @@ private const val PADDING = .6f
 private const val SHORT_DIGEST = 12
 
 internal fun CandidatePlanRead.FingerprintChecked.canCopy() =
-    sourceIndex == CandidateSourceIndex.MATCHED_COMPLETE_INDEX &&
+    !manifest.result.comparisonOnly &&
+        sourceIndex == CandidateSourceIndex.MATCHED_COMPLETE_INDEX &&
         manifest.source.captureComplete &&
         plan.walls.isNotEmpty() &&
         plan.walls.size.toLong() + plan.doors.size <= MAX_WALLS

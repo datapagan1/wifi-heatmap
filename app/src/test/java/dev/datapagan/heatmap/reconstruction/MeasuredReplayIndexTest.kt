@@ -151,6 +151,18 @@ class MeasuredReplayIndexTest {
         assertTrue(initial.differs(initial.copy(position = doubleArrayOf(.33, 0.0, 0.0)), policy))
         val turned = ReplayPose(doubleArrayOf(0.0, 0.0, 0.0, 0.0, .3, 0.0, .954))
         assertTrue(initial.differs(initial.copy(matrix = turned.anchorToPinhole(origin)), policy))
+        assertFalse(
+            initial.differs(
+                initial.copy(matrix = turned.anchorToPinhole(origin)),
+                ReplaySampling(.32),
+            )
+        )
+        assertTrue(
+            initial.differs(
+                initial.copy(position = doubleArrayOf(.33, 0.0, 0.0)),
+                ReplaySampling(.32),
+            )
+        )
         assertTrue(initial.differs(initial.copy(stretch = 1), policy))
     }
 

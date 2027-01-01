@@ -7,6 +7,7 @@ import java.io.File
 import kotlin.math.abs
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 internal data class CandidateDigest(val bytes: Long, val sha256: String)
 
@@ -36,7 +37,10 @@ internal data class CandidateResult(
     val status: String,
     val poseBasis: String,
     val coordinateFrame: ReconstructionFrame? = null,
-)
+) {
+    val comparisonOnly: Boolean
+        get() = settings["experimental_unvalidated_geometry"] == JsonPrimitive(true)
+}
 
 internal data class CandidateManifest(
     val source: CandidateSource,

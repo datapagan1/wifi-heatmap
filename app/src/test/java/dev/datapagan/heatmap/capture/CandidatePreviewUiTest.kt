@@ -8,6 +8,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import dev.datapagan.heatmap.PageColumn
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -59,6 +61,37 @@ class CandidatePreviewUiTest {
         ui.onNodeWithText("Save as new editable floor").performClick()
         ui.onNodeWithText("Save new floor").performClick()
         ui.runOnIdle { org.junit.Assert.assertEquals(1, saves) }
+    }
+
+    @Test
+    fun unvalidatedComparisonCannotStartSave() {
+        val (source, root) = candidateFixture(folder)
+        val checked = readCandidatePlan(source, root, 0) as CandidatePlanRead.FingerprintChecked
+        val result = checked.manifest.result
+        val comparison =
+            checked.copy(
+                manifest =
+                    checked.manifest.copy(
+                        result =
+                            result.copy(
+                                settings =
+                                    JsonObject(
+                                        result.settings +
+                                            ("experimental_unvalidated_geometry" to
+                                                JsonPrimitive(true))
+                                    )
+                            )
+                    )
+            )
+        ui.setContent {
+            MaterialTheme {
+                PageColumn {
+                    CandidateAcceptanceAction(comparison, true) { error("Unexpected save") }
+                }
+            }
+        }
+        ui.onNodeWithText("Comparison only:", substring = true).assertIsDisplayed()
+        ui.onNodeWithText("Save as new editable floor").assertDoesNotExist()
     }
 
     @Test

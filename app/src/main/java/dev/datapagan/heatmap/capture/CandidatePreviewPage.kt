@@ -265,7 +265,11 @@ internal fun CandidateAcceptanceAction(
     save: () -> Unit,
 ) {
     if (!value.canCopy()) {
-        Text("This candidate cannot be saved as an editable floor.")
+        Text(
+            if (value.manifest.result.comparisonOnly)
+                "Comparison only: this experimental geometry is not ready to save as an editable floor."
+            else "This candidate cannot be saved as an editable floor."
+        )
         return
     }
     var confirm by remember(value) { mutableStateOf(false) }
