@@ -197,3 +197,47 @@ cases; the public-data byte check remains separate. Equal weighting stays
 the reference. No production promotion or reference score alteration.
 Held-out real data, robust rejection, geometry coverage and calibrated
 uncertainty remain open.
+
+### Development-only native-depth agreement veto
+
+[Issue #240](https://github.com/datapagan1/wifi-heatmap/issues/240) compares an
+equal-weight TSDF extracted at seen ≥2, the simpler seen ≥3 rival, and a
+subset of seen ≥2 whose crossings have corroborating depth without a free-space
+veto. This is post-processing on the **same observations** that made the TSDF;
+it is not independent validation, a covariance estimate, or a wall reconstruction.
+
+The development command accepts only the previously used, hash-locked
+CID-SIMS V6 apartment1_2 selection. A distinct apartment2_1 held-out test is
+not implemented by this command. Do not fetch or inspect its images until the
+development checks, reviewed code, source identities and protocol are frozen.
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -m tools.evaluation.cid_sims_visibility /private/apartment1_2 /private/visibility-dev
+```
+
+- Backproject all valid native pixels without the laser; snap bounds outward to
+  the 10 cm lattice then add three cells to each face. Fixed 25 cm truncation,
+  no cropped reference or adaptive settings. Linux process address-space ceiling
+  4,000,000,000 bytes; refuse if it does not fit.
+- Project crossings into native distorted depth at each selected camera pose.
+  Predicted axial depth and valid observed samples must be within 0.6–6 m.
+  For predicted depth z metres use tolerance max(0.10, 2 × (0.01 + 0.003z²)) m.
+  At the nearest projected centre inspect available native pixels in its 3×3 window.
+  Any valid pixel within tolerance confirms; only ≥5 valid pixels **all** farther
+  than predicted depth + tolerance contradict. Occlusions, invalid and
+  out-of-image evidence are unknown; there is no hole filling.
+- Require two confirming camera centres separated by ≥20 cm. Veto if two
+  contradicting centres meet the same separation, even with corroboration.
+  Consider all pairs rather than measuring from only the first centre.
+  Report conflict separately as a subset of vetoed, and unverified separately.
+- Output original crossing coordinates only, private NPY arrays and an aggregate
+  report with input hashes. `seen2`, `seen3`, `corroborated`, `vetoed`,
+  `unverified` and `conflict` are distinct labelled outputs; conflict overlaps
+  vetoed. `shared_seen3_corroborated` is the intersection of the two subset
+  methods. Do not redistribute published/derived geometry.
+- Score the development arrays with the existing independent LAS scorer.
+  The preregistered held-out gate remains +5 percentage points forward within
+  10 cm relative to seen ≥2, ≤5 points reverse coverage loss, nonincreasing
+  forward p90, strictly higher forward-within10cm and no lower reverse coverage
+  than seen ≥3. Any failed condition is no gain. No thresholds are selected
+  from held-out scores; no app or phone accuracy claim follows.
