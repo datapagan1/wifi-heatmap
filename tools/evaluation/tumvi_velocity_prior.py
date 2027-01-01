@@ -3,7 +3,8 @@
 No earlier trajectory is rescored. Fixed past-only window and endpoint roster;
 stereo metric relative edges and calibrated camera-to-IMU lever arm give a
 local linear velocity estimate. No filter, fitted alignment or global heading.
-Reference centered velocity is a post-prediction proxy, not instantaneous truth.
+Same-camera-time reference fit separates tracking error from lag. Centered
+reference velocity proxies are not instantaneous truth.
 """
 
 import argparse
@@ -81,6 +82,7 @@ def velocity_from_edges(times, edges, camera_to_imu, end, span_ns):
         start_ns=int(interval[0]),
         end_ns=finish,
         count=len(interval),
+        camera_times_ns=interval.tolist(),
         velocity_final_imu_m_s=slope.tolist(),
         fit_rms_m=float(np.sqrt(np.mean(np.sum(residual**2, axis=1)))),
     )
@@ -114,6 +116,29 @@ def predict(estimate):
     return rows
 
 
+def reference_pose_at(times, reference, query, end):
+    """Interpolate only a complete, verified reference bracket."""
+    import numpy as np
+
+    verify_intervals(times, min(query), max(query))
+    lo = int(np.searchsorted(times, min(query), side="right")) - 1
+    hi = int(np.searchsorted(times, max(query), side="left")) + 1
+    return pose_interpolator(times[lo:hi], reference[lo:hi], end)(query)
+
+
+def directional_error(error, up):
+    """Horizontal magnitude and signed vertical error in final reference IMU frame."""
+    import numpy as np
+
+    vertical = float(error @ up)
+    return dict(
+        error_m_s=error.tolist(),
+        vector_error_m_s=float(np.linalg.norm(error)),
+        horizontal_error_m_s=float(np.linalg.norm(error - vertical * up)),
+        up_error_m_s=vertical,
+    )
+
+
 def score(rows, times, reference):
     import numpy as np
 
@@ -124,28 +149,44 @@ def score(rows, times, reference):
         if row["status"] != "predicted":
             continue
         end = row["end_ns"]
+        velocity = np.asarray(row["velocity_final_imu_m_s"])
+        same_window = None
+        fit = None
+        try:
+            camera_times = np.asarray(row["camera_times_ns"], dtype=np.int64)
+            p, r = reference_pose_at(times, reference, camera_times, end)
+            seconds = (camera_times - end) / SECOND
+            design = np.column_stack((seconds, np.ones(len(seconds))))
+            world_slope = np.linalg.lstsq(design, p - p[-1], rcond=None)[0][0]
+            fit = r[-1].T @ world_slope
+            up = r[-1].T @ np.array([0.0, 0.0, 1.0])
+            same_window = dict(
+                reference_velocity_m_s=fit.tolist(),
+                **directional_error(velocity - fit, up),
+            )
+        except ValueError:
+            pass
         values = {}
         for half in (100_000_000, 500_000_000):
             try:
-                verify_intervals(times, end - half, end + half)
-                # Select only the verified bracketing interval: no interpolation
-                # across any other missing reference region.
-                lo = int(np.searchsorted(times, end - half, side="right")) - 1
-                hi = int(np.searchsorted(times, end + half, side="left")) + 1
-                pose_at = pose_interpolator(times[lo:hi], reference[lo:hi], end)
-                p, r = pose_at([end - half, end, end + half])
+                p, r = reference_pose_at(times, reference, [end - half, end, end + half], end)
             except ValueError:
                 continue
             proxy = r[1].T @ ((p[2] - p[0]) / (2 * half / SECOND))
-            velocity = np.asarray(row["velocity_final_imu_m_s"])
-            error = velocity - proxy
+            up = r[1].T @ np.array([0.0, 0.0, 1.0])
             values[str(half)] = dict(
                 centered_proxy_m_s=proxy.tolist(),
-                error_m_s=error.tolist(),
-                vector_error_m_s=float(np.linalg.norm(error)),
+                **directional_error(velocity - proxy, up),
                 speed_error_m_s=float(np.linalg.norm(velocity) - np.linalg.norm(proxy)),
+                reference_window_minus_centered=(
+                    directional_error(fit - proxy, up) if fit is not None else None
+                ),
             )
-        result.update(status="scored" if values else "reference_unavailable", proxies=values)
+        result.update(
+            status="scored" if same_window or values else "reference_unavailable",
+            same_camera_times=same_window,
+            proxies=values,
+        )
     return scored
 
 
@@ -168,7 +209,7 @@ def evaluate(directory, room):
         prediction_sha256=digest,
         prediction=rows,
         scored=scored,
-        caveat="Past-only camera velocity in final IMU frame; centered mocap proxy after prediction. Not a covariance calibration or phone result.",
+        caveat="Past-only camera velocity in final IMU frame; reference fit at same camera times and centered proxies after prediction. World +Z is approximate up (prior TUM-VI gravity checks). All individual rows retained; not a covariance calibration or phone result.",
     )
 
 
