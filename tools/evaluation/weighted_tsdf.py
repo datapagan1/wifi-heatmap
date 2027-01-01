@@ -14,7 +14,7 @@ from tools.evaluation.cid_sims_depth import (
     read_poses,
     selection,
 )
-from tools.evaluation.cid_sims_tsdf import HI, LO, TRUNCATION_M, VOXEL_M, project
+from tools.evaluation.cid_sims_tsdf import HI, LO, TRUNCATION_M, VOXEL_M, projected_voxels
 from tools.reconstruction.tsdf import TSDF
 
 
@@ -50,32 +50,11 @@ class WeightedTSDF:
             raise ValueError("Frame indices must increase")
         if depth.ndim != 2 or depth.dtype != np.uint16:
             raise ValueError("Expected uint16 axial millimetre raster")
-        grid = self.grid
-        _, ny, nz = grid.shape
-        y, z = np.meshgrid(grid.axes[1], grid.axes[2], indexing="ij")
-        for ix, x in enumerate(grid.axes[0]):
-            world = np.column_stack((np.full(y.size, x), y.ravel(), z.ravel()))
-            camera = (world - translation) @ rotation
-            ids = np.flatnonzero(camera[:, 2] > 0)
-            camera = camera[ids]
-            uv = project(camera, k, distortion)
-            inside = (
-                (uv[:, 0] >= 0)
-                & (uv[:, 0] < depth.shape[1])
-                & (uv[:, 1] >= 0)
-                & (uv[:, 1] < depth.shape[0])
-            )
-            ids, camera, uv = ids[inside], camera[inside], uv[inside].astype(np.int64)
-            observed = depth[uv[:, 1], uv[:, 0]].astype(float) / 1000
-            distance = observed - camera[:, 2]
-            valid = (
-                (observed >= DEPTH_RANGE_M[0])
-                & (observed <= DEPTH_RANGE_M[1])
-                & (distance >= -grid.truncation_m)
-            )
-            indexes = ix * ny * nz + ids[valid]
-            weight = 1 / residual_variance(observed[valid], camera[valid])
-            self.sums[indexes] += np.minimum(1, distance[valid] / grid.truncation_m) * weight
+        for indexes, observed, camera, values in projected_voxels(
+            self.grid, depth, k, distortion, rotation, translation
+        ):
+            weight = 1 / residual_variance(observed, camera)
+            self.sums[indexes] += values * weight
             self.information[indexes] += weight
             self.counts[indexes] += 1
         self.last_frame = frame

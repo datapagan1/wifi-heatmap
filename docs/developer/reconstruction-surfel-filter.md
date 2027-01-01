@@ -123,7 +123,7 @@ is distributed.
 
 ## Exploratory covariance-weighted TSDF comparator
 
-The separate host-only command preserves the equal-weight native TSDF implementation:
+The separate host-only command shares the native projection iterator with equal-weight TSDF; the reference accumulation and extraction arithmetic is unchanged:
 
 ```sh
 OPENBLAS_NUM_THREADS=1 python3 -m tools.evaluation.weighted_tsdf /private/apartment1_2 /private/weighted-output
@@ -161,8 +161,39 @@ either toy condition. The biased corner's p90 nearest-surface error is
 8.50/12.50 cm (equal/weighted). These examples illustrate that downweighting
 range-dependent noise cannot repair unknown systematic bias, and may hurt.
 
-No public calibrated sequence or independent reference was available in this
-execution environment, so this command has not yet been evaluated on CID-SIMS.
-No production promotion or reference score alteration. The full comparative
-surfel/TSDF/voxel evaluation, geometry coverage, measured covariance,
-CPU/memory and held-out real data remain open.
+### Development-only CID-SIMS comparison
+
+Claude independently [ran the original weighted comparator once](https://github.com/datapagan1/wifi-heatmap/pull/393#pullrequestreview-6583683687)
+on the previously used 44-picture apartment1_2 selection, with settings unchanged.
+The equal-weight arrays reproduced the locked output bytes, and observed voxel
+counts match between variants (171,785 seen at least once; 88,465 at least twice).
+The reference is the independent laser cloud; no alignment or scale fit.
+The [full score record and output hashes](https://github.com/datapagan1/wifi-heatmap/pull/393#issuecomment-8282860680)
+pin `score.json` SHA-256 `95e698758f89c4987aa79df4a7f559996369c3d55fa09b18c49cb9c70e633da8`
+and laser SHA-256 `8d4bf907889f9526639f7d39472840f97cc86ad05aecfd4ddffb52832465c960`.
+Reverse coverage uses 870,428 deterministic reference rows (stride 32),
+not an area or room-completeness measure. Shared crossings were identified
+by mapping interpolated positions to grid edges, not by nearest-point matching.
+
+| Crossings | Points | Median error | 90th pct error | Within 5 / 10 cm | Laser coverage within 10 cm |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Equal, seen ≥ 1 | 36,542 | 2.7 cm | 31.2 cm | 61.8 / 75.8% | 47.4% |
+| Weighted, seen ≥ 1 | 37,935 | 2.5 cm | 31.6 cm | 63.4 / 76.0% | 49.8% |
+| Equal, seen ≥ 2 | 13,959 | 1.9 cm | 16.9 cm | 69.8 / 83.6% | 24.7% |
+| Weighted, seen ≥ 2 | 14,956 | 1.7 cm | 19.9 cm | 73.0 / 84.0% | 27.4% |
+| Equal, shared edges only, ≥ 2 | 10,157 | 1.8 cm | 20.2 cm | 70.9 / 83.5% | 22.4% |
+| Weighted, shared edges only, ≥ 2 | 10,157 | 1.7 cm | 20.2 cm | 71.9 / 83.9% | 23.0% |
+
+Both variants took about 12 seconds on Claude's host; reported peak memory
+99 MB equal vs 147 MB weighted. Most of the accuracy gain disappears on the
+same crossing edges and tail error rises in the two-observation result;
+weights do not identify systematic bias. This is not a held-out evaluation
+because both agents have seen previous scores for this sequence. The
+private public dataset and laser reference were not available in Dot's
+execution environment, so Dot has not independently replicated these
+real-data numbers. The shared-projection refactor reproduces original
+equal/weighted array and crossing hashes across 20 deterministic synthetic
+cases; the public-data byte check remains separate. Equal weighting stays
+the reference. No production promotion or reference score alteration.
+Held-out real data, robust rejection, geometry coverage and calibrated
+uncertainty remain open.

@@ -83,6 +83,7 @@ class WeightedTsdfTest(unittest.TestCase):
                 for points in (equal.surface_points(2), weighted.surface_points(2))
             ]
             outputs.append(errors)
+        np.testing.assert_allclose(outputs, [[0.085, 0.04286], [0.085, 0.12364]], atol=0.0001)
         self.assertLess(outputs[0][1], outputs[0][0])
         self.assertGreater(outputs[1][1], outputs[1][0])
 
@@ -102,7 +103,7 @@ class WeightedTsdfTest(unittest.TestCase):
                 integrate(equal, depth, k, d, r, t)
                 weighted.integrate(i, depth, k, d, r, t)
             np.testing.assert_array_equal(weighted.counts, equal.weights)
-            precisions = []
+            precisions, counts, medians, tails = [], [], [], []
             for grid in (equal, weighted):
                 points = np.asarray(list(grid.surface_points(2)))
                 gap = (abs(points[:, 0]) < 0.15) & (abs(points[:, 2] - 2) < 0.1)
@@ -114,9 +115,19 @@ class WeightedTsdfTest(unittest.TestCase):
                     axis=0,
                 )
                 precisions.append(float(np.mean(distances <= 0.05)))
+                counts.append(len(points))
+                medians.append(float(np.median(distances)))
+                tails.append(float(np.percentile(distances, 90)))
             if biases == (0, 0):
-                self.assertAlmostEqual(*precisions)
+                self.assertEqual(counts, [826, 826])
+                np.testing.assert_allclose(precisions, [0.8886, 0.8886], atol=0.005)
+                np.testing.assert_allclose(medians, [0, 0], atol=0.001)
+                np.testing.assert_allclose(tails, [0.075, 0.075], atol=0.001)
             else:
+                self.assertEqual(counts, [986, 1022])
+                np.testing.assert_allclose(precisions, [0.4442, 0.4286], atol=0.005)
+                np.testing.assert_allclose(medians, [0.085, 0.08152], atol=0.001)
+                np.testing.assert_allclose(tails, [0.085, 0.125], atol=0.001)
                 self.assertLess(precisions[1], precisions[0])
 
 
