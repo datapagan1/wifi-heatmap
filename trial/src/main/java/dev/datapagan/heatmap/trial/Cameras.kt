@@ -54,15 +54,9 @@ private fun read(what: String, task: () -> String?): String? =
 private fun CameraManager.joined(id: String, open: List<String>): List<String> {
     val lenses = of(id).physicalCameraIds.sorted()
     if (lenses.isEmpty()) return emptyList()
-    val sync =
-        when (of(id)[Camera.LOGICAL_MULTI_CAMERA_SENSOR_SYNC_TYPE]) {
-            CameraMetadata.LOGICAL_MULTI_CAMERA_SENSOR_SYNC_TYPE_CALIBRATED -> "calibrated"
-            CameraMetadata.LOGICAL_MULTI_CAMERA_SENSOR_SYNC_TYPE_APPROXIMATE -> "approximate"
-            else -> "unknown"
-        }
     val own = (lenses - open.toSet()).map { read("  Camera $it") { "  " + describe(it) }!! }
     val pairs = lenses.flatMapIndexed { i, a -> lenses.drop(i + 1).map { a to it } }
-    return listOf("  Joins lenses ${lenses.joinToString()}. Timing: $sync") +
+    return listOf("  Joins lenses ${lenses.joinToString()}. Timing: ${of(id).sync()}") +
         own +
         pairs.map { (a, b) ->
             read("  Lenses $a and $b") {
@@ -76,19 +70,34 @@ private fun CameraManager.joined(id: String, open: List<String>): List<String> {
 
 private fun CameraManager.of(id: String) = getCameraCharacteristics(id)
 
-private fun CameraManager.sizes(id: String) =
+internal fun CameraManager.sizes(id: String) =
     of(id)[Camera.SCALER_STREAM_CONFIGURATION_MAP]
         ?.getOutputSizes(ImageFormat.YUV_420_888)
         .orEmpty()
         .toSet()
 
+internal fun Camera.sync() =
+    when (get(Camera.LOGICAL_MULTI_CAMERA_SENSOR_SYNC_TYPE)) {
+        CameraMetadata.LOGICAL_MULTI_CAMERA_SENSOR_SYNC_TYPE_CALIBRATED -> "calibrated"
+        CameraMetadata.LOGICAL_MULTI_CAMERA_SENSOR_SYNC_TYPE_APPROXIMATE -> "approximate"
+        null -> "missing"
+        else -> "unknown"
+    }
+
+private val Camera.focal
+    get() = get(Camera.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.minOrNull()
+
+/** The horizontal view angle in degrees, if the camera says enough to know it. */
+internal fun Camera.view(): Double? {
+    val focal = focal
+    val width = get(Camera.SENSOR_INFO_PHYSICAL_SIZE)?.width
+    return if (focal == null || width == null) null
+    else Math.toDegrees(2 * atan(width / (2.0 * focal)))
+}
+
 private fun CameraManager.describe(id: String): String {
     val camera = of(id)
-    val focal = camera[Camera.LENS_INFO_AVAILABLE_FOCAL_LENGTHS]?.minOrNull()
-    val width = camera[Camera.SENSOR_INFO_PHYSICAL_SIZE]?.width
-    val view =
-        if (focal == null || width == null) "unknown"
-        else "%.0f degrees".format(Math.toDegrees(2 * atan(width / (2.0 * focal))))
+    val view = camera.view()?.let { "%.0f degrees".format(it) } ?: "unknown"
     val hidden = camera.keysNeedingPermission
     val known = calibration.mapNotNull { (name, key) ->
         if (camera[key] != null) name else if (key in hidden) "$name (hidden)" else null
@@ -97,6 +106,6 @@ private fun CameraManager.describe(id: String): String {
         camera[Camera.LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION]?.contains(
             CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_ON
         ) == true
-    return "Camera $id: focal length $focal mm, view $view, stabilised lens $steady, " +
+    return "Camera $id: focal length ${camera.focal} mm, view $view, stabilised lens $steady, " +
         "calibration: ${known.ifEmpty { listOf("none") }.joinToString()}"
 }

@@ -79,7 +79,7 @@ class TrialActivityTest {
     @Test
     fun theCameraReportBlocksOtherWorkAndIsNoDepthResult() {
         button("Check the cameras").performClick()
-        listOf("Check the cameras", "Choose", "Gaussian").forEach {
+        listOf("Check the cameras", "Choose", "Gaussian", "Two lenses").forEach {
             assertFalse(button(it).isEnabled)
         }
         assertTrue("Android names none" in finish())

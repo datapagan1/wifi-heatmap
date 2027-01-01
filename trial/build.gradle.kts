@@ -12,8 +12,8 @@ android {
         applicationId = "dev.datapagan.heatmap.trial"
         minSdk = 29
         targetSdk = 37
-        versionCode = 5
-        versionName = "5"
+        versionCode = 6
+        versionName = "6"
         ndk.abiFilters += "arm64-v8a"
     }
     testOptions { unitTests.isIncludeAndroidResources = true }

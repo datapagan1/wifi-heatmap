@@ -4,8 +4,9 @@ A small, separate Android app that answers one question: can a phone run the
 exported depth network, how long does it take, and how much memory and heat
 does it cost? See [#282](https://github.com/datapagan1/wifi-heatmap/issues/282).
 
-It is not part of WiFi Heatmap and has no release build. It asks for no
-permission, so it cannot reach the internet, the camera or your surveys.
+It is not part of WiFi Heatmap and has no release build. The only permission it
+asks for is the camera, and only for [Two lenses together](#two-lenses-together).
+It cannot reach the internet or your surveys.
 
 ## Use it
 
@@ -35,9 +36,30 @@ markers cannot identify an exact exit record.
 **Check the cameras** lists what Android says about the rear cameras: which
 lenses one camera joins, how well their timing matches, which picture sizes two
 lenses have in common, and which calibration values exist. It opens no camera
-and takes no picture. It still needs no permission: Android hides the calibration
-values from the app, but names them. A listed pair is not proof that both lenses
+and takes no picture. It asks for no permission: without the camera permission
+Android hides the calibration values, but names them. A listed pair is not proof that both lenses
 deliver pictures together. See
+[#331](https://github.com/datapagan1/wifi-heatmap/issues/331).
+
+## Two lenses together
+
+**Two lenses together** asks for the camera permission and streams two rear
+lenses of one joined camera for 20 seconds: the two with the widest view that
+share a picture size, 640 x 480 where both have it. It reads only the time and
+the capture settings of each picture, then closes it. **No picture is saved,
+shown, logged or sent.**
+
+The result lists the joined camera's sync type, each lens's calibration, the
+frame rate and gaps, how far apart in time the two exposures of one capture start
+and have their midpoint, the capture values (exposure, focus, stabiliser shift,
+lens values, crop, distortion correction), missing, failed and lost captures, and
+the gyroscope rate, fastest turn and drift. Times are differences, never clock
+readings. Android can report a capture whose picture never arrives, so captures with
+exactly one picture from each lens are counted and timed apart: only they show that
+the lenses deliver pairs. Run it with the stabiliser on and off, turning the phone gently,
+and tap **Copy result** after each. A request to switch the stabiliser or fix the
+focus is not proof that the phone did so; the reported values are. One run on one
+phone does not show how other phones behave. See
 [#331](https://github.com/datapagan1/wifi-heatmap/issues/331).
 
 ## What it runs
@@ -105,7 +127,8 @@ run.
 It runs in a process of its own, so that a crash of the graphics driver does
 not take the main screen with it. Brush's own log, with the graphics chip and
 the reason of a panic, is part of the result. That is no security boundary: the library is
-code with the same rights as this app, which has no permissions and no user data.
+code with the same rights as this app, including the camera once you allow it. The app holds no
+user data.
 If a run ended early, the next start of the screen shows how far it came.
 
 The input is the same synthetic home. `assets/sparse` holds its cameras in
