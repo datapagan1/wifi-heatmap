@@ -22,12 +22,23 @@ ROUTE_STEP_M = 0.5
 MAX_TILT_DEGREES = 1.0
 
 
+def refuse_tilt(source, segment, summary):
+    """The app's anchor keeps the tilt the phone had when the recording began, and a floor height
+    means nothing in tilted axes. Only the app levels them (#410). Every pose counts, also those
+    that no route uses, because a picture may."""
+    for row in itertools.islice(
+        rows(source / "poses.csv", POSE_FIELDS, summary["complete"]), summary["pose_count"]
+    ):
+        anchor = transform(row, "anchor_")
+        if integer(row, "segment") != segment or anchor is None:
+            continue
+        if rotate(anchor[3:], (0, 1, 0))[1] < math.cos(math.radians(MAX_TILT_DEGREES)):
+            raise ValueError("The recording's axes are tilted. Level them first, see #410")
+
+
 def tracked_stretches(source, segment, summary):
     """Tracked camera places without a break, as lists of (pose ID, (x, y, z)). Lost tracking,
-    a time gap and a jump each start a new list.
-
-    The app's anchor keeps the tilt the phone had when the recording began, and a floor height
-    means nothing in tilted axes. Only the app levels them (#410), so they are refused here."""
+    a time gap and a jump each start a new list."""
     last_frame = last_elapsed = None
     stretches, whole = [], False
     for row in itertools.islice(
@@ -47,8 +58,6 @@ def tracked_stretches(source, segment, summary):
         ):
             whole = False
             continue
-        if rotate(anchor[3:], (0, 1, 0))[1] < math.cos(math.radians(MAX_TILT_DEGREES)):
-            raise ValueError("The recording's axes are tilted. Level them first, see #410")
         c2a, _ = pinhole_transforms(camera, anchor)
         xyz = tuple(axis[3] for axis in c2a[:3])
         if not (
@@ -106,6 +115,7 @@ def reconstruct(
     inputs = ["raw_depth" if kind == "RAW" else "smoothed_depth"]
     identity = source_identity(source, segment, inputs)
     summary = read_capture(source)
+    refuse_tilt(source, segment, summary)
     grid = TSDF(bounds[:3], bounds[3:], voxel, truncation)
     ids = hashlib.sha256()
     first = last = None

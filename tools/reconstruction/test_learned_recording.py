@@ -338,6 +338,22 @@ class LearnedRecordingTest(unittest.TestCase):
                     for _, depth in wall:
                         self.assertAlmostEqual(depth, z, delta=0.06)
 
+    def test_tilted_axes_are_refused_before_decoding(self):
+        write_recording(self.run, self.images, self.poses, CAMERA)
+        with (self.run / "poses.csv").open(newline="") as stream:
+            poses = list(csv.DictReader(stream))
+        poses[-1].update(anchor_qz=math.sqrt(0.5), anchor_qw=math.sqrt(0.5))
+        poses[-1].update(frame_ns=poses[-2]["frame_ns"])
+        with (self.run / "poses.csv").open("w", newline="") as out:
+            writer = csv.DictWriter(out, POSE_FIELDS, lineterminator="\n")
+            writer.writeheader()
+            writer.writerows(poses)
+        with patch.object(learned, "decode_rgb") as decode:
+            with self.assertRaisesRegex(ValueError, "tilted"):
+                self.reconstruct()
+        decode.assert_not_called()
+        self.assertFalse(self.output.exists())
+
     def test_recovered_recording_is_partial(self):
         write_recording(self.run, self.images, self.poses, CAMERA)
         (self.run / "complete.json").unlink()

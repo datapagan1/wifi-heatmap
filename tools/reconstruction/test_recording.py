@@ -259,6 +259,21 @@ class ReconstructRecordingTest(unittest.TestCase):
                 self.run_pipeline()
                 shutil.rmtree(self.output)
 
+    def test_a_tilted_pose_outside_every_route_is_refused(self):
+        self.planar_capture()
+        with (self.source / "poses.csv").open(newline="") as stream:
+            poses = list(csv.DictReader(stream))
+        poses[1].update(frame_ns=poses[0]["frame_ns"], anchor_qx=0, anchor_qy=0)
+        poses[1].update(anchor_qz=math.sqrt(0.5), anchor_qw=math.sqrt(0.5))
+        write_rows(self.source / "poses.csv", POSE_FIELDS, poses)
+        with (self.source / "depth.csv").open(newline="") as stream:
+            depth = next(csv.DictReader(stream))
+        depth.update(pose_id=1, elapsed_ns=130)
+        write_rows(self.source / "depth.csv", DEPTH_FIELDS, [depth])
+        with self.assertRaisesRegex(ValueError, "tilted"):
+            self.run_pipeline()
+        self.assertFalse(self.output.exists())
+
     def test_route_never_connects_across_pause_segment_duplicate_gap_or_jump(self):
         with (self.source / "poses.csv").open(newline="") as stream:
             template = next(csv.DictReader(stream))
