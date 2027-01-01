@@ -57,8 +57,7 @@ def predict_home(root, inputs, item):
     home, locked = root / layout, dict(layout=layout, seed=None, source_sha256=source_sha)
 
     def write(name, data):
-        (home / f"{name}.json").write_text(json.dumps(data, separators=(",", ":")) + "\n")
-        locked[f"{name}_sha256"] = rgbd_export.digest(home / f"{name}.json")
+        locked[f"{name}_sha256"] = save(home / f"{name}.json", data)
 
     locked["manifest_sha256"] = rgbd_export.digest(home / "manifest.json")
     frames, times, path, provenance = revisit.read_export(home, locked["manifest_sha256"])
@@ -66,6 +65,12 @@ def predict_home(root, inputs, item):
     write("settings", asdict(revisit_homes.SCALES))
     write("graph", revisit_run.run(*chain(home, locked)))
     return [locked]
+
+
+def save(path, data):
+    """Compact JSON, the format of the signed settings file."""
+    path.write_text(json.dumps(data, separators=(",", ":")) + "\n")
+    return rgbd_export.digest(path)
 
 
 def chain(home, locked):
@@ -91,8 +96,12 @@ def checked_home(root, item, source_sha, row):
         t for t, *_ in revisit_native_render.schedule(layout, camera(stress))
     ]:
         raise ValueError("Source has another schedule than this home")
-    _, manifest_sha, revisits, revisits_sha, _, settings_sha = chain(home, row)
+    _, manifest_sha, revisits, revisits_sha, settings, _ = chain(home, row)
+    settings_sha = revisit_score.V3_A_SETTINGS_SHA
+    revisit.checked_bytes(settings, settings_sha)
     verified = revisit_run.verified_input(home, manifest_sha, revisits, revisits_sha)
+    if verified["limits"] != json.loads(json.dumps(revisit.LIMITS)):
+        raise ValueError("Recognizer used other limits")
     manifest = json.loads(revisit.checked_bytes(home / "manifest.json", manifest_sha))
     native = json.loads(revisit.checked_bytes(home / "native.json", verified["native_sha"]))
     if (

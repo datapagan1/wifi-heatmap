@@ -6,7 +6,7 @@ from pathlib import Path
 
 from tools.evaluation import fixture, revisit_homes, revisit_native_homes, revisit_native_render
 from tools.evaluation.revisit_native_homes import summary
-from tools.reconstruction import revisit_run, rgbd_chain, rgbd_export
+from tools.reconstruction import revisit, revisit_run, rgbd_chain, rgbd_export
 
 
 def homes():
@@ -103,7 +103,7 @@ class SavedChainTest(unittest.TestCase):
             native=native,
             manifest=common | dict(keyframes=keys),
             revisits=dict(
-                limits=dict(gap_ns=20 * 10**9),
+                limits=revisit.LIMITS,
                 groups=0,
                 pairs=pairs,
                 source=dict(calibration_sha256=digest, pictures=pictures),
@@ -120,8 +120,9 @@ class SavedChainTest(unittest.TestCase):
             home.mkdir()
 
             def write(name):
-                (home / f"{name}.json").write_text(json.dumps(files[name]))
-                row[f"{name}_sha256"] = rgbd_export.digest(home / f"{name}.json")
+                row[f"{name}_sha256"] = revisit_native_homes.save(
+                    home / f"{name}.json", files[name]
+                )
                 return row[f"{name}_sha256"]
 
             files["manifest"] = (
@@ -177,14 +178,17 @@ class SavedChainTest(unittest.TestCase):
             moved_key,
             other_schedule,
             missing_pair,
+            lambda files: files["revisits"]["limits"].update(jump_share=0.5),
             lambda files: files["settings"].update(loop_translation_m=0.06),
             lambda files: files.update(result=dict(selected=[dict(group=0, earlier=0, later=30)])),
         ):
             with self.subTest(change=change.__name__), self.assertRaises(ValueError):
                 self.check(change)
-        for name in ("source", "native", "manifest", "revisits", "graph"):
+        for name in ("source", "native", "manifest", "revisits", "settings", "graph"):
             with self.subTest(name=name), self.assertRaises(ValueError):
                 self.check(after=lambda home: (home / f"{name}.json").write_text("{}"))
+            with self.subTest(missing=name), self.assertRaises(FileNotFoundError):
+                self.check(after=lambda home: (home / f"{name}.json").unlink())
 
 
 if __name__ == "__main__":
