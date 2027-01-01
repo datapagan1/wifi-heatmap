@@ -12,8 +12,8 @@ android {
         applicationId = "dev.datapagan.heatmap.trial"
         minSdk = 29
         targetSdk = 37
-        versionCode = 7
-        versionName = "7"
+        versionCode = 8
+        versionName = "8"
         ndk.abiFilters += "arm64-v8a"
     }
     testOptions { unitTests.isIncludeAndroidResources = true }
@@ -22,11 +22,13 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 }
+
 androidComponents { beforeVariants(selector().withBuildType("release")) { it.enable = false } }
 
 // The network files are not in the repository. With them, the same code is tested on a computer:
 // ./gradlew :trial:testDebugUnitTest -PtrialNetworks=/folder/with/both/files
 val networks = providers.gradleProperty("trialNetworks").orNull
+
 dependencies {
     implementation(libs.arcore)
     implementation(libs.onnxruntime)
@@ -34,6 +36,7 @@ dependencies {
     testImplementation(libs.robolectric)
     if (networks != null) testImplementation(libs.onnxruntime.host)
 }
+
 tasks.withType<Test>().configureEach {
     maxHeapSize = "2g"
     networks?.let { systemProperty("trialNetworks", it) }

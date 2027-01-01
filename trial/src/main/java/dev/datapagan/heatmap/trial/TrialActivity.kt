@@ -38,6 +38,7 @@ class TrialActivity : Activity() {
     private lateinit var pair: Button
     private lateinit var cameras: Button
     private lateinit var tape: Button
+    private lateinit var gaps: Button
     @Volatile private var cancelled = false
     private var runs = 0
     private var stop: OrtSession.RunOptions? = null
@@ -100,6 +101,7 @@ class TrialActivity : Activity() {
                 startActivity(Intent(this, PairActivity::class.java))
             }
         tape = button("Taped depth") { startActivity(Intent(this, TapeActivity::class.java)) }
+        gaps = button("Depth gaps") { startActivity(Intent(this, DepthGapActivity::class.java)) }
         cameras =
             button("Check the cameras") {
                 // Shown, but not kept with the depth results.
@@ -130,6 +132,7 @@ class TrialActivity : Activity() {
         pair.isEnabled = yes
         cameras.isEnabled = yes
         tape.isEnabled = yes
+        gaps.isEnabled = yes
         val awake = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
         if (yes) window.clearFlags(awake) else window.addFlags(awake)
     }

@@ -5,7 +5,7 @@
     <!-- ONNX Runtime asks for both. This app must not reach any network. -->
     <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
-    <!-- Only for "Two lenses together" and "Taped depth", which keep no picture. -->
+    <!-- Only for camera diagnostics, which keep no picture. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature
         android:name="android.hardware.camera.any"
@@ -38,6 +38,10 @@
             android:exported="false" />
         <activity
             android:name=".TapeActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode|keyboardHidden"
+            android:exported="false" />
+        <activity
+            android:name=".DepthGapActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode|keyboardHidden"
             android:exported="false" />
     </application>

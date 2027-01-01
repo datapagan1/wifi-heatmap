@@ -40,6 +40,7 @@ import android.opengl.GLES20.glUseProgram
 import android.opengl.GLES20.glVertexAttribPointer
 import android.opengl.GLES20.glViewport
 import android.opengl.GLSurfaceView
+import android.os.SystemClock
 import android.view.View
 import com.google.ar.core.Camera
 import com.google.ar.core.CameraConfig
@@ -47,9 +48,11 @@ import com.google.ar.core.CameraConfigFilter
 import com.google.ar.core.Config
 import com.google.ar.core.Coordinates2d
 import com.google.ar.core.Frame
+import com.google.ar.core.LightEstimate
 import com.google.ar.core.Session
 import com.google.ar.core.TrackingState
 import com.google.ar.core.exceptions.NotYetAvailableException
+import com.google.ar.core.exceptions.ResourceExhaustedException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.EnumSet
@@ -267,6 +270,9 @@ internal class TapeCamera(
         private set
 
     @Volatile var run: TapeRun? = null
+    // Also used by the independent, no-recording depth-gap trial.
+    @Volatile var gapRun: DepthGapRun? = null
+    private var gapRestoreFailed = false
     private val sensors = context.getSystemService(SensorManager::class.java)
     private val image = CameraImage()
     // GL thread only.
@@ -342,7 +348,7 @@ internal class TapeCamera(
     }
 
     override fun onDrawFrame(gl: GL10?) {
-        val ar = session?.takeIf { running } ?: return
+        val ar = session?.takeIf { running && !gapRestoreFailed } ?: return
         val frame =
             runCatching {
                 // ARCore wants these only when they change, not on every frame.
@@ -359,6 +365,7 @@ internal class TapeCamera(
             }
                 .onFailure {
                     run?.failed()
+                    gapRun?.failure()
                     say("Camera error: $it")
                 }
                 .getOrNull() ?: return
@@ -366,13 +373,34 @@ internal class TapeCamera(
             if (frame.timestamp != 0L) image.draw(frame)
             if (frame.timestamp != lastFrame) {
                 lastFrame = frame.timestamp
-                measure(frame)
+                gapRun?.let { measureGap(ar, frame, it) } ?: measure(frame)
             }
         }
             .onFailure {
                 run?.failed()
+                gapRun?.failure()
                 say("Camera error: $it")
             }
+    }
+
+    private fun measureGap(ar: Session, frame: Frame, run: DepthGapRun) {
+        if (gapRestoreFailed) return
+        val camera = frame.camera
+        if (frame.timestamp == 0L || camera.trackingState != TrackingState.TRACKING) {
+            run.interruption()
+            say("Not tracking: ${camera.trackingFailureReason}")
+            return
+        }
+        val now = SystemClock.elapsedRealtime()
+        if (run.timestamps.due(now)) {
+            val (trigger, line) = observeGap(frame, camera, run, now)
+            say(line)
+            if (trigger) {
+                gapRestoreFailed = !restartDepth(ar, run)
+                if (gapRestoreFailed)
+                    say("Depth mode restoration failed. Stop this trial and reopen it.")
+            }
+        }
     }
 
     private fun measure(frame: Frame) {
@@ -402,4 +430,101 @@ internal class TapeCamera(
         // During rests too, to know which images have been seen.
         if (tracking && !run.done) for (kind in Kind.entries) measureDepth(run, frame, camera, kind)
     }
+}
+
+// Both trials share the same camera setup. This path reads image metadata only, never pixels.
+private fun observeGap(
+    frame: Frame,
+    camera: Camera,
+    run: DepthGapRun,
+    now: Long,
+): Pair<Boolean, String> {
+    try {
+        if (frame.lightEstimate.state == LightEstimate.State.VALID)
+            run.light(frame.lightEstimate.pixelIntensity)
+    } catch (_: Exception) {
+        // Light telemetry is optional and must not interrupt depth acquisition.
+    }
+    val pose = camera.pose
+    val position =
+        GapPose(
+            pose.tx().toDouble(),
+            pose.ty().toDouble(),
+            pose.tz().toDouble(),
+            pose.rotationQuaternion.map { it.toDouble() },
+        )
+    val raw = probeDepth(frame, run, true)
+    val smooth = probeDepth(frame, run, false)
+    return run.observe(now, position, raw, smooth) to
+        "Tracking · raw ${raw.name} · smoothed ${smooth.name}"
+}
+
+private fun rawConfidence(frame: Frame, depth: Image): GapDepth =
+    try {
+        frame.acquireRawDepthConfidenceImage().use {
+            if (
+                it.timestamp == depth.timestamp &&
+                    it.width == depth.width &&
+                    it.height == depth.height
+            )
+                GapDepth.FRESH
+            else GapDepth.ERROR
+        }
+    } catch (_: NotYetAvailableException) {
+        GapDepth.CONFIDENCE_MISSING
+    }
+
+// Both acquired images close before any configuration change.
+private fun probeDepth(frame: Frame, run: DepthGapRun, raw: Boolean): GapDepth =
+    try {
+        val depth = if (raw) frame.acquireRawDepthImage16Bits() else frame.acquireDepthImage16Bits()
+        depth.use {
+            val outcome =
+                when {
+                    !run.timestamps.fresh(raw, it.timestamp) -> GapDepth.OLD
+                    raw -> rawConfidence(frame, it)
+                    else -> GapDepth.FRESH
+                }
+            if (outcome == GapDepth.FRESH) run.timestamps.admit(raw, it.timestamp)
+            outcome
+        }
+    } catch (_: NotYetAvailableException) {
+        GapDepth.UNAVAILABLE
+    } catch (_: ResourceExhaustedException) {
+        GapDepth.RESOURCE_EXHAUSTED
+    } catch (_: Exception) {
+        GapDepth.ERROR
+    }
+
+// Only the explicit experimental trial can call this; never the normal survey.
+private fun restartDepth(ar: Session, run: DepthGapRun): Boolean {
+    val original = runCatching { ar.config }.getOrNull()
+    val disabled = runCatching {
+        ar.config.apply { depthMode = Config.DepthMode.DISABLED }
+    }
+        .getOrNull()
+    if (original == null || disabled == null) {
+        run.restartResult("Could not prepare mode change; no configuration changed")
+        return true
+    }
+    // Let ARCore consume the disabled configuration before restoring. The old Frame
+    // is no longer current after this update, and the caller must not use it again.
+    val outcome =
+        toggleDepth(
+            {
+                ar.configure(disabled)
+                ar.update()
+            },
+            { ar.configure(original) },
+        )
+    run.restartResult(
+        when (outcome) {
+            DepthToggle.RESTORE_FAILED -> "Restoration failed; stop and reopen trial"
+            DepthToggle.DISABLE_FAILED -> "Disable/update failed; previous mode restored"
+            DepthToggle.BOTH_FAILED ->
+                "Disable/update and restoration failed; stop and reopen trial"
+            DepthToggle.RESTORED -> "Depth mode toggled and restored (recovery not yet proven)"
+        }
+    )
+    return outcome != DepthToggle.RESTORE_FAILED && outcome != DepthToggle.BOTH_FAILED
 }
