@@ -113,8 +113,78 @@ there is no trajectory-fit alignment or scale adjustment. See the [result
 lock](https://github.com/datapagan1/wifi-heatmap/issues/239#issuecomment-8267189242)
 and [complete aggregate score](https://github.com/datapagan1/wifi-heatmap/issues/239#issuecomment-8267194313).
 
-This is a single development sequence, not a held-out test. The reserved
-freiburg3/long office household sequence and synthetic held-out homes
-remain untested. Candidate evaluation requires the previously agreed
-coverage, false-match, path harm, and geometry/door gates; none of these
+This is a single development sequence, not a held-out test. None of these
 results establishes accuracy on a phone.
+
+## Held-out test v3: failed
+
+**All three parts failed, so the correction is not accepted and is not in the
+app.** Rules, code and sources were signed before any picture was made or read.
+Each part was scored once. Everything used here is now development data.
+
+| Part | What it tested | Why it failed |
+| --- | --- | --- |
+| A | Public TUM RGB-D recordings, our own tracking | In the office recording one tracking step broke; 42 of 88 keyframes kept a pose and nothing could be corrected |
+| B | Six simulated homes with revisits, ten drifted paths each | 9.5 points more wall found, 10 required; one doorway newly closed |
+| C | The same homes, our own tracking | Walls worse by more than 5 points in two of six homes |
+
+What the runs showed beside the verdict:
+
+- No false match was accepted in B or C. Homes with look-alike rooms or without
+  a revisit stayed unchanged.
+- In the textured recording of part A, position RMS fell from 24.8 to 10.3 cm. In
+  the recording almost without texture only 3 of 38 poses survived. Correction
+  cannot repair that.
+- In C the position RMS fell in all six corrected homes, for example from 17.1
+  to 11.1 cm.
+
+Full results: [signed rules](https://github.com/datapagan1/wifi-heatmap/issues/239#issuecomment-8271003735)
+and [part C with all three verdicts](https://github.com/datapagan1/wifi-heatmap/issues/239#issuecomment-8272630004).
+
+## Why walls got worse on a better path
+
+This was examined after the scores were known. **It explains part C and does not
+change any verdict.**
+
+The rule compared a drawn wall with the centre line of the true wall and allowed
+15 cm. A camera measures the surface. In the two homes that failed, inner walls
+are 30 cm thick, so a perfect surface already lies on the limit.
+`tools/evaluation/wall_faces.py` measures the distance to the faces instead:
+
+| Mean share, before → after correction | 5 cm | 10 cm | 15 cm |
+| --- | ---: | ---: | ---: |
+| C: drawn wall that is correct | 43 → 72% | 78 → 88% | 90 → 94% |
+| C: walls found | 45 → 76% | 83 → 92% | 94 → 96% |
+| B: drawn wall that is correct | 15 → 24% | 29 → 44% | 39 → 59% |
+| B: walls found | 16 → 25% | 31 → 46% | 42 → 61% |
+
+C is the six corrected homes, B the 31 corrected paths of 60. In C no home lost
+more than 5 points on any of these measures. In B, two to four paths did, by up to 18
+points, so correction can still do harm.
+
+How to read the new measure:
+
+- A drawn line counts as one face. A line along the middle of a thick wall is
+  half a thickness wrong.
+- "Walls found" needs one face per wall. "Faces found" is the coverage of every
+  modelled face, seen by a camera or not, corners included. Which faces a camera
+  really saw is not modelled yet.
+- All three tolerances are always reported. Limits for a next test must be
+  agreed before new homes are drawn.
+- Doorways and wall topology are still scored by `plan_score.py`.
+
+The table can be recomputed from the two stored scores. Each output starts with
+the hash of its input and holds one row per corrected walk:
+
+```sh
+python -m tools.evaluation.wall_faces B-score.json > B-faces.json
+python -m tools.evaluation.wall_faces C-score.json > C-faces.json
+```
+
+| Input | SHA-256 |
+| --- | --- |
+| B score | `5eabb734e108d45b349b27ab74e3240d606456dec025a52d2f8f240841097516` |
+| C score | `9594c622ddcf7431b30c0bb43f1553047607437b38af2185dd02a5b000cf913c` |
+
+The [per-walk numbers](https://github.com/datapagan1/wifi-heatmap/issues/239#issuecomment-8273324018) with
+the output hashes are in the issue.
