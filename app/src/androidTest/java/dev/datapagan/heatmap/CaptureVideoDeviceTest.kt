@@ -3,14 +3,11 @@ package dev.datapagan.heatmap
 import android.app.Instrumentation
 import android.graphics.SurfaceTexture
 import android.media.Image
-import android.media.MediaCodec
-import android.media.MediaCodecInfo
 import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.opengl.EGL14
 import android.opengl.EGLConfig
 import android.opengl.GLES20
-import android.os.SystemClock
 import android.view.Surface
 import androidx.core.os.bundleOf
 import androidx.test.platform.app.InstrumentationRegistry
@@ -25,12 +22,21 @@ import dev.datapagan.heatmap.capture.merge
 import dev.datapagan.heatmap.capture.openEncoder
 import dev.datapagan.heatmap.capture.sourceStates
 import dev.datapagan.heatmap.capture.videoAvailable
+import dev.datapagan.heatmap.reconstruction.ReplayVideoClip
+import dev.datapagan.heatmap.reconstruction.ReplayVideoIndex
+import dev.datapagan.heatmap.reconstruction.ReplayVideoUnit
+import dev.datapagan.heatmap.reconstruction.VideoRange
+import dev.datapagan.heatmap.reconstruction.colourEncoding
+import dev.datapagan.heatmap.reconstruction.decodeReplayVideo
+import dev.datapagan.heatmap.reconstruction.replayRgb
 import dev.datapagan.heatmap.walk.WalkConfig
-import java.nio.ByteBuffer
+import java.io.File
+import java.nio.file.Files
 import javax.microedition.khronos.egl.EGL10
 import javax.microedition.khronos.egl.EGLContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -38,8 +44,6 @@ private const val FRAME_NS = 33_000_000L
 private const val FRAMES = 5
 private const val WIDTH = 640
 private const val HEIGHT = 360
-private const val DECODE_MS = 5_000L
-private const val WAIT_US = 10_000L
 private const val MARGIN_ROWS = 4
 private const val BRIGHT = 180
 private const val DARK = 75
@@ -124,6 +128,24 @@ class CaptureVideoDeviceTest {
         GLES20.glDisable(GLES20.GL_SCISSOR_TEST)
     }
 
+    private fun checkColour(image: Image, format: MediaFormat, pixels: Long) {
+        val encoding = runCatching { format.colourEncoding() }.getOrNull()
+        if (encoding == null) {
+            report("Unsupported codec colour metadata; learned replay refuses this output")
+            return
+        }
+        val started = System.nanoTime()
+        val rgb = image.replayRgb(encoding, pixels * 3) {}
+        report("RGB conversion using $encoding in ${(System.nanoTime() - started) / 1_000_000} ms")
+        val stride = image.cropRect.width() * 3
+        val upper = stride * MARGIN_ROWS
+        val lower = rgb.size - stride * (MARGIN_ROWS + 1)
+        repeat(3) { channel ->
+            assertTrue((rgb[upper + channel].toInt() and LUMA) > BRIGHT)
+            assertTrue((rgb[lower + channel].toInt() and LUMA) < DARK)
+        }
+    }
+
     /** The mean luma near the first and the last row of each decoded frame. */
     private fun decode(
         encoder: VideoEncoder,
@@ -142,69 +164,93 @@ class CaptureVideoDeviceTest {
                 .maxBy { it.isSoftwareOnly }
                 .name
         report("decoding with $name")
-        val decoder = MediaCodec.createByCodecName(name)
-        val format =
-            MediaFormat.createVideoFormat(mime, encoder.width, encoder.height).apply {
-                setInteger(
-                    MediaFormat.KEY_COLOR_FORMAT,
-                    MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible,
-                )
-                setByteBuffer("csd-0", ByteBuffer.wrap(config))
-            }
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val root =
+            Files.createTempDirectory(context.cacheDir.toPath(), "video-replay-test-").toFile()
         try {
-            decoder.configure(format, null, null, 0)
-            decoder.start()
-            return drain(decoder, units)
-        } finally {
-            decoder.release()
-        }
-    }
-
-    private fun drain(
-        decoder: MediaCodec,
-        units: List<Triple<ByteArray, Long, Boolean>>,
-    ): List<Pair<Int, Int>> {
-        val rows = mutableListOf<Pair<Int, Int>>()
-        val info = MediaCodec.BufferInfo()
-        val end = SystemClock.elapsedRealtime() + DECODE_MS
-        var fed = 0
-        var ended = false
-        while (!ended) {
-            assertTrue("The decoder did not finish", SystemClock.elapsedRealtime() < end)
-            if (fed <= units.size) fed += feed(decoder, units, fed)
-            val output = decoder.dequeueOutputBuffer(info, WAIT_US)
-            if (output >= 0) {
-                if (info.size > 0) rows.add(ends(checkNotNull(decoder.getOutputImage(output))))
-                decoder.releaseOutputBuffer(output, false)
-                ended = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
+            val configuration = File(root, "video_config.bin").apply { writeBytes(config) }
+            val payload = File(root, "video.bin")
+            val index = replayIndex(encoder, config.size, units, payload)
+            val pixels = encoder.width.toLong() * encoder.height
+            val maxBytes = maxOf(config.size, units.maxOf { it.first.size })
+            assertThrows(InterruptedException::class.java) {
+                decodeReplayVideo(
+                    index,
+                    configuration,
+                    payload,
+                    pixels,
+                    maxBytes,
+                    decoderName = name,
+                ) { _, _, _ ->
+                    throw InterruptedException("Cancel with a borrowed image")
+                }
             }
+            val rows = mutableListOf<Pair<Int, Int>>()
+            val times = mutableListOf<Long>()
+            val actual =
+                decodeReplayVideo(
+                    index,
+                    configuration,
+                    payload,
+                    pixels,
+                    maxBytes,
+                    decoderName = name,
+                ) { unit, image, format ->
+                    rows.add(ends(image))
+                    checkColour(image, format, pixels)
+                    times.add(unit.ptsUs)
+                }
+            assertTrue(actual.isNotBlank())
+            report("actual decoder $actual")
+            assertEquals(units.map { it.second }, times)
+            return rows
+        } finally {
+            root.deleteRecursively()
         }
-        return rows
     }
 
-    // Unit [next], or the end of the stream after the last one. Returns how many were taken.
-    private fun feed(
-        decoder: MediaCodec,
+    private fun replayIndex(
+        encoder: VideoEncoder,
+        configBytes: Int,
         units: List<Triple<ByteArray, Long, Boolean>>,
-        next: Int,
-    ): Int {
-        val input = decoder.dequeueInputBuffer(WAIT_US)
-        if (input < 0) return 0
-        val unit = units.getOrNull(next)
-        if (unit != null) checkNotNull(decoder.getInputBuffer(input)).put(unit.first)
-        decoder.queueInputBuffer(
-            input,
-            0,
-            unit?.first?.size ?: 0,
-            unit?.second ?: 0,
-            if (unit == null) MediaCodec.BUFFER_FLAG_END_OF_STREAM else 0,
+        payload: File,
+    ): ReplayVideoIndex {
+        var offset = 0L
+        val descriptors =
+            payload.outputStream().use { out ->
+                units.mapIndexed { i, (bytes, pts, key) ->
+                    out.write(bytes)
+                    ReplayVideoUnit(
+                            i.toLong(),
+                            pts * 1_000,
+                            pts * 1_000,
+                            i.toLong(),
+                            pts,
+                            key,
+                            null,
+                            VideoRange(offset, bytes.size),
+                        )
+                        .also { offset += bytes.size }
+                }
+            }
+        return ReplayVideoIndex(
+            ReplayVideoClip(
+                0,
+                0,
+                0,
+                encoder.codec,
+                encoder.width,
+                encoder.height,
+                0,
+                VideoRange(0, configBytes),
+            ),
+            descriptors,
         )
-        return 1
     }
 
-    private fun ends(image: Image): Pair<Int, Int> = image.use {
-        val luma = it.planes[0]
-        val crop = it.cropRect
+    private fun ends(image: Image): Pair<Int, Int> {
+        val luma = image.planes[0]
+        val crop = image.cropRect
         fun mean(row: Int) =
             (crop.left until crop.right)
                 .map { x ->
@@ -212,7 +258,7 @@ class CaptureVideoDeviceTest {
                 }
                 .average()
                 .toInt()
-        mean(crop.top + MARGIN_ROWS) to mean(crop.bottom - 1 - MARGIN_ROWS)
+        return mean(crop.top + MARGIN_ROWS) to mean(crop.bottom - 1 - MARGIN_ROWS)
     }
 
     // As on the walk: its config and a window surface, here one that nothing shows.

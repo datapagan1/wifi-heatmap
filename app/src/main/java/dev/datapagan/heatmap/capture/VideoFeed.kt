@@ -17,16 +17,6 @@ private const val NS_PER_US = 1_000
 // thread in eglSwapBuffers.
 private const val MAX_IN_FLIGHT = 16
 private const val DRAW_MS = 500L
-private const val H264_TYPE = 0x1f
-private const val H265_TYPE = 0x3f
-private val START_CODE = byteArrayOf(0, 0, 1)
-private const val H264_SPS = 7
-private const val H264_PPS = 8
-private const val H265_VPS = 32
-private const val H265_SPS = 33
-private const val H265_PPS = 34
-private val H264_SETS = setOf(H264_SPS, H264_PPS)
-private val H265_SETS = setOf(H265_VPS, H265_SPS, H265_PPS)
 private const val TOP_V = 3 // Where the top of the view has its v.
 private const val QUARTER = 90
 private const val HALF = 180
@@ -67,54 +57,6 @@ internal interface VideoOutput {
 
 internal typealias VideoEncoderFactory =
     (width: Int, height: Int, output: VideoOutput) -> VideoEncoder
-
-/** The NAL units of an Annex B stream without their start codes, or null if it is not one. */
-internal fun nalUnits(bytes: ByteArray): List<ByteArray>? {
-    if (!hasAnnexBStart(bytes)) return null
-    val codes =
-        (0..bytes.size - START_CODE.size).filter { at ->
-            START_CODE.indices.all { bytes[at + it] == START_CODE[it] }
-        }
-    val units = codes.mapIndexed { i, code ->
-        val from = code + START_CODE.size
-        var to = codes.getOrElse(i + 1) { bytes.size }
-        while (to > from && bytes[to - 1] == 0.toByte()) to-- // Padding, or a longer code.
-        bytes.copyOfRange(from, to)
-    }
-    // The first bit of a unit is always 0.
-    return units.takeIf { all -> all.all { it.isNotEmpty() && it[0] >= 0 } }
-}
-
-private fun CaptureVideoCodec.type(unit: ByteArray) =
-    if (this == CaptureVideoCodec.H264) unit[0].toInt() and H264_TYPE
-    else unit[0].toInt() shr 1 and H265_TYPE
-
-/** Whether [config] has every kind of parameter set that a decoder needs. */
-internal fun CaptureVideoCodec.complete(config: ByteArray) =
-    nalUnits(config)
-        .orEmpty()
-        .map(::type)
-        .containsAll(if (this == CaptureVideoCodec.H264) H264_SETS else H265_SETS)
-
-/**
- * [old] updated with [new], which an encoder may deliver in parts or repeat. A complete [new] is
- * kept as it is. Null if [new] is not Annex B, which MediaCodec promises.
- */
-internal fun CaptureVideoCodec.merge(old: ByteArray?, new: ByteArray): ByteArray? {
-    val next = nalUnits(new) ?: return null
-    val known = old?.let(::nalUnits).orEmpty()
-    val replaced = next.map(::type)
-    return when {
-        next.all { unit -> known.any(unit::contentEquals) } -> old
-        complete(new) -> new
-        else ->
-            (known.filter { type(it) !in replaced } + next).sortedBy(::type).fold(ByteArray(0)) {
-                all,
-                unit ->
-                all + 0 + START_CODE + unit
-            }
-    }
-}
 
 /**
  * The clockwise rotation that shows the coded image upright, from the texture direction ([u] right,
