@@ -251,6 +251,79 @@ class ThroughputTest {
     }
 
     @Test
+    fun tcpIdleCorrectionUsesMillisecondsAndFallsBackForInvalidOptionalField() = runBlocking {
+        withTimeout(5_000) {
+            val cases =
+                listOf(
+                    ""","LastDataRecv":100""" to 26.698667f,
+                    ""","LastDataRecv":0""" to 20.024f,
+                    "" to 20.024f,
+                    ""","LastDataRecv":-1""" to 20.024f,
+                    ""","LastDataRecv":400""" to 20.024f,
+                    ""","LastDataRecv":401""" to 20.024f,
+                    ""","LastDataRecv":9223372036854775807""" to 20.024f,
+                    ""","LastDataRecv":100.5""" to 20.024f,
+                    ""","LastDataRecv":"100" """ to 20.024f,
+                )
+            for ((field, expected) in cases) {
+                val report = """{"TCPInfo":{"ElapsedTime":400000,"BytesReceived":1001200$field}}"""
+                assertEquals(field, expected, fakeUpload(listOf(report)), .001f)
+            }
+        }
+    }
+
+    @Test
+    fun tcpIdleCorrectionDoesNotReplaceRawElapsedMonotonicCheck() = runBlocking {
+        withTimeout(5_000) {
+            val first =
+                """
+                {
+                                "TCPInfo":{"ElapsedTime":400000,"BytesReceived":750800,"LastDataRecv":300}
+                                }
+                """
+                    .trimIndent()
+            val regressed =
+                """
+                {
+                                "TCPInfo":{"ElapsedTime":390000,"BytesReceived":1001200,"LastDataRecv":100}
+                                }
+                """
+                    .trimIndent()
+            val failure = runCatching { fakeUpload(listOf(first, regressed)) }
+            assertEquals("Invalid upload measurement", failure.exceptionOrNull()?.message)
+        }
+    }
+
+    @Test
+    fun appInfoIgnoresTcpIdleField() = runBlocking {
+        withTimeout(5_000) {
+            val report =
+                """
+                {
+                                "AppInfo":{"ElapsedTime":400000,"NumBytes":1000000,"LastDataRecv":100},
+                                "TCPInfo":{"ElapsedTime":400000,"BytesReceived":1001200,"LastDataRecv":100}
+                                }
+                """
+                    .trimIndent()
+            assertEquals(20f, fakeUpload(listOf(report)), .001f)
+        }
+    }
+
+    private suspend fun fakeUpload(reports: List<String>): Float {
+        val cap = 1_000_000L
+        val factory = FakeFactory { listener, fake, request ->
+            fake.onSend = {
+                if (fake.sentBytes >= cap) {
+                    reports.forEach { listener.onMessage(fake, it) }
+                    listener.onClosing(fake, 1000, "done")
+                }
+            }
+            listener.onOpen(fake, response(request))
+        }
+        return transfer(factory, request(), true, cap)
+    }
+
+    @Test
     fun timeoutAndCancellationCloseTheSocket() = runBlocking {
         withTimeout(5_000) {
             lateinit var timedOut: FakeSocket
