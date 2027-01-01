@@ -41,6 +41,9 @@ internal class ReplayDepth(
         }
     }
 
+    val workingBytes: Long
+        get() = depthBytes * 2 + confidenceBytes
+
     val end: Long
         get() = Math.addExact(Math.addExact(offset, depthBytes), confidenceBytes)
 
@@ -55,7 +58,7 @@ internal class ReplayDepth(
         require(Files.isRegularFile(payload.toPath(), LinkOption.NOFOLLOW_LINKS)) {
             "Invalid depth payload"
         }
-        require(depthBytes * 2 + confidenceBytes <= maxWorkingBytes) {
+        require(workingBytes <= maxWorkingBytes) {
             "Depth frame exceeds memory budget"
         }
         require(end <= payload.length()) { "Depth payload is truncated" }
