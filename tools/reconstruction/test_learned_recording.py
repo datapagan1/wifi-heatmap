@@ -3,16 +3,24 @@ import importlib.util
 import json
 import math
 import shutil
+import struct
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from tools.capture.reader import POSE_FIELDS, TRANSFORM, VIDEO_CLIP_FIELDS, VIDEO_FIELDS
+from tools.capture.reader import (
+    DEPTH_FIELDS,
+    POSE_FIELDS,
+    TRANSFORM,
+    VIDEO_CLIP_FIELDS,
+    VIDEO_FIELDS,
+)
 from tools.capture.rgb_replay import TIME_BASE
-from tools.capture.source import signature
+from tools.capture.source import digest, signature
 from tools.reconstruction import learned_recording as learned
 from tools.reconstruction.artifact import verify_manifest
+from tools.reconstruction.recording import reconstruct as measured
 
 FIXTURE = Path(__file__).parents[1] / "fixtures" / "capture-v1"
 CAMERA = dict(fx=60.0, fy=62.0, cx=70.0, cy=40.0)
@@ -116,6 +124,37 @@ def write_recording(run, images, poses, camera, rotation=0, options=None):
         video_count=len(units), pose_count=len(poses) + 2, end_elapsed_ns=10_000, dropped_poses=0
     )
     marker.write_text(json.dumps(final))
+
+
+def add_depth_pair(run):
+    # Both depth rasters share the first video pose. A distinct smoothed plane
+    # makes an accidental fallback visible. No real model or camera is involved.
+    with (run / "depth.csv").open(newline="") as stream:
+        frame = next(csv.DictReader(stream))
+    frame.update(
+        pose_id=2,
+        elapsed_ns=200,
+        frame_ns=60,
+        depth_ns=59,
+        width=32,
+        height=32,
+        fx=16,
+        fy=16,
+        cx=15.5,
+        cy=15.5,
+        depth_bytes=2048,
+        confidence_bytes=1024,
+    )
+    with (run / "depth.csv").open("w", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=DEPTH_FIELDS, lineterminator="\n")
+        writer.writeheader()
+        writer.writerow(frame)
+        writer.writerow(dict(frame, id=1, kind="SMOOTHED", offset=3072, confidence_bytes=0))
+    (run / "depth.bin").write_bytes(
+        struct.pack("<H", 2000) * 1024 + bytes([255]) * 1024 + struct.pack("<H", 1800) * 1024
+    )
+    marker = run / "complete.json"
+    marker.write_text(json.dumps(dict(json.loads(marker.read_text()), depth_count=2)))
 
 
 class MovementTest(unittest.TestCase):
@@ -253,6 +292,51 @@ class LearnedRecordingTest(unittest.TestCase):
         verify_manifest(self.run, self.output)
         with self.assertRaises(FileExistsError):
             self.reconstruct()
+
+    def test_same_segment_measured_and_stubbed_video_candidates(self):
+        write_recording(self.run, self.images, self.poses, CAMERA)
+        add_depth_pair(self.run)
+        for recovered in (False, True):
+            root = self.root / ("recovered" if recovered else "complete")
+            root.mkdir()
+            if recovered:
+                self.run = shutil.copytree(self.run, root / "interrupted")
+                (self.run / "complete.json").unlink()
+            before = {name: digest(self.run / name) for name in signature(self.run)}
+            self.output = root / "video"
+            self.reconstruct()
+            for kind in ("RAW", "SMOOTHED"):
+                measured(
+                    self.run,
+                    root / kind,
+                    segment=0,
+                    kind=kind,
+                    bounds=(-1, 0, -2.5, 1, 2, -1.5),
+                    floor_y=0,
+                    voxel=0.1,
+                    truncation=0.25,
+                    min_weight=0.5,
+                )
+
+            for name, stream, evidence, z in (
+                ("RAW", "raw_depth", "measured", -2),
+                ("SMOOTHED", "smoothed_depth", "measured", -1.8),
+                ("video", "video", "learned_assisted", -2),
+            ):
+                output = root / name
+                result = verify_manifest(self.run, output)
+                self.assertEqual(result["status"], "partial" if recovered else "complete")
+                manifest = json.loads((output / "reconstruction.json").read_text())
+                source = manifest["source"]
+                self.assertEqual(source["segment"], 0)
+                self.assertEqual(source["declared_inputs"], ["poses", stream])
+                self.assertEqual(manifest["artifacts"][0]["evidence"], evidence)
+                self.assertEqual(source["files"], before)
+                plan = json.loads((output / "plan.json").read_text())
+                self.assertTrue(plan["walls_xz_m"])
+                for wall in plan["walls_xz_m"]:
+                    for _, depth in wall:
+                        self.assertAlmostEqual(depth, z, delta=0.06)
 
     def test_recovered_recording_is_partial(self):
         write_recording(self.run, self.images, self.poses, CAMERA)

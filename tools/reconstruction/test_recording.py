@@ -1,4 +1,5 @@
 import csv
+import errno
 import hashlib
 import json
 import shutil
@@ -6,6 +7,7 @@ import struct
 import tempfile
 import unittest
 import zipfile
+from concurrent.futures import CancelledError
 from pathlib import Path
 from unittest.mock import patch
 
@@ -110,6 +112,34 @@ class ReconstructRecordingTest(unittest.TestCase):
             stream.write("\n")
         with self.assertRaisesRegex(ValueError, "content"):
             verify_manifest(self.source, self.output)
+
+    def test_failed_second_run_preserves_source_and_verified_sibling_then_retries(self):
+        self.planar_capture()
+        before = self.snapshot()
+        self.run_pipeline()
+        first = self.output
+        saved = {file.name: file.read_bytes() for file in first.iterdir()}
+        self.output = self.root / "retry"
+        for point, failure in (
+            ("TSDF.integrate", CancelledError()),
+            ("TSDF.surface_points", MemoryError()),
+            ("create_manifest", OSError(errno.ENOSPC, "no space")),
+            ("verify_manifest", CancelledError()),
+        ):
+            with self.subTest(point=point):
+                with (
+                    patch("tools.reconstruction.recording." + point, side_effect=failure),
+                    self.assertRaises(type(failure)) as caught,
+                ):
+                    self.run_pipeline()
+                self.assertIs(caught.exception, failure)
+                self.assertEqual(self.snapshot(), before)
+                self.assertEqual(set(self.root.iterdir()), {first, self.source})
+                self.assertEqual({file.name: file.read_bytes() for file in first.iterdir()}, saved)
+                verify_manifest(self.source, first)
+        self.run_pipeline()
+        self.assertEqual({file.name: file.read_bytes() for file in self.output.iterdir()}, saved)
+        self.assertEqual(self.snapshot(), before)
 
     def test_android_golden_package_matches_actual_pipeline(self):
         self.planar_capture()
