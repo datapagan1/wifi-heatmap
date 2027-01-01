@@ -5,11 +5,20 @@ import android.content.pm.ApplicationInfo
 import android.graphics.Bitmap
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
+import dev.datapagan.heatmap.capture.CaptureDrops
+import dev.datapagan.heatmap.capture.CaptureInfo
+import dev.datapagan.heatmap.capture.CaptureLight
+import dev.datapagan.heatmap.capture.CaptureMode
+import dev.datapagan.heatmap.capture.CaptureWriter
+import dev.datapagan.heatmap.capture.RunState
+import dev.datapagan.heatmap.capture.listRecordings
+import dev.datapagan.heatmap.capture.recordingsDirectory
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assume.assumeTrue
@@ -67,6 +76,7 @@ class UpdateTest {
         assertEquals(emptyList<Floor>(), maps.floors.value)
         maps.image(floor).writeBytes(planBytes())
         maps.cloud(savedSurveys.single { it.geometry }).writeBytes(geometry)
+        saveRecording()
         maps.save(floor)
         withTimeout(30_000) { maps.writes.first { it.isEmpty() } }
         assertSavedAndRecoverable(maps)
@@ -79,6 +89,7 @@ class UpdateTest {
     }
 
     private fun assertSavedAndRecoverable(maps: Maps) {
+        assertRecording()
         assertEquals(listOf(floor), maps.floors.value)
         val saved = requireNotNull(maps.floors.value).single()
         assertArrayEquals(planBytes(), maps.image(saved).readBytes())
@@ -87,6 +98,38 @@ class UpdateTest {
         assertEquals(
             floor.copy(surveys = savedSurveys + draftSurvey, walls = draftWalls, walkDraft = null),
             requireNotNull(saved.walkDraft).recover(saved),
+        )
+    }
+
+    private fun saveRecording() {
+        val root = recordingsDirectory(app)
+        root.mkdirs()
+        val info =
+            CaptureInfo(
+                "update-run",
+                0,
+                1000,
+                "test",
+                "synthetic",
+                "35",
+                null,
+                CaptureMode.STANDALONE,
+            )
+        CaptureWriter.create(root.resolve(info.runId), info).use {
+            it.auxiliary(CaptureLight(10, 1, 0, true, 0.75f, null))
+            it.finish(2_000_000_000, CaptureDrops(0, 0, 0))
+        }
+    }
+
+    private fun assertRecording() {
+        val run = listRecordings(recordingsDirectory(app)).single()
+        assertEquals("update-run", run.directory.name)
+        assertEquals(RunState.COMPLETE, run.state)
+        assertEquals(
+            Json.parseToJsonElement(
+                """{"id":0,"elapsed_ns":10,"frame_ns":1,"segment":0,"valid":true,"pixel_intensity":0.75}"""
+            ),
+            Json.parseToJsonElement(run.directory.resolve("light.jsonl").readText()),
         )
     }
 
