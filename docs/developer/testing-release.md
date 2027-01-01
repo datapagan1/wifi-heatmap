@@ -54,6 +54,47 @@ personal debug key.
    The conventional debug password is public, not a security boundary: move a secure backup of
    `wifi-internal-test.p12` to an encrypted vault/storage you control. If lost, the app cannot be
    updated with the same test identity and another data-safe migration may be necessary.
+
+   If you already deleted `cert.pem`, recover the public fingerprint directly from the
+   PKCS12 file (do not hash the keystore file itself):
+
+   ```sh
+   set -o pipefail
+   openssl pkcs12 -in wifi-internal-test.p12 -clcerts -nokeys -passin pass:android | openssl x509 -outform DER | openssl dgst -sha256
+   ```
+
+   On a trusted Android device using Termux, keep the original PKCS12 in Termux's private
+   directory. To retain an encrypted copy accessible outside Termux, grant its shared-storage
+   access and use [GnuPG from the Termux repository](https://github.com/termux/termux-packages/tree/master/packages/gnupg).
+   Run these commands separately from the directory containing the keystore:
+
+   ```sh
+   termux-setup-storage
+   pkg install gnupg
+   gpg -c wifi-internal-test.p12
+   cp wifi-internal-test.p12.gpg ~/storage/downloads/
+   ```
+
+   Choose a strong backup passphrase, not the public debug password. Store that passphrase
+   separately in a secure password manager. The encrypted `.p12.gpg` file is visible in Downloads;
+   never put the unencrypted PKCS12, private PEM or Base64 secret in shared storage.
+   Verify the encrypted copy decrypts to the same file before relying on it. Wait for any
+   other GnuPG operations to finish, then stop gpg-agent so it forgets cached passphrases.
+   Enter the backup passphrase from your password manager when prompted, not from memory:
+
+   ```sh
+   gpgconf --kill gpg-agent
+   set -o pipefail
+   sha256sum wifi-internal-test.p12
+   gpg -d ~/storage/downloads/wifi-internal-test.p12.gpg | sha256sum
+   ```
+
+   These two **file** checksums should match (they are not the certificate fingerprint above).
+   Keep a second encrypted copy outside the phone; uninstalling Termux can delete its private
+   files. To recover the original PKCS12 later, decrypt into a trusted private directory
+   with `umask 077`, not Downloads, and recheck the certificate fingerprint. Never upload
+   the private key or backup into a repository, chat or CI artifact.
+
 2. In GitHub repository **Settings → Environments**, create `internal-test-signing` and set
    **Deployment branches and tags → Selected branches and tags** to branch `main` only (not tags).
    An owner reviewer can add another approval gate if supported. Restricting branches does not
@@ -72,7 +113,7 @@ personal debug key.
    source control or logs. Neither reviewer needs to see this value.
 4. Under **Settings → Secrets and variables → Actions → Variables**, add repository variable
    `DEBUG_CERT_SHA256` = the public digest only after environment restrictions and secret are in
-   place. This single variable enables the job; if unset/empty, it is skipped. If present but
+   place. This must be a **repository variable**, not a secret or environment variable. If it is only set in those other locations, the job is skipped; an unset/empty repository variable has the same effect. If present but
    malformed, or the key is missing/invalid/mismatched, signing fails instead of falling back to
    a temporary key. The standard `debug-apk` remains available, signed with a temporary key.
 
