@@ -7,7 +7,6 @@ import kotlin.math.floor
 
 private const val VOXEL_M = .05f // The wall fitter needs this; at 10 cm it finds almost nothing.
 private const val TRUNCATION_M = .3f
-private const val MIN_WEIGHT = .7f
 private const val REACH_M = 8f // At 5 m, simulated homes lose a quarter of their walls.
 private const val BELOW_FLOOR_M = .1f
 private const val ABOVE_FLOOR_M = 2.4f
@@ -68,6 +67,9 @@ private object Tsdf {
         reach: Float,
     )
 
+    /** How much weight a point needs here: the median of the surface, and at least 0.7. */
+    external fun enough(handle: Long): Float
+
     external fun surface(handle: Long, least: Float, most: Int): FloatArray
 
     external fun evidence(handle: Long, least: Float, floor: Float): FloatArray
@@ -119,7 +121,12 @@ private fun DepthFrame.camera(axis: Int) =
 /** The box that depth may fill: lowest x, y, z, then highest. Also how many pictures there are. */
 internal fun depthBounds(input: EngineInput, step: (Int) -> Unit): Pair<FloatArray, Int> {
     require(abs(input.floorY) < MAX_COORDINATE) { "No usable floor height" }
-    require(input.route.size % ROWS == 0 && input.route.all { abs(it) < MAX_COORDINATE }) {
+    require(
+        input.route.size % ROWS == 0 &&
+            input.route.withIndex().all { (i, value) ->
+                if (i % ROWS == 0) value.isFinite() else abs(value) < MAX_COORDINATE
+            }
+    ) {
         "Route"
     }
     val lo = FloatArray(ROWS) { Float.POSITIVE_INFINITY }
@@ -182,9 +189,11 @@ internal fun measuredDepth(input: EngineInput, step: (Int) -> Unit): EngineResul
             step(count + ++read)
         }
         check(read == count) { "The recording changed while it was read" }
-        val evidence = Tsdf.evidence(grid, MIN_WEIGHT, input.floorY)
+        val least = Tsdf.enough(grid)
         step(2 * count)
-        val surface = Tsdf.surface(grid, MIN_WEIGHT, MAX_POINTS)
+        val evidence = Tsdf.evidence(grid, least, input.floorY)
+        step(2 * count)
+        val surface = Tsdf.surface(grid, least, MAX_POINTS)
         step(2 * count)
         return EngineResult(
             DepthWalls.extract(evidence, input.route),
@@ -192,7 +201,7 @@ internal fun measuredDepth(input: EngineInput, step: (Int) -> Unit): EngineResul
             mapOf(
                 "voxel_m" to "$VOXEL_M",
                 "truncation_m" to "$TRUNCATION_M",
-                "min_weight" to "$MIN_WEIGHT",
+                "min_weight" to "$least",
                 "reach_m" to "$REACH_M",
                 "bounds_m" to bounds.joinToString(" "),
                 "pictures" to "$count",

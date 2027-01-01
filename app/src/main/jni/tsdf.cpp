@@ -22,6 +22,8 @@ using Cells = std::unique_ptr<float[], Free>;
 constexpr float kCell = .05f, kBand = .25f;  // what extractEvidence expects
 constexpr size_t kBands = 8;
 constexpr float kFarthest = 1100;  // metres; the app stops at 999 m, and every index stays an int
+constexpr float kLeast = .7f, kBin = .1f;
+constexpr size_t kBins = 10000;                     // heavier points all count as the last one
 constexpr float kPassLow = .3f, kPassHigh = 2.35f;  // above a doorstep, below the ceiling
 
 struct Tsdf {
@@ -93,6 +95,21 @@ struct Tsdf {
                         emit(q, std::min(weights[i], weights[j]));
                     }
                 }
+    }
+
+    // The median weight of the surface. With a fixed limit, a few wrong pictures draw walls once
+    // there are many pictures. See issue #410.
+    float enough() const {
+        std::vector<size_t> bins(kBins, 0);
+        size_t count = 0;
+        surface(.3f, [&](const std::array<float, 3>&, float weight) {
+            ++bins[std::min(size_t(weight / kBin), kBins - 1)];
+            ++count;
+        });
+        size_t bin = 0;
+        for (size_t below = 0; bin < kBins && below + bins[bin] <= count / 2; ++bin)
+            below += bins[bin];
+        return count == 0 ? kLeast : std::max(kLeast, float(bin) * kBin);
     }
 
     // The surface seen from above, and the columns that depth looked through.
@@ -225,6 +242,11 @@ JNIEXPORT void JNICALL Java_dev_datapagan_heatmap_reconstruction_Tsdf_integrate(
     });
 }
 
+JNIEXPORT jfloat JNICALL Java_dev_datapagan_heatmap_reconstruction_Tsdf_enough(JNIEnv* env, jobject,
+                                                                               jlong handle) {
+    return guarded(env, [&] { return grid(handle).enough(); });
+}
+
 JNIEXPORT jfloatArray JNICALL Java_dev_datapagan_heatmap_reconstruction_Tsdf_surface(
     JNIEnv* env, jobject, jlong handle, jfloat least, jint most) {
     return guarded(env,
@@ -251,6 +273,7 @@ void tsdf_integrate(Tsdf* grid, const uint16_t* mm, const uint8_t* confidence, i
                     int height, const float* k, const float* m, float reach) {
     grid->integrate(mm, confidence, width, height, k, m, reach);
 }
+float tsdf_enough(const Tsdf* grid) { return grid->enough(); }
 // Returns how many numbers it wrote, or -1 if there is no room for all of them.
 int tsdf_surface(const Tsdf* grid, float least, float* out, int room) {
     try {
