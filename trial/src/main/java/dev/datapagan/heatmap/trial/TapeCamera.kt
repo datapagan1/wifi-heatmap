@@ -452,6 +452,7 @@ private fun observeGap(
             pose.tz().toDouble(),
             pose.rotationQuaternion.map { it.toDouble() },
         )
+    run.probes.beginSample()
     val raw = probeDepth(frame, run, true)
     val smooth = probeDepth(frame, run, false)
     return run.observe(now, position, raw, smooth) to

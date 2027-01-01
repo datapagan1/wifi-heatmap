@@ -15,6 +15,7 @@ private const val MS_PER_SECOND = 1_000.0
 private const val TO_DEGREES = 180.0 / Math.PI
 private const val NS_PER_MS = 1_000_000.0
 private const val MAX_ERROR_CLASSES_PER_STAGE = 8
+private const val RECENT_RAW_STAMPS = 8
 private const val MAX_ERROR_CLASS_LENGTH = 80
 
 internal enum class GapDepth {
@@ -50,10 +51,21 @@ internal class GapProbeDiagnostics {
     private var pairChecks = 0L
     private var mismatchConfidenceAtFrame = 0L
     private var mismatchRawAtFrame = 0L
+    private var confidenceEarlier = 0L
+    private var confidenceLater = 0L
+    private var confidenceMatchesPriorRaw = 0L
+    private var mismatchWithSmoothStamp = 0L
+    private var confidenceMatchesSmooth = 0L
+    private val recentRaw = ArrayDeque<Long>()
+    private var pendingMismatch: Long? = null
     private var deltaMin = Double.POSITIVE_INFINITY
     private var deltaMax = Double.NEGATIVE_INFINITY
     private var firstDimensionMismatch: String? = null
     private val failures = GapProbeStage.entries.associateWith { linkedMapOf<String, Long>() }
+
+    fun beginSample() {
+        pendingMismatch = null
+    }
 
     fun rawAcquired() {
         rawAcquired++
@@ -61,6 +73,10 @@ internal class GapProbeDiagnostics {
 
     fun rawStamp(timestamp: Long) {
         rawMetadata++
+        if (timestamp > 0 && timestamp !in recentRaw) {
+            if (recentRaw.size == RECENT_RAW_STAMPS) recentRaw.removeFirst()
+            recentRaw.addLast(timestamp)
+        }
         if (timestamp <= 0) rawNonpositive++
         else if (timestamp > rawNewest) {
             rawNewest = timestamp
@@ -73,13 +89,8 @@ internal class GapProbeDiagnostics {
         val timestampMismatch = depth.timestamp != confidence.timestamp
         val dimensionsMismatch =
             depth.width != confidence.width || depth.height != confidence.height
-        if (timestampMismatch) {
-            if (confidence.timestamp == frameTimestamp) mismatchConfidenceAtFrame++
-            if (depth.timestamp == frameTimestamp) mismatchRawAtFrame++
-            val delta = (confidence.timestamp.toDouble() - depth.timestamp.toDouble()) / NS_PER_MS
-            deltaMin = minOf(deltaMin, delta)
-            deltaMax = maxOf(deltaMax, delta)
-        }
+        if (timestampMismatch)
+            recordTimestampMismatch(depth.timestamp, confidence.timestamp, frameTimestamp)
         if (dimensionsMismatch && firstDimensionMismatch == null) {
             firstDimensionMismatch =
                 "${depth.width}x${depth.height} vs ${confidence.width}x${confidence.height}"
@@ -90,6 +101,26 @@ internal class GapProbeDiagnostics {
             dimensionsMismatch -> GapDepth.CONFIDENCE_DIMENSIONS_MISMATCH
             else -> GapDepth.FRESH
         }
+    }
+
+    private fun recordTimestampMismatch(raw: Long, confidence: Long, frame: Long) {
+        pendingMismatch = confidence
+        if (confidence < raw) confidenceEarlier++ else confidenceLater++
+        if (confidence < raw && confidence in recentRaw) confidenceMatchesPriorRaw++
+        if (confidence == frame) mismatchConfidenceAtFrame++
+        if (raw == frame) mismatchRawAtFrame++
+        val delta = (confidence.toDouble() - raw.toDouble()) / NS_PER_MS
+        deltaMin = minOf(deltaMin, delta)
+        deltaMax = maxOf(deltaMax, delta)
+    }
+
+    fun smoothedStamp(timestamp: Long) {
+        pendingMismatch?.let { confidence ->
+            mismatchWithSmoothStamp++
+            if (confidence == timestamp) confidenceMatchesSmooth++
+        }
+        // Exactly one comparison per sampled callback, never a previous callback.
+        pendingMismatch = null
     }
 
     fun failure(stage: GapProbeStage, error: Exception) {
@@ -117,6 +148,16 @@ internal class GapProbeDiagnostics {
                 "On timestamp mismatch: confidence equals camera frame $mismatchConfidenceAtFrame · " +
                     "raw equals camera frame $mismatchRawAtFrame"
             )
+        if (deltaMin.isFinite()) {
+            out.appendLine(
+                "Confidence earlier: $confidenceEarlier · later: $confidenceLater · " +
+                    "matches earlier observed raw stamp (last $RECENT_RAW_STAMPS distinct): $confidenceMatchesPriorRaw"
+            )
+            out.appendLine(
+                "Confidence stamp matches same-callback smoothed: $confidenceMatchesSmooth " +
+                    "of $mismatchWithSmoothStamp mismatches with smoothed metadata"
+            )
+        }
         firstDimensionMismatch?.let { out.appendLine("First raw vs confidence size mismatch: $it") }
         for ((stage, counts) in failures) if (counts.isNotEmpty())
             out.appendLine(

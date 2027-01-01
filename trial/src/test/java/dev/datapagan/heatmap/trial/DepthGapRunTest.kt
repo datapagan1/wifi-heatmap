@@ -151,6 +151,47 @@ class DepthGapRunTest {
     }
 
     @Test
+    fun mismatchAttributionUsesBoundedPriorRawAndSameCallbackSmoothOnly() {
+        val probes = GapProbeDiagnostics()
+        for (i in 1L..8L) probes.rawStamp(i)
+        probes.beginSample()
+        probes.rawStamp(9L)
+        val raw = GapImageStamp(9, 160, 120)
+        assertEquals(
+            GapDepth.CONFIDENCE_TIMESTAMP_MISMATCH,
+            probes.pair(raw, raw.copy(timestamp = 8), 10),
+        )
+        probes.smoothedStamp(8)
+        probes.beginSample()
+        assertEquals(
+            GapDepth.CONFIDENCE_TIMESTAMP_MISMATCH,
+            probes.pair(raw, raw.copy(timestamp = 1), 10),
+        )
+        // No smoothed acquisition in this callback. The next one must not match it.
+        probes.beginSample()
+        probes.smoothedStamp(1)
+        probes.beginSample()
+        assertEquals(
+            GapDepth.CONFIDENCE_TIMESTAMP_MISMATCH,
+            probes.pair(raw, raw.copy(timestamp = 10), 10),
+        )
+        probes.smoothedStamp(11)
+        val text = buildString { probes.report(this) }
+        assertTrue(
+            text.contains(
+                "Confidence earlier: 2 · later: 1 · " +
+                    "matches earlier observed raw stamp (last 8 distinct): 1"
+            )
+        )
+        assertTrue(
+            text.contains(
+                "Confidence stamp matches same-callback smoothed: 1 of 2 " +
+                    "mismatches with smoothed metadata"
+            )
+        )
+    }
+
+    @Test
     fun stampsAndThrottleStaySeparatePerSource() {
         val stamps = GapTimestamps()
         assertTrue(stamps.due(0))

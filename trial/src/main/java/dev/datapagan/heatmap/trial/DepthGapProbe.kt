@@ -49,7 +49,7 @@ private fun inspectDepth(
     raw: Boolean,
 ): Pair<Long, GapDepth> {
     val timestamp = image.timestamp
-    if (raw) run.probes.rawStamp(timestamp)
+    if (raw) run.probes.rawStamp(timestamp) else run.probes.smoothedStamp(timestamp)
     val outcome =
         when {
             !run.timestamps.fresh(raw, timestamp) -> GapDepth.OLD
