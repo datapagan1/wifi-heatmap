@@ -24,12 +24,16 @@ def source_views(seed):
     definition = fixture.layout_definition(layout)
     entrance = fixture.frame_poses(definition, "walking-revisit")
     p = definition["route_xyz_m"][0]
-    return layout, definition["period_m"], [
-        *[("initial", entrance[i]) for i in (0, 2, 4)],
-        ("context", ((p[0], p[1], p[2]), 90, 0)),
-        ("context", ((p[0] + 0.25, p[1], p[2]), 270, 0)),
-        ("context", ((p[0] - 0.25, p[1], p[2]), 90, 5)),
-    ]
+    return (
+        layout,
+        definition["period_m"],
+        [
+            *[("initial", entrance[i]) for i in (0, 2, 4)],
+            ("context", ((p[0], p[1], p[2]), 90, 0)),
+            ("context", ((p[0] + 0.25, p[1], p[2]), 270, 0)),
+            ("context", ((p[0] - 0.25, p[1], p[2]), 90, 5)),
+        ],
+    )
 
 
 def query_view(view, period):
