@@ -162,6 +162,7 @@ internal fun List<DepthSource>.integrate(
 internal class RawDepthInput {
     val outage = DepthOutage()
     private val worker = EvidenceWorker()
+    private val floorStats = FloorObservationStats()
     private val raw = DepthSource("Raw")
     private val smoothed = DepthSource("Smoothed")
     private var lastCapture = 0L
@@ -178,9 +179,13 @@ internal class RawDepthInput {
     val seen
         get() = raw.evidence.seen to smoothed.evidence.seen
 
-    val report
-        get() =
-            "$raw\n$smoothed\nDepth worker: $busySkips busy skips · $intervalSkips interval skips · ${worker.report}"
+    val report: String
+        get() {
+            val floors = floorStats.report
+            return "$raw\n$smoothed\nDepth worker: $busySkips busy skips · " +
+                "$intervalSkips interval skips · ${worker.report}" +
+                if (floors.isNotEmpty()) "\n$floors" else ""
+        }
 
     val details
         get() =
@@ -197,8 +202,9 @@ internal class RawDepthInput {
         if (resetThrottle) lastCapture = 0
     }
 
-    fun observeFloor(y: Float) {
-        ground = y
+    fun observeFloor(now: Long, y: Float?) {
+        floorStats.poll(now, y)
+        if (y != null) ground = y
     }
 
     fun capture(frame: Frame, camera: Camera, pose: Pose, now: Long): Boolean {
@@ -247,6 +253,7 @@ internal class RawDepthInput {
             listOf(raw, smoothed).integrate(floor, inputs.map { it.first to it.third })
         }
         if (accepted) {
+            floorStats.admitted(now)
             for ((source, stamp, _) in inputs) source.used(stamp, frameTimestamp, now)
             lastCapture = now
             depthAgeMs = 0
