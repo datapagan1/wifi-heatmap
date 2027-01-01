@@ -89,6 +89,35 @@ class PlanAccessibilityTest {
 
     @Test
     @Config(fontScale = 2f, qualifiers = "en-rUS-w412dp-h892dp")
+    fun nextReadingTracksDownloadAndUploadIndependently() {
+        await("New survey")
+        val samples =
+            listOf(
+                Sample(Pt(1f, 1f), down = 24f),
+                Sample(Pt(2f, 1f), up = 17f),
+            )
+        val floor = Floor("Speed home", "Ground", surveys = listOf(Survey(samples = samples)))
+        val vm = ViewModelProvider(ui.activity)[Maps::class.java]
+        ui.runOnIdle { vm.save(floor) }
+        await(floor.name)
+        ui.onNodeWithText(floor.name).performScrollTo().performClick()
+        ui.onNodeWithText("Layers").performScrollTo().performClick()
+        ui.onNodeWithText("Download").performScrollTo().performClick()
+
+        move("Next reading")
+        cursorIs("Cursor at 1.00 meters, 1.00 meters. Download 24.0 Mbps.")
+        ui.onNodeWithText("Upload").performScrollTo().performClick()
+        cursorIs("Cursor at 1.00 meters, 1.00 meters. No Upload reading at this point.")
+        move("Next reading")
+        cursorIs("Cursor at 2.00 meters, 1.00 meters. Upload 17.0 Mbps.")
+        // Wrapping must skip the download-only point.
+        move("Next reading")
+        cursorIs("Cursor at 2.00 meters, 1.00 meters. Upload 17.0 Mbps.")
+        assertEquals(samples, vm.floors.value!!.single().surveys.single().samples)
+    }
+
+    @Test
+    @Config(fontScale = 2f, qualifiers = "en-rUS-w412dp-h892dp")
     fun inspectsPingThroughAccessibilityAtLargeFontInPortrait() = inspectPing()
 
     @Test
