@@ -5,17 +5,21 @@ import dev.datapagan.heatmap.Wall
 import dev.datapagan.heatmap.capture.CandidatePlanRead
 import dev.datapagan.heatmap.capture.CaptureDepthKind
 import dev.datapagan.heatmap.capture.candidateFixture
+import dev.datapagan.heatmap.capture.fileDigest
 import dev.datapagan.heatmap.capture.readCandidatePlan
 import dev.datapagan.heatmap.capture.readFingerprintCheckedCandidate
 import java.io.File
+import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -114,6 +118,50 @@ class MeasuredPackageTest {
     }
 
     @Test
+    fun cancellationStorageFailureAndOutOfMemoryCleanStageAndAllowRetry() {
+        val index = index()
+        val out = folder.newFolder("out")
+        val run = result(index)
+        val previous = publishMeasuredPackage(index, run, out) {}
+        val sourceBefore = snapshot(index.root)
+        val previousBefore = snapshot(previous)
+        assertTrue(
+            readCandidatePlan(index.root, previous, 0) is CandidatePlanRead.FingerprintChecked
+        )
+
+        val failures =
+            listOf(
+                CancellationException("cancelled publication"),
+                IOException("synthetic storage failure"),
+                OutOfMemoryError("synthetic allocation failure"),
+            )
+        for (failure in failures) {
+            val thrown =
+                assertThrows(failure.javaClass) {
+                    publishMeasuredPackage(index, run, out) {
+                        val stage =
+                            out.listFiles()!!.singleOrNull { it.name.startsWith(".pending-") }
+                        if (stage != null && File(stage, "reconstruction.json").isFile)
+                            throw failure
+                    }
+                }
+            assertSame(failure, thrown)
+            assertEquals(listOf(previous), out.listFiles()!!.toList())
+            assertEquals(sourceBefore, snapshot(index.root))
+            assertEquals(previousBefore, snapshot(previous))
+            assertTrue(
+                readCandidatePlan(index.root, previous, 0) is CandidatePlanRead.FingerprintChecked
+            )
+        }
+
+        val retry = publishMeasuredPackage(index, run, out) {}
+        assertFalse(retry == previous)
+        assertEquals(setOf(previous, retry), out.listFiles()!!.toSet())
+        assertEquals(sourceBefore, snapshot(index.root))
+        assertEquals(previousBefore, snapshot(previous))
+    }
+
+    @Test
     fun malformedEngineOutputCannotPublish() {
         val index = index()
         val out = folder.newFolder("out")
@@ -132,4 +180,9 @@ class MeasuredPackageTest {
         }
         assertTrue(out.listFiles()!!.isEmpty())
     }
+
+    private fun snapshot(root: File) =
+        root.walkTopDown().filter(File::isFile).associate {
+            it.relativeTo(root).invariantSeparatorsPath to fileDigest(it) {}
+        }
 }
