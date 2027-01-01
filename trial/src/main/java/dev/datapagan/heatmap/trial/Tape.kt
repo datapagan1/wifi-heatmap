@@ -295,9 +295,12 @@ internal class TapeRun(private val distanceM: Int, private val slideCm: Int) {
         restGap = 0.0
     }
 
-    /** Every new camera frame, with [at] null if it is not tracking. */
+    /**
+     * Every new camera frame, with [at] null if it is not tracking. One from the past has failed.
+     */
     fun frame(timestamp: Long, at: CameraAt?) {
         val gap = if (lastFrame == 0L) 0.0 else (timestamp - lastFrame) / NS_PER_MS
+        if (timestamp < lastFrame) failed()
         lastFrame = timestamp
         if (resting == null) leg?.let { it.gap = max(it.gap, gap) } else restGap = max(restGap, gap)
         val samples = resting
@@ -352,7 +355,7 @@ internal class TapeRun(private val distanceM: Int, private val slideCm: Int) {
      */
     fun image(kind: Kind, timestamp: Long, frameTimestamp: Long, pixels: () -> List<Pixel>?) {
         val images = seen.getValue(kind)
-        if (timestamp == images.last) {
+        if (timestamp == images.last && timestamp in 1..frameTimestamp) {
             images.old++
             return
         }

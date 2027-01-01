@@ -162,10 +162,12 @@ class TapeTest {
         run.rest(0.0)
         fun raw(stamp: Long, frame: Long, pixels: List<Pixel>? = wall) =
             run.image(Kind.RAW, stamp * MS, frame * MS) { pixels }
+        raw(0, 50)
         raw(300, 50)
         raw(40, 50, null)
         raw(40, 51)
         raw(30, 52)
+        raw(40, 39)
         raw(41, 53)
         run.invalid(Kind.RAW)
         run.unpaired()
@@ -173,7 +175,7 @@ class TapeTest {
         val lines = run.report("").lines()
         assertTrue("images=2" in lines.single { "band=raw_all" in it })
         assertEquals(
-            "images kind=raw new=2 used=2 edge=0 old=0 missing=0 invalid=4 unpaired=1 same=0 " +
+            "images kind=raw new=2 used=2 edge=0 old=0 missing=0 invalid=6 unpaired=1 same=0 " +
                 "lag_ms=11/12/12",
             lines[lines.lastIndex - 1],
         )
@@ -209,6 +211,33 @@ class TapeTest {
                 "no lost=0 gap_ms=1",
             ),
             legs.map { it.substringAfter("void=").substringBefore(" travel") },
+        )
+    }
+
+    @Test
+    fun `a camera clock that goes back voids its leg, and at a rest both legs there`() {
+        val run = TapeRun(2, 100)
+        run.rest(0.0)
+        run.see(.5)
+        time -= 2
+        run.see(.5)
+        run.rest(1.0)
+        run.see(.5)
+        run.rest(0.0)
+        run.tap()
+        run.see(1.0)
+        time -= 2
+        run.rest(1.0)
+        run.see(.5)
+        run.rest(0.0)
+        assertEquals(
+            listOf("yes lost=1", "no lost=0", "yes lost=1", "yes lost=1"),
+            run.report("")
+                .lines()
+                .filter { it.startsWith("leg ") }
+                .map {
+                    it.substringAfter("void=").substringBefore(" gap_ms")
+                },
         )
     }
 

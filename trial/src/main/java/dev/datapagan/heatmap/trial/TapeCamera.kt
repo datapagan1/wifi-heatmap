@@ -217,8 +217,10 @@ private fun measureDepth(run: TapeRun, frame: Frame, camera: Camera, kind: Kind)
                 val confidence =
                     if (kind == Kind.RAW) frame.acquireRawDepthConfidenceImage() else null
                 confidence.use {
-                    if (it != null && it.timestamp != depth.timestamp) run.unpaired()
                     centralPixels(grid(depth, it), camera.pinhole(depth.width, depth.height))
+                        .also { _ ->
+                            if (it != null && it.timestamp != depth.timestamp) run.unpaired()
+                        }
                 }
             }
                 .getOrNull()
@@ -362,7 +364,7 @@ internal class TapeCamera(
                 .getOrNull() ?: return
         runCatching {
             if (frame.timestamp != 0L) image.draw(frame)
-            if (frame.timestamp > lastFrame) {
+            if (frame.timestamp != lastFrame) {
                 lastFrame = frame.timestamp
                 measure(frame)
             }
