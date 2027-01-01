@@ -1,4 +1,5 @@
 import copy
+import json
 import unittest
 from dataclasses import asdict
 
@@ -116,7 +117,6 @@ class V3AProvenanceTest(unittest.TestCase):
             import scipy
         except ImportError:
             self.skipTest("OpenCV/NumPy/SciPy required")
-        import copy
         from pathlib import Path
         from unittest.mock import patch
 
@@ -150,7 +150,7 @@ class V3AProvenanceTest(unittest.TestCase):
             ),
         )
         verified = dict(
-            limits=copy.deepcopy(revisit.LIMITS),
+            limits=revisit.LIMITS,
             recognition_source=dict(
                 tools_commit=revision,
                 opencv_version="5.1.0",
@@ -166,6 +166,7 @@ class V3AProvenanceTest(unittest.TestCase):
                 (revisit, revisit_graph, rgbd_export.rgbd_chain, revisit_run)
             ),
         )
+        manifest, verified, graph = json.loads(json.dumps([manifest, verified, graph]))
         with (
             patch.object(cv2, "__version__", "5.1.0"),
             patch.object(np, "__version__", "2.3.5"),

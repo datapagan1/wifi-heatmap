@@ -146,7 +146,7 @@ def check_v3_a_provenance(manifest, verified, graph, revision, settings_sha, ref
         expected is None
         or (manifest["archive_sha256"], manifest["source_lock_sha256"], reference_sha) != expected
         or settings_sha != V3_A_SETTINGS_SHA
-        or verified["limits"] != revisit.LIMITS
+        or verified["limits"] != json.loads(json.dumps(revisit.LIMITS))
         or any(stage["tools_commit"] != revision for stage in (manifest, source, graph))
         or (cv2.__version__, np.__version__, scipy.__version__) != ("5.1.0", "2.3.5", "1.17.0")
         or any(
