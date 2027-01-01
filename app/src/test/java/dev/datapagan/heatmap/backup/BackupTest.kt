@@ -512,7 +512,7 @@ class BackupTest {
         fun entries(all: List<Wall>) =
             mapOf(
                 MANIFEST_ENTRY to
-                    Json.encodeToString(Manifest(BACKUP_VERSION, Floor("a", "b", walls = all)))
+                    Json.encodeToString(Manifest(2, Floor("a", "b", walls = all)))
                         .encodeToByteArray()
             )
         assertThrows(IllegalArgumentException::class.java) { validate(entries(walls + doors)) }
@@ -522,7 +522,7 @@ class BackupTest {
     @Test
     fun restoreDoesNotTrustIdentifiersInTheFile() {
         backup()
-        val edited = Json.encodeToString(Manifest(BACKUP_VERSION, floor)).encodeToByteArray()
+        val edited = Json.encodeToString(Manifest(2, floor)).encodeToByteArray()
         secrets.forEach { assertTrue(it in edited.decodeToString()) }
         val file =
             zip(
@@ -620,9 +620,10 @@ class BackupTest {
         rejected("truncated", raw.apply { writeBytes(zip(good).readBytes().copyOf(200)) })
         rejected(
             "newer",
-            json("\"version\":1", "\"new\":[[{}]],\"version\":3"),
+            json("\"version\":1", "\"new\":[[{}]],\"version\":${BACKUP_VERSION + 1}"),
             "newer version of the app",
         )
+        rejected("missing v3 frame", json("\"version\":1", "\"version\":$BACKUP_VERSION"))
         rejected("no version", json("\"version\":1,", ""))
         rejected("malformed", with("floor.json", "{".encodeToByteArray()))
         rejected("deep", with("floor.json", "[".repeat(100_000).encodeToByteArray()))

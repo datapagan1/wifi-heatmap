@@ -242,7 +242,7 @@ internal fun checkCandidateCoordinateFrame(
             abs(a - b) <= FRAME_MATCH_TOLERANCE
         } &&
             abs(actual.maximumUpDeviationDegrees - declared.maxUpDeviationDegrees) <=
-                FRAME_MATCH_TOLERANCE
+                UP_DEVIATION_MATCH_DEGREES
     ) {
         "Declared coordinate frame does not match the recorded anchors"
     }

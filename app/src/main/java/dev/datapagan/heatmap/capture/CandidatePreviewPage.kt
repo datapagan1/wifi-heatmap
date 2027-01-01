@@ -138,7 +138,7 @@ internal fun CandidatePlanContent(value: CandidatePlanRead.FingerprintChecked) {
                 bounds.depth,
             )
         )
-        CandidatePlanDrawing(value.plan, bounds)
+        CandidatePlanDrawing(value.plan, bounds, manifest.result.coordinateFrame != null)
     }
     Text(
         "Dashed walls: estimated (" +
@@ -222,14 +222,22 @@ private fun CandidateProjection.path(spans: List<CandidateSpan>) =
 
 @Suppress("FunctionNaming")
 @Composable
-private fun CandidatePlanDrawing(plan: CandidatePlan, bounds: CandidatePreviewBounds) {
+private fun CandidatePlanDrawing(
+    plan: CandidatePlan,
+    bounds: CandidatePreviewBounds,
+    levelled: Boolean,
+) {
     val walls = MaterialTheme.colorScheme.onSurface
     val doors = MaterialTheme.colorScheme.primary
     Canvas(
         Modifier.fillMaxWidth()
             .aspectRatio(1f)
             .padding(12.dp)
-            .semantics { contentDescription = "Estimated plan in metric X/Z coordinates" }
+            .semantics {
+                contentDescription =
+                    if (levelled) "Estimated plan in gravity-aligned anchor X/Z coordinates"
+                    else "Estimated plan in anchor X/Z coordinates"
+            }
             .drawWithCache {
                 val projection = bounds.projection(size.width.toDouble(), size.height.toDouble())
                 val wallPath = projection?.path(plan.walls) ?: Path()

@@ -134,7 +134,7 @@ internal fun validate(entries: Map<String, ByteArray>): Floor {
     accept(version in LEGACY_BACKUP_VERSION..BACKUP_VERSION)
     val floor = Json.decodeFromString<Manifest>(text).floor
     accept(version != LEGACY_BACKUP_VERSION || floor.reconstructionOrigin == null)
-    accept(version == BACKUP_VERSION || floor.reconstructionOrigin?.coordinateFrame == null)
+    accept((version == BACKUP_VERSION) == (floor.reconstructionOrigin?.coordinateFrame != null))
     checkFloor(floor)
     val scans = floor.surveys.indices.filter { floor.surveys[it].geometry }.map(::geometryEntry)
     val plan = listOfNotNull(PLAN_ENTRY.takeIf { floor.image })
