@@ -15,7 +15,12 @@ from tools.evaluation.gap_motion import candidate_consistency, timed_gap_filter
 from tools.reconstruction.eskf import ESKF, exp_so3, log_so3
 from tools.reconstruction.relative_eskf import relative_prediction
 from tools.reconstruction.tumvi import IMU_HEADER, POSE_HEADER, identity, read_csv
-from tools.reconstruction.tumvi_relative import initialize, interval_samples
+from tools.reconstruction.tumvi_relative import (
+    initialize,
+    interval_samples,
+    pose_interpolator,
+    verify_intervals,
+)
 
 SECOND = 1_000_000_000
 REFERENCE_TOLERANCE_NS = 10_000_000
@@ -91,10 +96,15 @@ def predict_gap(imu_times, imu, prefix_times, prefix, start, end):
     clone = timed_gap_filter(model, intervals, start, end, clock_verified=True)
     if clone is None:
         raise ValueError("Incomplete timestamp coverage")
-    return clone
+    return clone, {
+        "velocity_m_s": initial["v"].tolist(),
+        "gravity_m_s2": initial["gravity"].tolist(),
+        "rotation": initial["r"].tolist(),
+        "declared_sigma": initial["cov"].diagonal() ** 0.5,
+    }
 
 
-def prediction_record(clone):
+def prediction_record(clone, start_state):
     import numpy as np
 
     m = clone.model
@@ -104,6 +114,61 @@ def prediction_record(clone):
         relative_translation_m=t.tolist(),
         relative_rotation=r.tolist(),
         covariance=(h @ joint @ h.T).tolist(),
+        start={**start_state, "declared_sigma": start_state["declared_sigma"].tolist()},
+    )
+
+
+def horizontal_basis(gravity):
+    import numpy as np
+
+    up = -np.asarray(gravity, dtype=float)
+    up /= np.linalg.norm(up)
+    axis = np.eye(3)[np.argmin(np.abs(up))]
+    first = np.cross(up, axis)
+    first /= np.linalg.norm(first)
+    return first, np.cross(up, first), up
+
+
+def start_diagnostic(prediction, imu_times, imu, ref_times, reference, start):
+    """Post-prediction centered mocap velocity/gravity proxy, not independent truth."""
+    import numpy as np
+
+    state = prediction["start"]
+    half, delta = SECOND // 2, SECOND // 10
+    a, b = start - half, start + half
+    try:
+        verify_intervals(ref_times, a - delta, b + delta)
+        verify_intervals(imu_times, a, b)
+        pose_at = pose_interpolator(ref_times, reference, start)
+        p, _ = pose_at([a - delta, a + delta, start - half, start + half, b - delta, b + delta])
+        velocity = (p[3] - p[2]) / (2 * half / SECOND)
+        v_a, v_b = (p[1] - p[0]) / (2 * delta / SECOND), (p[5] - p[4]) / (2 * delta / SECOND)
+        mask = (imu_times >= a) & (imu_times <= b)
+        ts = imu_times[mask]
+        if len(ts) < 2:
+            raise ValueError("Centered gravity proxy has insufficient samples")
+        _, rot = pose_at(ts)
+        accel = np.einsum("nij,nj->ni", rot, imu[mask, 3:])
+        seconds = (ts - ts[0]) / SECOND
+        g = (v_b - v_a) / ((b - a) / SECOND) - np.trapezoid(accel, seconds, axis=0) / seconds[-1]
+        if not 8.8 < np.linalg.norm(g) < 10.8:
+            raise ValueError("Centered gravity proxy incompatible with IMU")
+    except ValueError as exc:
+        return {"status": "unavailable", "reason": str(exc)}
+    _, ref_r = pose_at([start])
+    _, _, up = horizontal_basis(g)
+    _, _, predicted_up = horizontal_basis(state["gravity_m_s2"])
+    direction = np.rad2deg(np.arccos(np.clip(up @ predicted_up, -1, 1)))
+    rotation_error = log_so3(np.asarray(state["rotation"]) @ ref_r[0].T)
+    return dict(
+        status="centered_mocap_imu_proxy_only",
+        velocity_error_m_s=float(np.linalg.norm(velocity - state["velocity_m_s"])),
+        speed_error_m_s=float(np.linalg.norm(state["velocity_m_s"]) - np.linalg.norm(velocity)),
+        gravity_direction_error_deg=float(direction),
+        start_heading_error_deg=float(np.rad2deg(rotation_error @ up)),
+        start_tilt_error_deg=float(
+            np.rad2deg(np.linalg.norm(rotation_error - (rotation_error @ up) * up))
+        ),
     )
 
 
@@ -123,15 +188,25 @@ def score_gap(clone, prediction, reference_start, reference_end, seed):
     edge = np.eye(4)
     edge[:3, 3] = t + noise[:3]
     edge[:3, :3] = r @ exp_so3(noise[3:])
-    twin, turn = edge.copy(), edge.copy()
-    twin[0, 3] += 4.1
-    turn[:3, :3] = turn[:3, :3] @ exp_so3([0, 0, np.deg2rad(30)])
+    first, second, up = horizontal_basis(prediction["start"]["gravity_m_s2"])
     cov = np.diag(sigma**2)
+    aliases = []
+    for direction in (first, -first, second, -second):
+        twin = edge.copy()
+        twin[:3, 3] += r1.T @ (4.1 * direction)
+        aliases.append(candidate_consistency(clone, twin, cov))
+    turn = edge.copy()
+    turn[:3, :3] = turn[:3, :3] @ exp_so3(r0.T @ up * np.deg2rad(30))
+    s = r1 @ (np.array(prediction["covariance"]) + cov)[:3, :3] @ r1.T
+    horizontal = np.stack((first, second))
     return dict(
         relative_error_m=float(np.linalg.norm(error)),
         relative_error_deg=float(np.rad2deg(np.linalg.norm(rotation_error))),
+        sideways_sigma_m=np.sqrt(np.linalg.eigvalsh(horizontal @ s @ horizontal.T)).tolist(),
+        up_sigma_m=float(np.sqrt(up @ s @ up)),
         correct=candidate_consistency(clone, edge, cov),
-        alias=candidate_consistency(clone, twin, cov),
+        horizontal_aliases=aliases,
+        least_vetoed_alias=min(aliases, key=lambda report: report["nis"]),
         wrong_turn=candidate_consistency(clone, turn, cov),
     )
 
@@ -153,22 +228,33 @@ def evaluate(directory, room):
             row.update(status="reference_endpoint_unavailable")
             continue
         start, end = int(ref_times[a]), int(ref_times[b])
-        row.update(start_ns=start, end_ns=end)
+        row.update(start_ns=start, end_ns=end, actual_duration_ns=end - start)
         try:
-            clone = predict_gap(imu_times, imu, ref_times[: a + 1], reference[: a + 1], start, end)
+            clone, start_state = predict_gap(
+                imu_times, imu, ref_times[: a + 1], reference[: a + 1], start, end
+            )
         except ValueError as exc:
             row.update(status="prediction_unavailable", reason=str(exc))
             continue
-        prediction = prediction_record(clone)
+        prediction = prediction_record(clone, start_state)
         digest = hashlib.sha256(
             json.dumps(prediction, sort_keys=True, allow_nan=False).encode()
         ).hexdigest()
         row.update(status="scored", prediction=prediction, prediction_sha256=digest)
         seed = [room, row["start_s"], row["duration_ns"] // 1_000_000]
         row["score"] = score_gap(clone, prediction, reference[a], reference[b], seed)
+        row["start_diagnostic"] = start_diagnostic(
+            prediction, imu_times, imu, ref_times, reference, start
+        )
     if hashes != tuple(identity(p) for p in paths):
         raise ValueError("Source changed during execution")
-    return dict(room=room, source_sha256=hashes, rows=rows, applied=False)
+    return dict(
+        room=room,
+        source_sha256=hashes,
+        rows=rows,
+        applied=False,
+        caveat="Start from mocap; gravity estimated from past prefix, native calibrated clocks, centered velocity/gravity proxy only after prediction.",
+    )
 
 
 def main():

@@ -1,7 +1,12 @@
 import unittest
 from importlib.util import find_spec
 
-from tools.evaluation.tumvi_gap_diagnostic import endpoint, roster, timed_intervals
+from tools.evaluation.tumvi_gap_diagnostic import (
+    endpoint,
+    horizontal_basis,
+    roster,
+    timed_intervals,
+)
 
 
 @unittest.skipUnless(find_spec("numpy"), "Need NumPy")
@@ -33,3 +38,12 @@ class TumviGapDiagnosticTest(unittest.TestCase):
             timed_intervals(
                 np.delete(times, 3), np.delete(values, 3, axis=0), 1_001_000_000, 1_049_000_000
             )
+
+    def test_horizontal_alias_basis_is_gravity_relative(self):
+        import numpy as np
+
+        for gravity in ([0, 0, -9.81], [0, -9.81, 0], [1, 2, -9]):
+            first, second, up = horizontal_basis(gravity)
+            basis = np.stack((first, second, up))
+            np.testing.assert_allclose(basis @ basis.T, np.eye(3), atol=1e-12)
+            np.testing.assert_allclose(up, -np.asarray(gravity) / np.linalg.norm(gravity))
