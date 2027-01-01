@@ -59,6 +59,69 @@ def relative_error_bounds(measured_axial_m, reference):
     return measured_axial_m / high - 1, measured_axial_m / low - 1
 
 
+def relative_to_path(measured_axial_m, reference, measured_travel_m, taped_travel_m, tape_error_m):
+    """Bound relative depth/path scale for a single uninterrupted physical leg.
+
+    measured_travel_m is endpoint displacement, not integrated path length.
+    Reference and tape intervals must both be independently obtained. A common
+    scale error can cancel here but still gives wrong metric dimensions.
+    """
+    if not (
+        math.isfinite(taped_travel_m)
+        and math.isfinite(tape_error_m)
+        and 0 <= tape_error_m < taped_travel_m
+    ):
+        raise ValueError("Invalid taped travel or endpoint uncertainty")
+    depth_error = relative_error_bounds(measured_axial_m, reference)
+    path_error = relative_error_bounds(
+        measured_travel_m, (taped_travel_m - tape_error_m, taped_travel_m + tape_error_m)
+    )
+    below, above = (1 + x for x in depth_error)
+    path_below, path_above = (1 + x for x in path_error)
+    if min(below, path_below) <= 0:
+        raise ValueError("Nonpositive scale")
+    relative = below / path_above - 1, above / path_below - 1
+    return dict(depth_error=depth_error, path_error=path_error, relative_depth_path_error=relative)
+
+
+def classify(interval, tolerance):
+    """Within, disjoint or overlapping a declared signed tolerance window.
+
+    Within means compatible with this bound, not that the sensor has passed a
+    calibrated statistical test. Overlap is inconclusive, never acceptance.
+    """
+    low, high = interval
+    if not (
+        math.isfinite(low)
+        and math.isfinite(high)
+        and low <= high
+        and math.isfinite(tolerance)
+        and 0 <= tolerance < 1
+    ):
+        raise ValueError("Invalid interval or tolerance")
+    if low >= -tolerance and high <= tolerance:
+        return "within"
+    if high < -tolerance or low > tolerance:
+        return "disjoint"
+    return "inconclusive"
+
+
+def constant_overlap(intervals):
+    """Set of shared signed scales compatible with all reported leg bounds.
+
+    A nonempty intersection says only that a common scale is not excluded.
+    A single leg gives no evidence about constancy.
+    """
+    intervals = list(intervals)
+    if len(intervals) < 2:
+        raise ValueError("Need at least two eligible legs")
+    for interval in intervals:
+        classify(interval, 0)
+    low = max(a for a, _ in intervals)
+    high = min(b for _, b in intervals)
+    return (low, high) if low <= high else None
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--distance-m", type=float, required=True)
@@ -68,6 +131,11 @@ def main():
     parser.add_argument(
         "--measured-m", type=float, help="Optional ROI median of valid axial samples"
     )
+    parser.add_argument(
+        "--measured-travel-m", type=float, help="ARCore endpoint displacement for this leg"
+    )
+    parser.add_argument("--taped-travel-m", type=float, help="Independent lens-to-lens travel")
+    parser.add_argument("--travel-error-m", type=float, help="Independent tape and endpoint bound")
     args = parser.parse_args()
     bounds = axial_bounds(
         args.distance_m, args.placement_error_m, args.max_ray_radius, args.max_normal_angle_deg
@@ -75,6 +143,15 @@ def main():
     result = dict(reference_axial_m=bounds, assumed=vars(args))
     if args.measured_m is not None:
         result["signed_relative_error_bounds"] = relative_error_bounds(args.measured_m, bounds)
+    travel = (args.measured_travel_m, args.taped_travel_m, args.travel_error_m)
+    if any(v is not None for v in travel):
+        if any(v is None for v in travel) or args.measured_m is None:
+            parser.error("Provide all travel parameters and measured axial depth together")
+        relation = relative_to_path(args.measured_m, bounds, *travel)
+        relative = relation["relative_depth_path_error"]
+        result["leg"] = relation | dict(
+            within_3pct=classify(relative, 0.03), within_5pct=classify(relative, 0.05)
+        )
     print(json.dumps(result, sort_keys=True, allow_nan=False))
 
 

@@ -50,3 +50,30 @@ class EdgeReferenceTest(unittest.TestCase):
                 edge_reference.axial_bounds(*values)
         with self.assertRaises(ValueError):
             edge_reference.relative_error_bounds(0, (1, 2))
+
+    def test_common_scale_can_cancel_but_absolute_scale_remains_wrong(self):
+        result = edge_reference.relative_to_path(2.1, (2, 2), 0.63, 0.6, 0)
+        self.assertAlmostEqual(result["depth_error"][0], 0.05)
+        self.assertAlmostEqual(result["path_error"][0], 0.05)
+        self.assertAlmostEqual(result["relative_depth_path_error"][0], 0)
+
+    def test_relative_interval_conservatively_covers_placement_and_path_errors(self):
+        result = edge_reference.relative_to_path(2, (1.98, 2.02), 0.6, 0.6, 0.01)
+        low, high = result["relative_depth_path_error"]
+        for z in (1.98, 2, 2.02):
+            for travel in (0.59, 0.6, 0.61):
+                actual = (2 / z) / (0.6 / travel) - 1
+                self.assertLessEqual(low - 1e-12, actual)
+                self.assertLessEqual(actual, high + 1e-12)
+        self.assertEqual(edge_reference.classify((low, high), 0.03), "within")
+        self.assertEqual(edge_reference.classify((low, high), 0.01), "inconclusive")
+
+    def test_only_disjoint_bounds_exclude_common_scale(self):
+        self.assertEqual(edge_reference.classify((0.031, 0.04), 0.03), "disjoint")
+        self.assertEqual(edge_reference.classify((-0.03, 0.03), 0.03), "within")
+        self.assertEqual(
+            edge_reference.constant_overlap([(-0.02, 0.03), (0.01, 0.05)]), (0.01, 0.03)
+        )
+        self.assertIsNone(edge_reference.constant_overlap([(-0.02, 0), (0.01, 0.05)]))
+        with self.assertRaises(ValueError):
+            edge_reference.constant_overlap([(0, 0)])
