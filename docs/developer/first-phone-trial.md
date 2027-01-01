@@ -8,10 +8,14 @@ Do not record other people or share private data.
 
 ## 1. Install the exact test build
 
-Use the `debug-apk` artifact (or the explicitly identified internal-test-signed artifact) from the agreed, successful
+Use the explicitly identified `internal-test-apk` artifact from the agreed, successful
 [Android CI run](https://github.com/datapagan1/wifi-heatmap/actions/workflows/ci.yml).
-Sign in to GitHub, open the exact run, download `debug-apk` (a ZIP kept for 7 days),
-and verify its SHA-256 against the handoff. Unzip it and open the APK on the phone.
+For repeat tests, use the same test-signing identity, not an ordinary temporary-key
+`debug-apk`. Sign in to GitHub, open the exact run, download the named ZIP (kept for 7 days)
+and verify its SHA-256 against the handoff. Unzip it, verify `SHA256SUMS`, `BUILD-COMMIT`
+and `CERT-SHA256` against the handoff as described in
+[repeatable test installs](testing-release.md#repeatable-internal-test-installs),
+then open the APK on the phone.
 If Android asks to allow installs from that particular app (for example the file
 manager), allow it just for this trusted file, then turn the permission off again.
 
