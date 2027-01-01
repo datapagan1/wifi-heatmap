@@ -13,14 +13,117 @@ private const val QUATERNION_SIZE = 4
 private const val ADMISSION_INTERVAL_MS = 350L
 private const val MS_PER_SECOND = 1_000.0
 private const val TO_DEGREES = 180.0 / Math.PI
+private const val NS_PER_MS = 1_000_000.0
+private const val MAX_ERROR_CLASSES_PER_STAGE = 8
+private const val MAX_ERROR_CLASS_LENGTH = 80
 
 internal enum class GapDepth {
     FRESH,
     OLD,
     UNAVAILABLE,
     CONFIDENCE_MISSING,
+    CONFIDENCE_TIMESTAMP_MISMATCH,
+    CONFIDENCE_DIMENSIONS_MISMATCH,
+    CONFIDENCE_BOTH_MISMATCH,
     RESOURCE_EXHAUSTED,
     ERROR,
+}
+
+internal enum class GapProbeStage {
+    RAW_ACQUIRE,
+    RAW_METADATA_OR_CLOSE,
+    CONFIDENCE_ACQUIRE,
+    CONFIDENCE_METADATA_OR_CLOSE,
+    SMOOTHED_ACQUIRE,
+    SMOOTHED_METADATA_OR_CLOSE,
+}
+
+internal data class GapImageStamp(val timestamp: Long, val width: Int, val height: Int)
+
+/** Only numerical metadata; no pixels, exception messages or poses are retained here. */
+internal class GapProbeDiagnostics {
+    private var rawAcquired = 0L
+    private var rawMetadata = 0L
+    private var rawNew = 0L
+    private var rawNonpositive = 0L
+    private var rawNewest = 0L
+    private var pairChecks = 0L
+    private var mismatchConfidenceAtFrame = 0L
+    private var mismatchRawAtFrame = 0L
+    private var deltaMin = Double.POSITIVE_INFINITY
+    private var deltaMax = Double.NEGATIVE_INFINITY
+    private var firstDimensionMismatch: String? = null
+    private val failures = GapProbeStage.entries.associateWith { linkedMapOf<String, Long>() }
+
+    fun rawAcquired() {
+        rawAcquired++
+    }
+
+    fun rawStamp(timestamp: Long) {
+        rawMetadata++
+        if (timestamp <= 0) rawNonpositive++
+        else if (timestamp > rawNewest) {
+            rawNewest = timestamp
+            rawNew++
+        }
+    }
+
+    fun pair(depth: GapImageStamp, confidence: GapImageStamp, frameTimestamp: Long): GapDepth {
+        pairChecks++
+        val timestampMismatch = depth.timestamp != confidence.timestamp
+        val dimensionsMismatch =
+            depth.width != confidence.width || depth.height != confidence.height
+        if (timestampMismatch) {
+            if (confidence.timestamp == frameTimestamp) mismatchConfidenceAtFrame++
+            if (depth.timestamp == frameTimestamp) mismatchRawAtFrame++
+            val delta = (confidence.timestamp.toDouble() - depth.timestamp.toDouble()) / NS_PER_MS
+            deltaMin = minOf(deltaMin, delta)
+            deltaMax = maxOf(deltaMax, delta)
+        }
+        if (dimensionsMismatch && firstDimensionMismatch == null) {
+            firstDimensionMismatch =
+                "${depth.width}x${depth.height} vs ${confidence.width}x${confidence.height}"
+        }
+        return when {
+            timestampMismatch && dimensionsMismatch -> GapDepth.CONFIDENCE_BOTH_MISMATCH
+            timestampMismatch -> GapDepth.CONFIDENCE_TIMESTAMP_MISMATCH
+            dimensionsMismatch -> GapDepth.CONFIDENCE_DIMENSIONS_MISMATCH
+            else -> GapDepth.FRESH
+        }
+    }
+
+    fun failure(stage: GapProbeStage, error: Exception) {
+        // Never log an exception message (may contain device/environment information).
+        val counts = failures.getValue(stage)
+        val name = error.javaClass.simpleName.take(MAX_ERROR_CLASS_LENGTH)
+        val key = if (name in counts || counts.size < MAX_ERROR_CLASSES_PER_STAGE) name else "Other"
+        counts[key] = (counts[key] ?: 0) + 1
+    }
+
+    fun report(out: StringBuilder) {
+        out.appendLine(
+            "Raw image acquisitions: $rawAcquired · metadata read: $rawMetadata · " +
+                "new positive stamp: $rawNew · repeated/older: ${rawMetadata - rawNew - rawNonpositive} · " +
+                "nonpositive: $rawNonpositive"
+        )
+        out.appendLine("Raw confidence metadata pairs checked: $pairChecks")
+        if (deltaMin.isFinite())
+            out.appendLine(
+                "Confidence minus raw timestamp mismatch: %.3f to %.3f ms"
+                    .format(Locale.ROOT, deltaMin, deltaMax)
+            )
+        if (deltaMin.isFinite())
+            out.appendLine(
+                "On timestamp mismatch: confidence equals camera frame $mismatchConfidenceAtFrame · " +
+                    "raw equals camera frame $mismatchRawAtFrame"
+            )
+        firstDimensionMismatch?.let { out.appendLine("First raw vs confidence size mismatch: $it") }
+        for ((stage, counts) in failures) if (counts.isNotEmpty())
+            out.appendLine(
+                "Probe ${stage.name}: " +
+                    counts.entries.joinToString(" · ") { "${it.key}: ${it.value}" }
+            )
+    }
 }
 
 internal enum class DepthToggle {
@@ -134,6 +237,7 @@ internal class DepthGapRun(val restartEnabled: Boolean) {
     private var restoredDepthAt: Long? = null
     private var errors = 0
     val timestamps = GapTimestamps()
+    val probes = GapProbeDiagnostics()
     private var lightSamples = 0L
     private var lightSum = 0.0
 
@@ -252,6 +356,7 @@ internal class DepthGapRun(val restartEnabled: Boolean) {
                     GapDepth.entries.joinToString(" · ") { "${it.name}: ${counts[it.ordinal]}" }
             )
         }
+        probes.report(this)
         appendLine(
             "Observed time without fresh raw: ${seconds(rawWithoutFresh)}; " +
                 "smoothed: ${seconds(smoothWithoutFresh)}"

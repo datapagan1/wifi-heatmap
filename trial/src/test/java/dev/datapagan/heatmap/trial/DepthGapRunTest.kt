@@ -94,6 +94,63 @@ class DepthGapRunTest {
     }
 
     @Test
+    fun rawPairMismatchesAndFailuresAreReportedSeparatelyWithoutRestart() {
+        val run = DepthGapRun(true)
+        val depth = GapImageStamp(100_000_000L, 160, 120)
+        val same = depth.copy()
+        val timestamp = same.copy(timestamp = 90_000_000L)
+        val shape = same.copy(width = 80)
+        val both = shape.copy(timestamp = 120_000_000L)
+        assertEquals(GapDepth.FRESH, run.probes.pair(depth, same, depth.timestamp))
+        assertEquals(
+            GapDepth.CONFIDENCE_TIMESTAMP_MISMATCH,
+            run.probes.pair(depth, timestamp, timestamp.timestamp),
+        )
+        assertEquals(
+            GapDepth.CONFIDENCE_DIMENSIONS_MISMATCH,
+            run.probes.pair(depth, shape, depth.timestamp),
+        )
+        assertEquals(
+            GapDepth.CONFIDENCE_BOTH_MISMATCH,
+            run.probes.pair(depth, both, depth.timestamp),
+        )
+        for (t in listOf(100L, 100L, 99L, 101L, 0L)) {
+            run.probes.rawAcquired()
+            run.probes.rawStamp(t)
+        }
+        run.probes.failure(GapProbeStage.RAW_ACQUIRE, IllegalStateException("private message"))
+        run.probes.failure(GapProbeStage.CONFIDENCE_ACQUIRE, IllegalArgumentException("secret"))
+        for (t in 0L..10_000L step 100) assertFalse(
+            run.observe(
+                t,
+                pose(t / 1000.0),
+                GapDepth.CONFIDENCE_TIMESTAMP_MISMATCH,
+                GapDepth.FRESH,
+            )
+        )
+        val report = run.report("test")
+        assertTrue(
+            report.contains(
+                "Raw image acquisitions: 5 · metadata read: 5 · new positive stamp: 2 · " +
+                    "repeated/older: 2 · nonpositive: 1"
+            )
+        )
+        assertTrue(report.contains("Raw confidence metadata pairs checked: 4"))
+        assertTrue(report.contains("Confidence minus raw timestamp mismatch: -10.000 to 20.000 ms"))
+        assertTrue(report.contains("First raw vs confidence size mismatch: 160x120 vs 80x120"))
+        assertTrue(
+            report.contains(
+                "On timestamp mismatch: confidence equals camera frame 1 · raw equals camera frame 1"
+            )
+        )
+        assertTrue(report.contains("Probe RAW_ACQUIRE: IllegalStateException: 1"))
+        assertTrue(report.contains("Probe CONFIDENCE_ACQUIRE: IllegalArgumentException: 1"))
+        assertTrue(report.contains("Qualifying gap not observed"))
+        assertFalse(report.contains("private message"))
+        assertFalse(report.contains("secret"))
+    }
+
+    @Test
     fun stampsAndThrottleStaySeparatePerSource() {
         val stamps = GapTimestamps()
         assertTrue(stamps.due(0))

@@ -52,7 +52,6 @@ import com.google.ar.core.LightEstimate
 import com.google.ar.core.Session
 import com.google.ar.core.TrackingState
 import com.google.ar.core.exceptions.NotYetAvailableException
-import com.google.ar.core.exceptions.ResourceExhaustedException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.EnumSet
@@ -458,43 +457,6 @@ private fun observeGap(
     return run.observe(now, position, raw, smooth) to
         "Tracking · raw ${raw.name} · smoothed ${smooth.name}"
 }
-
-private fun rawConfidence(frame: Frame, depth: Image): GapDepth =
-    try {
-        frame.acquireRawDepthConfidenceImage().use {
-            if (
-                it.timestamp == depth.timestamp &&
-                    it.width == depth.width &&
-                    it.height == depth.height
-            )
-                GapDepth.FRESH
-            else GapDepth.ERROR
-        }
-    } catch (_: NotYetAvailableException) {
-        GapDepth.CONFIDENCE_MISSING
-    }
-
-// Both acquired images close before any configuration change.
-private fun probeDepth(frame: Frame, run: DepthGapRun, raw: Boolean): GapDepth =
-    try {
-        val depth = if (raw) frame.acquireRawDepthImage16Bits() else frame.acquireDepthImage16Bits()
-        depth.use {
-            val outcome =
-                when {
-                    !run.timestamps.fresh(raw, it.timestamp) -> GapDepth.OLD
-                    raw -> rawConfidence(frame, it)
-                    else -> GapDepth.FRESH
-                }
-            if (outcome == GapDepth.FRESH) run.timestamps.admit(raw, it.timestamp)
-            outcome
-        }
-    } catch (_: NotYetAvailableException) {
-        GapDepth.UNAVAILABLE
-    } catch (_: ResourceExhaustedException) {
-        GapDepth.RESOURCE_EXHAUSTED
-    } catch (_: Exception) {
-        GapDepth.ERROR
-    }
 
 // Only the explicit experimental trial can call this; never the normal survey.
 private fun restartDepth(ar: Session, run: DepthGapRun): Boolean {
