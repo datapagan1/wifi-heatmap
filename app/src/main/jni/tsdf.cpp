@@ -155,6 +155,8 @@ std::vector<float> tsdfSurface(const Tsdf& grid, float least) {
 #ifdef __ANDROID__
 #include <jni.h>
 namespace {
+// JNI has no pointers, so Kotlin holds the address as a number.
+// NOLINTNEXTLINE(performance-no-int-to-ptr)
 Tsdf& grid(jlong handle) { return *reinterpret_cast<Tsdf*>(handle); }
 jfloatArray floats(JNIEnv* env, const std::vector<float>& values) {
     jfloatArray result = env->NewFloatArray(jsize(values.size()));
