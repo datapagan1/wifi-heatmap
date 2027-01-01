@@ -22,20 +22,23 @@ class NativeRendererTest(unittest.TestCase):
             import numpy as np
         except ImportError:
             self.skipTest("NumPy required")
-        keys = fixture.frame_poses(fixture.layout_definition(render.LAYOUT), "walking-revisit")
-        for p, yaw, pitch in (keys[i] for i in (0, 10, 20, 40, -1)):
-            rgb, depth = render.render_rgbd(p, yaw, pitch, 80, 60)
-            scalar = fixture.render(
-                p,
-                yaw,
-                80,
-                60,
-                True,
-                True,
-                11000,
-                pitch=pitch,
-                layout=render.LAYOUT,
-                texture="material",
-            )
-            self.assertEqual(rgb.tobytes(), scalar["rgb"])
-            np.testing.assert_array_equal(depth.ravel(), scalar["depth"])
+        # Seeds 11000 and 12000 are development homes; the twins share one material pattern.
+        for layout, camera in (("random-11000", "walking-revisit"), ("twins-12000", "walking")):
+            definition = fixture.layout_definition(layout)
+            keys = fixture.frame_poses(definition, camera)
+            for p, yaw, pitch in (keys[i] for i in (0, 10, 20, 40, -1)):
+                rgb, depth = render.render_rgbd(p, yaw, pitch, 80, 60, layout)
+                scalar = fixture.render(
+                    p,
+                    yaw,
+                    80,
+                    60,
+                    True,
+                    True,
+                    1,
+                    pitch=pitch,
+                    layout=layout,
+                    texture="material",
+                )
+                self.assertEqual(rgb.tobytes(), scalar["rgb"])
+                np.testing.assert_array_equal(depth.ravel(), scalar["depth"])

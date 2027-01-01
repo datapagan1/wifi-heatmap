@@ -1,4 +1,4 @@
-"""Loop-free RGB-D odometry for one native-rate synthetic development sequence.
+"""Loop-free RGB-D odometry for one native-rate synthetic sequence.
 
 The estimator reads only the hash-locked source manifest and registered PNGs.
 No scene, camera trajectory, reference poses or reference-derived factors.
@@ -13,16 +13,15 @@ from pathlib import Path
 
 from tools.reconstruction import revisit, rgbd_chain, rgbd_export, rgbd_odometry
 
-SEQUENCE = "synthetic-11000"
 
-
-def checked_source(directory, source_sha):
+def checked_source(directory, source_sha, sequence, pictures=True):
+    """Without pictures, only what the manifest says about them is checked."""
     directory = Path(directory)
     source = json.loads(revisit.checked_bytes(directory / "source.json", source_sha))
-    calibration, calibration_sha = rgbd_chain.calibration(SEQUENCE)
+    calibration, calibration_sha = rgbd_chain.calibration(sequence)
     if (
         source["schema_version"] != 1
-        or source["sequence"] != SEQUENCE
+        or source["sequence"] != sequence
         or source["fps"] != 30
         or source["calibration"] != calibration
         or source["calibration_sha256"] != calibration_sha
@@ -30,7 +29,11 @@ def checked_source(directory, source_sha):
         raise ValueError("Unexpected synthetic source or calibration")
     frames = source["frames"]
     times = rgbd_chain.timestamps(row["timestamp_ns"] for row in frames)
-    if len(times) != 1561 or any(t != 10**9 + i * 10**9 // 30 for i, t in enumerate(times)):
+    if (
+        len(times) < 31
+        or len(times) % 30 != 1
+        or any(t != 10**9 + i * 10**9 // 30 for i, t in enumerate(times))
+    ):
         raise ValueError("Incomplete or reordered native schedule")
     indexes, hashes = {"rgb": {}, "depth": {}}, {}
     for row in frames:
@@ -39,15 +42,16 @@ def checked_source(directory, source_sha):
             name = f"{kind}/{t // 10**9}.{t % 10**9:09d}.png"
             if row[f"{kind}_file"] != name:
                 raise ValueError("Picture filename differs from native time")
-            payload = revisit.checked_bytes(directory / name, row[f"{kind}_sha256"])
-            if not payload.startswith(b"\x89PNG\r\n\x1a\n"):
-                raise ValueError("Expected PNG source")
+            if pictures:
+                payload = revisit.checked_bytes(directory / name, row[f"{kind}_sha256"])
+                if not payload.startswith(b"\x89PNG\r\n\x1a\n"):
+                    raise ValueError("Expected PNG source")
             indexes[kind][t] = name
             hashes[name] = row[f"{kind}_sha256"]
     return source, indexes, hashes
 
 
-def export(directory, source_sha, output):
+def export(directory, source_sha, output, sequence="synthetic-11000"):
     import cv2
     import numpy as np
 
@@ -56,8 +60,8 @@ def export(directory, source_sha, output):
         raise FileExistsError("Export output already exists")
     revision = rgbd_export.tools_revision(__file__, revisit.__file__)
     cv2.setNumThreads(1)
-    source, indexes, hashes = checked_source(directory, source_sha)
-    calibration, calibration_sha = rgbd_chain.calibration(SEQUENCE)
+    source, indexes, hashes = checked_source(directory, source_sha, sequence)
+    calibration, calibration_sha = rgbd_chain.calibration(sequence)
 
     @lru_cache(maxsize=2)
     def load(rgb_ns, depth_ns):
@@ -105,7 +109,7 @@ def export(directory, source_sha, output):
         (publish / "native.json").write_text(json.dumps(rows, indent=2, allow_nan=False) + "\n")
         manifest = dict(
             schema_version=1,
-            sequence=SEQUENCE,
+            sequence=sequence,
             source_sha256=source_sha,
             tools_commit=revision,
             calibration=calibration,
@@ -137,8 +141,9 @@ def main():
     parser.add_argument("source", type=Path)
     parser.add_argument("source_sha256")
     parser.add_argument("output", type=Path)
+    parser.add_argument("--sequence", default="synthetic-11000")
     args = parser.parse_args()
-    manifest = export(args.source, args.source_sha256, args.output)
+    manifest = export(args.source, args.source_sha256, args.output, args.sequence)
     print(len(manifest["keyframes"]), rgbd_export.digest(args.output / "manifest.json"))
 
 

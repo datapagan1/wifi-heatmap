@@ -1,7 +1,6 @@
 """Vectorized RGB/axial-depth rendering of the signed development revisit walk.
 
-Only the ordinary development seed 11000 is enabled for this first pilot. No
-reference poses are written with the estimator input. The original fixture
+Development home 11000 is the default. No reference poses are written with the estimator input. The original fixture
 scene, directional light and material formula are retained.
 """
 
@@ -10,19 +9,24 @@ import hashlib
 import json
 import tempfile
 from concurrent.futures import ProcessPoolExecutor
+from dataclasses import replace
 from pathlib import Path
 
 from tools.evaluation import fixture, homes
 from tools.reconstruction import rgbd_chain, rgbd_export
 
-SEQUENCE = "synthetic-11000"
 LAYOUT = "random-11000"
+CAMERA = "walking-revisit"
 FPS = 30
 
 
-def schedule():
+def sequence(layout):
+    return "synthetic-" + layout.removeprefix("random-")
+
+
+def schedule(layout=LAYOUT, camera=CAMERA):
     """Insert native samples between existing exact one-second keyframes."""
-    keys = fixture.frame_poses(fixture.layout_definition(LAYOUT), "walking-revisit")
+    keys = fixture.frame_poses(fixture.layout_definition(layout), camera)
     for i, (a, b) in enumerate(zip(keys, keys[1:])):
         p, yaw, pitch = a
         q, next_yaw, next_pitch = b
@@ -80,12 +84,30 @@ def material(points, surface, seed):
     return 0.98 + 0.035 * coarse + 0.02 * detail
 
 
-def render_rgbd(position, yaw, pitch, width=640, height=480):
+def shaded(points, away, surface, definition):
+    """Material shade; the two rooms of a twin home get the same one (fixture.lookalike)."""
+    import numpy as np
+
+    seed = definition["appearance_seed"]
+    if "period_m" not in definition:
+        return material(points, surface, seed)
+    normal = np.where(away, -1, 1) if surface.axis == 0 else 0
+    right = points[0] + 1e-6 * normal >= 0
+    shade = np.empty(points.shape[1])
+    for side in (False, True):
+        shift = definition["period_m"] if side else 0
+        position = surface.position - shift if surface.axis == 0 else surface.position
+        moved = points[:, right == side] - np.array([[shift], [0], [0]])
+        shade[right == side] = material(moved, replace(surface, position=position, label=0), seed)
+    return shade
+
+
+def render_rgbd(position, yaw, pitch, width=640, height=480, layout=LAYOUT):
     """Same nearest-face and material math as fixture.render, without unused channels."""
     import numpy as np
 
-    definition = fixture.layout_definition(LAYOUT)
-    surfaces = fixture.scene(True, layout=LAYOUT)
+    definition = fixture.layout_definition(layout)
+    surfaces = fixture.scene(True, layout=layout)
     c = fixture.intrinsics(width, height)
     _, c2w, _ = fixture.pose(position, yaw, pitch)
     y, x = np.indices((height, width), dtype=float)
@@ -125,10 +147,10 @@ def render_rgbd(position, yaw, pitch, width=640, height=480):
             continue
         z = nearest[mask]
         points = np.array([p + z * ray[mask] for p, ray in zip(position, rays)])
-        shade = material(points, surface, definition["appearance_seed"])
+        away = rays[surface.axis][mask] > 0  # the normal points against the ray
+        shade = shaded(points, away, surface, definition)
         if surface.axis != 1:
-            # Scalar normal is opposite the direction of the incoming ray.
-            ix = (0 if surface.axis == 0 else 2) + (rays[surface.axis][mask] > 0).astype(int)
+            ix = (0 if surface.axis == 0 else 2) + away.astype(int)
             shade *= np.asarray(definition["lighting"])[ix]
         rgb[mask] = np.clip(np.rint(shade[:, None] * surface.color), 0, 255).astype(np.uint8)
     return rgb, depth
@@ -141,9 +163,9 @@ def name(kind, stamp):
 def write_frame(job):
     import cv2
 
-    output, (stamp, position, yaw, pitch) = job
+    output, layout, (stamp, position, yaw, pitch) = job
     cv2.setNumThreads(1)
-    rgb, depth = render_rgbd(position, yaw, pitch)
+    rgb, depth = render_rgbd(position, yaw, pitch, layout=layout)
     row = dict(timestamp_ns=stamp)
     for kind, array in (("rgb", cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)), ("depth", depth)):
         filename = name(kind, stamp)
@@ -158,7 +180,7 @@ def write_frame(job):
     return row
 
 
-def write_input(output, workers=1):
+def write_input(output, workers=1, layout=LAYOUT, camera=CAMERA):
     import cv2
     import numpy as np
 
@@ -169,13 +191,13 @@ def write_input(output, workers=1):
         raise FileExistsError("Render output already exists")
     output.parent.mkdir(parents=True, exist_ok=True)
     revision = rgbd_export.tools_revision(__file__, fixture.__file__, homes.__file__)
-    calibration, calibration_sha = rgbd_chain.calibration(SEQUENCE)
+    calibration, calibration_sha = rgbd_chain.calibration(sequence(layout))
     with tempfile.TemporaryDirectory(prefix=".native-render-", dir=output.parent) as stage:
         publish = Path(stage) / "result"
         publish.mkdir()
         for kind in ("rgb", "depth"):
             (publish / kind).mkdir()
-        jobs = ((publish, pose) for pose in schedule())
+        jobs = ((publish, layout, pose) for pose in schedule(layout, camera))
         if workers == 1:
             rows = list(map(write_frame, jobs))
         else:
@@ -183,7 +205,7 @@ def write_input(output, workers=1):
                 rows = list(pool.map(write_frame, jobs, chunksize=4))
         result = dict(
             schema_version=1,
-            sequence=SEQUENCE,
+            sequence=sequence(layout),
             fps=FPS,
             calibration=calibration,
             calibration_sha256=calibration_sha,

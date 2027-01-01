@@ -9,6 +9,7 @@ the first camera; a failed factor permanently removes the global anchor for subs
 import bisect
 import hashlib
 import json
+import re
 
 from tools.reconstruction.stereo_vo import rigid
 
@@ -49,6 +50,7 @@ V3_A_SOURCES = {
 
 def calibration(sequence):
     """Publisher calibration and registered PNG axial depth scale, hashed as canonical JSON."""
+    synthetic = re.fullmatch(r"synthetic-(twins-)?[1-9][0-9]{4}", sequence)
     if sequence == "freiburg1_room":
         intrinsics = [517.3, 516.5, 318.6, 255.3]
         distortion = [0.2624, -0.9531, -0.0054, 0.0026, 1.1633]
@@ -59,7 +61,7 @@ def calibration(sequence):
     ):
         intrinsics = [535.4, 539.2, 320.1, 247.6]
         distortion = [0.0] * 5
-    elif sequence == "synthetic-11000":
+    elif synthetic:
         intrinsics = [320.0, 320.0, 319.5, 239.5]
         distortion = [0.0] * 5
     else:
@@ -69,12 +71,12 @@ def calibration(sequence):
         size=[640, 480],
         intrinsics_fx_fy_cx_cy=intrinsics,
         distortion_k1_k2_p1_p2_k3=distortion,
-        depth_unit_m=0.001 if sequence == "synthetic-11000" else 0.0002,
+        depth_unit_m=0.001 if synthetic else 0.0002,
         missing_depth=0,
         depth_registered=True,
         source=(
             "tools/evaluation/fixture.py"
-            if sequence == "synthetic-11000"
+            if synthetic
             else "https://cvg.cit.tum.de/data/datasets/rgbd-dataset/file_formats"
         ),
     )
