@@ -10,8 +10,10 @@ import java.io.File
 import java.security.MessageDigest
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -55,7 +57,7 @@ class MeasuredReplayIndexTest {
             1e-5f,
         )
         assertArrayEquals(first.millimetres, input.frames().single().millimetres)
-        assertEquals(ReplayExclusions(0, 0, 0), index.exclusions)
+        assertEquals(ReplayExclusions(0, 0, 0), index.metadata.exclusions)
         File(root, "depth.bin").appendBytes(byteArrayOf(0))
         assertThrows(IllegalArgumentException::class.java) { input.frames().single() }
     }
@@ -75,7 +77,7 @@ class MeasuredReplayIndexTest {
     }
 
     @Test
-    fun wrongPoseLinkAndTiltFailEvenWithRehashedSource() {
+    fun wrongPoseLinkAndVaryingAnchorUpFailEvenWithRehashedSource() {
         val (root, source) = fixture()
         val depth = File(root, "depth.csv")
         depth.writeText(depth.readText().replace(",110,50,49,0,0,RAW", ",110,51,49,0,0,RAW"))
@@ -103,6 +105,109 @@ class MeasuredReplayIndexTest {
                 budget,
             )
         }
+    }
+
+    @Test
+    fun tiltedCaptureUsesOneExplicitLevelFrameAndFloorMetadata() {
+        val (root, source) = fixture()
+        val poses = File(root, "poses.csv")
+        val rows = poses.readLines().toMutableList()
+        for (i in 1 until rows.size) {
+            val fields = rows[i].split(',').toMutableList()
+            // 90-degree phone roll.
+            fields[17] = "0.70710678"
+            fields[18] = "0.70710678"
+            fields[19] = if (i == 1) "0.2" else "0.0"
+            rows[i] = fields.joinToString(",")
+        }
+        poses.writeText(rows.joinToString("\n", postfix = "\n"))
+        val index =
+            readMeasuredReplayIndex(
+                root,
+                rehash(root, source, "poses.csv"),
+                CaptureDepthKind.RAW,
+                budget,
+            )
+        val input = index.engineInput(-2f) {}
+        assertArrayEquals(floatArrayOf(0f, 0f, 0f, 0f, .1f, 0f), input.route, 1e-5f)
+        assertEquals(-2.0, index.metadata.floorObservations!!.lastY, 1e-9)
+        assertEquals(-1.8, index.metadata.floorObservations.lateMaxY, 1e-9)
+        assertEquals(9, index.metadata.basis.matrix().size)
+        assertArrayEquals(
+            floatArrayOf(1f, 0f, 0f, 0f, 0f, -1f, 0f, 1.5f, 0f, 0f, -1f, 0f),
+            input.frames().single().anchorToCamera,
+            1e-5f,
+        )
+        index.verify {}
+    }
+
+    @Test
+    fun deterministicViewSelectionKeepsMovementTurnsAndNewStretch() {
+        val origin = ReplayPose(doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0))
+        val initial = KeptView(0, doubleArrayOf(0.0, 0.0, 0.0), origin.anchorToPinhole(origin))
+        val policy = ReplaySampling(.32, 20.0)
+        assertFalse(initial.differs(initial, policy))
+        assertFalse(initial.differs(initial.copy(position = doubleArrayOf(.31, 0.0, 0.0)), policy))
+        assertTrue(initial.differs(initial.copy(position = doubleArrayOf(.33, 0.0, 0.0)), policy))
+        val turned = ReplayPose(doubleArrayOf(0.0, 0.0, 0.0, 0.0, .3, 0.0, .954))
+        assertTrue(initial.differs(initial.copy(matrix = turned.anchorToPinhole(origin)), policy))
+        assertTrue(initial.differs(initial.copy(stretch = 1), policy))
+    }
+
+    @Test
+    fun selectedFramesReplayIdenticallyAndOriginalCaptureRemainsIntact() {
+        val (root, source) = fixture()
+        val poses = File(root, "poses.csv")
+        val depth = File(root, "depth.csv")
+        val payload = File(root, "depth.bin")
+        val initialBytes = payload.readBytes()
+        // The golden pose 1 is 0.1m from pose 0; following frames move 0.35m,
+        // then turn in place, then revisit the same view after a tracking gap.
+        poses.appendText(
+            "2,150,52,0,TRACKING,1.35,3.5,3.0,0,0,0,1,1,2,3,0,0,0,1,,,,,\n" +
+                "3,170,53,0,TRACKING,1.35,3.5,3.0,0,0.3,0,0.954,1,2,3,0,0,0,1,,,,,\n" +
+                "4,400000000,400000000,0,TRACKING,1.35,3.5,3.0,0,0.3,0,0.954,1,2,3,0,0,0,1,,,,,\n"
+        )
+        for (i in 1..4) {
+            val (elapsed, frame) =
+                if (i == 4) 400000000L to 400000000L else (110L + 20L * i) to (50L + i)
+            val bytes = initialBytes.copyOf()
+            bytes[0] = i.toByte()
+            payload.appendBytes(bytes)
+            depth.appendText(
+                "$i,$elapsed,$frame,$frame,$i,0,RAW,32,32,16,16,15.5,15.5,${3072*i},2048,1024\n"
+            )
+        }
+        val complete = File(root, "complete.json")
+        complete.writeText(
+            complete
+                .readText()
+                .replace("\"end_elapsed_ns\": 150", "\"end_elapsed_ns\": 400000001")
+                .replace("\"pose_count\": 2", "\"pose_count\": 5")
+                .replace("\"depth_count\": 1", "\"depth_count\": 5")
+        )
+        val selected =
+            rehash(root, source, "poses.csv", "depth.csv", "depth.bin", "complete.json")
+                .copy(observations = source.observations + mapOf("poses" to 5L, "raw_depth" to 5L))
+        val index =
+            readMeasuredReplayIndex(
+                root,
+                selected,
+                CaptureDepthKind.RAW,
+                budget,
+                ReplaySampling(.32, 20.0),
+            )
+        assertEquals(4, index.frameCount)
+        assertEquals(1L, index.metadata.exclusions.thinned)
+        val input = index.engineInput(-2f) {}
+        val firstPass = input.frames().map { it.millimetres.first() }.toList()
+        assertEquals(listOf<Short>(2000, 1794, 1795, 1796), firstPass)
+        assertEquals(firstPass, input.frames().map { it.millimetres.first() }.toList())
+        assertEquals(3072L * 5, payload.length())
+        index.verify {}
+        // Same-sized mutation cannot pass the runner's required full verification.
+        java.io.RandomAccessFile(payload, "rw").use { it.writeByte(0) }
+        assertThrows(IllegalArgumentException::class.java) { index.verify {} }
     }
 
     @Test
@@ -135,7 +240,7 @@ class MeasuredReplayIndexTest {
                 budget,
             )
         assertEquals(1, raw.frameCount)
-        assertEquals(1L, raw.exclusions.nonfresh)
+        assertEquals(1L, raw.metadata.exclusions.nonfresh)
         assertEquals(2000, raw.engineInput(-2f) {}.frames().single().millimetres.first().toInt())
         val frame = smooth.engineInput(-2f) {}.frames().single()
         assertEquals(1800, frame.millimetres.first().toInt())

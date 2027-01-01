@@ -1,5 +1,8 @@
 package dev.datapagan.heatmap.reconstruction
 
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlin.math.sqrt
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -24,7 +27,7 @@ class ReplayPoseTest {
             camera.anchorToPinhole(anchor),
             1e-6f,
         )
-        assertEquals(-2.0, anchor.horizontalPlaneY(0.0), 1e-9)
+        assertEquals(-2.0, anchor.floorOffset(0.0), 1e-9)
     }
 
     @Test
@@ -38,7 +41,7 @@ class ReplayPoseTest {
             camera.anchorToPinhole(anchor),
             1e-6f,
         )
-        assertEquals(-2.0, anchor.horizontalPlaneY(0.0), 1e-9)
+        assertEquals(-2.0, anchor.floorOffset(0.0), 1e-9)
     }
 
     @Test
@@ -69,13 +72,44 @@ class ReplayPoseTest {
             camera.anchorToPinhole(anchor),
             1e-5f,
         )
-        assertThrows(IllegalArgumentException::class.java) { anchor.horizontalPlaneY(0.0) }
+        val basis = ReplayBasis.fromAnchors(listOf(anchor))
+        assertEquals(-2.3, basis.level(camera.positionIn(anchor))[1], 1e-9)
     }
 
     @Test
-    fun tiltedAnchorIsNotSilentlyFlattenedAndMalformedInputRefuses() {
-        val pitch = pose(0.0, 1.0, 0.0, doubleArrayOf(sqrt(.5), 0.0, 0.0, sqrt(.5)))
-        assertThrows(IllegalArgumentException::class.java) { pitch.horizontalPlaneY(0.0) }
+    fun explicitLevelFrameAndMalformedInputRefuses() {
+        val angle = 20 * PI / 180
+        // Upright phone (90-degree roll) combined with 20-degree pitch.
+        val q =
+            doubleArrayOf(
+                sin(angle / 2) * sqrt(.5),
+                -sin(angle / 2) * sqrt(.5),
+                cos(angle / 2) * sqrt(.5),
+                cos(angle / 2) * sqrt(.5),
+            )
+        val anchor = pose(10.0, 2.0, 3.0, q)
+        val camera = pose(11.0, 3.5, 5.0, q)
+        val basis = ReplayBasis.fromAnchors(listOf(anchor))
+        val level = basis.level(camera.positionIn(anchor))
+        assertEquals(1.5, level[1], 1e-9)
+        assertEquals(7.25, level.sumOf { it * it }, 1e-9)
+        assertEquals(-2.0, anchor.floorOffset(0.0), 1e-9)
+        assertArrayEquals(doubleArrayOf(0.0, 1.0, 0.0), basis.level(anchor.upInAnchor()), 1e-9)
+        val optical = camera.anchorToPinhole(anchor, basis)
+        for (row in 0..2) assertEquals(
+            0.0,
+            (0..2).sumOf { optical[row * 4 + it] * level[it] } + optical[row * 4 + 3],
+            1e-5,
+        )
+        val upsideDown = pose(0.0, 0.0, 0.0, doubleArrayOf(1.0, 0.0, 0.0, 0.0))
+        assertArrayEquals(
+            doubleArrayOf(0.0, 1.0, 0.0),
+            ReplayBasis.fromAnchors(listOf(upsideDown)).level(upsideDown.upInAnchor()),
+            1e-9,
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            ReplayBasis.fromAnchors(listOf(anchor, pose(0.0, 0.0, 0.0)))
+        }
         assertThrows(IllegalArgumentException::class.java) { pose(0.0, 0.0, 0.0, DoubleArray(4)) }
         assertThrows(IllegalArgumentException::class.java) {
             pose(120_000_000.0, 0.0, 0.0).positionIn(pose(0.0, 0.0, 0.0))
