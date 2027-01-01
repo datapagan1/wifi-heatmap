@@ -15,6 +15,36 @@ from tools.reconstruction.stereo_vo import rigid
 SECOND_NS = 1_000_000_000
 PAIR_NS = 20_000_000
 GAP_NS = 100_000_000
+V3_A_GAP_NS = 110_000_000
+V3_A = "v3-a-tum-metadata"
+# Approved metadata-only prefix, full RGB/depth counts, keyframe count.
+# Neither reference poses nor image-derived results were used to select these.
+V3_A_SOURCES = {
+    "freiburg3_long_office_household": (
+        3,
+        1341847980822978000,
+        2585,
+        2509,
+        88,
+        "a73ccdef84a0a2283f3937753986677e534bd39d6290cbeb9c8f84525ed4ef5d",
+    ),
+    "freiburg3_nostructure_texture_near_withloop": (
+        4,
+        1341840083926071000,
+        1682,
+        1648,
+        57,
+        "2a4e223e69366880d39563200a22c8a96894918d6065a4474bf89c48596b816f",
+    ),
+    "freiburg3_nostructure_notexture_near_withloop": (
+        5,
+        1341840943154503000,
+        1125,
+        1102,
+        38,
+        "cef8d7bee80595c7c34cb1083c900bb8d182defa2da24e913e5272c911a2ff56",
+    ),
+}
 
 
 def calibration(sequence):
@@ -94,7 +124,42 @@ def pairs(rgb, depth, *, keyframes=False):
     return rows
 
 
-def compose_chain(native_rows, estimate):
+def v3_a_timing(sequence, rgb, depth):
+    """Use only the agreed publisher-specific metadata trim, preserving the full suffix."""
+    if sequence not in V3_A_SOURCES:
+        raise ValueError("No v3 A timing policy for this sequence")
+    prefix, first, nrgb, ndepth, key_count, expected_digest = V3_A_SOURCES[sequence]
+    rgb, depth = timestamps(rgb), timestamps(depth)
+    digest = hashlib.sha256(json.dumps([rgb, depth], separators=(",", ":")).encode()).hexdigest()
+    if (
+        digest != expected_digest
+        or (len(rgb), len(depth)) != (nrgb, ndepth)
+        or rgb[prefix] != first
+    ):
+        raise ValueError("Camera indexes differ from audited v3 A schedule")
+    suffix = rgb[prefix:]
+    native = pairs(suffix, depth)
+    if native[0]["status"] != "paired" or len(pairs(suffix, depth, keyframes=True)) != key_count:
+        raise ValueError("Audited v3 A anchor or keyframe count differs")
+    paired = [r["rgb_ns"] for r in native if r["status"] == "paired"]
+    margin_gaps = [
+        dict(before_ns=a, after_ns=b, elapsed_ns=b - a)
+        for a, b in zip(paired, paired[1:])
+        if GAP_NS < b - a <= V3_A_GAP_NS
+    ]
+    return dict(
+        protocol=V3_A,
+        index_timestamps_sha256=digest,
+        prefix_rgb_rows=prefix,
+        first_rgb_ns=first,
+        max_native_gap_ns=V3_A_GAP_NS,
+        rgb_ns=list(rgb),
+        depth_ns=list(depth),
+        margin_gaps=margin_gaps,
+    )
+
+
+def compose_chain(native_rows, estimate, *, gap_ns=GAP_NS):
     """Attempt each adjacent actually paired observation once; preserve all input rows.
 
     estimate(previous, current) returns a proper source-to-destination 4x4 rigid transform,
@@ -103,6 +168,8 @@ def compose_chain(native_rows, estimate):
     """
     import numpy as np
 
+    if gap_ns not in (GAP_NS, V3_A_GAP_NS):
+        raise ValueError("Unknown native gap policy")
     native_rows = list(native_rows)
     timestamps(row["rgb_ns"] for row in native_rows)
     previous = None
@@ -122,7 +189,7 @@ def compose_chain(native_rows, estimate):
             else:
                 segment += 1
                 out["factor"] = "missing_anchor"
-        elif row["rgb_ns"] - previous["rgb_ns"] > GAP_NS:
+        elif row["rgb_ns"] - previous["rgb_ns"] > gap_ns:
             segment += 1
             anchored = None
             out["factor"] = "gap"
