@@ -3,7 +3,14 @@
 import unittest
 from importlib.util import find_spec
 
-from tools.evaluation.gap_motion import Config, candidate_consistency, gap_filter, simulate
+from tools.evaluation.gap_motion import (
+    Config,
+    candidate_consistency,
+    gap_filter,
+    initial_sigmas,
+    simulate,
+    timed_gap_filter,
+)
 from tools.reconstruction.eskf import ESKF
 
 
@@ -71,3 +78,39 @@ class GapMotionTest(unittest.TestCase):
         longer = simulate(0, Config(duration_s=8))
         self.assertEqual(longer["twin"]["status"], "imu_consistent_only")
         self.assertFalse(longer["twin"]["applied"])
+
+    def test_exact_timestamp_coverage_and_verified_clock(self):
+        import numpy as np
+
+        t = 1_000_000_000
+        mid = t + 20_000_000
+        end = mid + 20_000_000
+        a, w = [0, 0, 9.81], [0, 0, 0]
+        exact = [(t, mid, a, w), (mid, end, a, w)]
+        clone = timed_gap_filter(self.model(), exact, t, end, clock_verified=True)
+        self.assertIsNotNone(clone)
+        np.testing.assert_allclose(clone.model.p, np.zeros(3), atol=1e-10)
+        for intervals, verified in (
+            (exact, False),
+            (exact, 1),
+            ([(t, mid, a, w), (mid + 1, end, a, w)], True),
+            ([(t, mid, a, w), (mid - 1, end, a, w)], True),
+            (list(reversed(exact)), True),
+            (exact[:1], True),
+            ([(t, mid, a, w), (mid, end, [0, 0, float("nan")], w)], True),
+            ([(t, end + 1, a, w)], True),
+        ):
+            model = self.model()
+            original = model.cov.copy()
+            self.assertIsNone(timed_gap_filter(model, intervals, t, end, clock_verified=verified))
+            np.testing.assert_array_equal(model.cov, original)
+
+    def test_tilt_and_heading_priors_are_distinct(self):
+        import numpy as np
+
+        default = initial_sigmas(Config())
+        np.testing.assert_allclose(default[6:9], np.deg2rad([2, 2, 2]))
+        split = initial_sigmas(Config(tilt_sigma_deg=0.5, heading_sigma_deg=5))
+        np.testing.assert_allclose(split[6:9], np.deg2rad([0.5, 0.5, 5]))
+        np.testing.assert_array_equal(split[:6], default[:6])
+        np.testing.assert_array_equal(split[9:], default[9:])
