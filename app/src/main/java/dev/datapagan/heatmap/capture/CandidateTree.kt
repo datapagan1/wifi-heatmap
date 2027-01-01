@@ -140,6 +140,7 @@ private fun checkTree(
         expectedSegment ?: manifest.source.segment,
         checkpoint,
     )
+    checkCandidateCoordinateFrame(source, manifest, checkpoint)
     val expected = manifest.artifacts.map { it.path }.toSet() + ROOT_MANIFEST
     val entries = snapshotCandidateTree(tree, expected, checkpoint)
     require(entries.getValue(ROOT_MANIFEST) == document) { "Manifest moved during verification" }

@@ -33,7 +33,7 @@ private const val ROUTE_STEP_M = .5
 private const val MAX_STRETCH = 999 // Matches the current engine route range check.
 private val TransformFields = listOf("x", "y", "z", "qx", "qy", "qz", "qw")
 
-private fun CandidateIndexRow.transform(prefix: String): ReplayPose? {
+internal fun CandidateIndexRow.transform(prefix: String): ReplayPose? {
     if (!hasTransform(prefix)) return null
     return ReplayPose(
         TransformFields.map { requireNotNull(indexNumber(get(prefix + it))) }.toDoubleArray()
@@ -202,8 +202,7 @@ internal class MeasuredReplayIndex(
         // Runner must verify full source fingerprints after both passes, before publication.
     }
 
-    fun verify(checkpoint: () -> Unit) =
-        checkCandidateSourceFingerprints(source, root, source.segment, checkpoint)
+    fun verify(checkpoint: () -> Unit) = verifyReplaySource(source, root, checkpoint)
 }
 
 /**
@@ -225,7 +224,7 @@ internal fun readMeasuredReplayIndex(
     ) {
         "Select one completed metric capture and depth source"
     }
-    checkCandidateSourceFingerprints(source, root, source.segment, checkpoint)
+    verifyReplaySource(source, root, checkpoint)
     require(
         validateCandidateSourceIndex(root, source, checkpoint) ==
             CandidateSourceIndex.MATCHED_COMPLETE_INDEX
@@ -248,6 +247,13 @@ internal fun readMeasuredReplayIndex(
     builder.readPoses(checkpoint)
     builder.readDepth(checkpoint)
     return builder.finish()
+}
+
+private fun verifyReplaySource(source: CandidateSource, root: File, checkpoint: () -> Unit) {
+    checkCandidateSourceFingerprints(source, root, source.segment, checkpoint)
+    require(root.listFiles()?.map { it.name }?.toSet() == source.files.keys) {
+        "Unknown capture source files"
+    }
 }
 
 private class ReplayIndexBuilder(

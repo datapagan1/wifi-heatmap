@@ -114,7 +114,12 @@ internal fun CandidatePlanContent(value: CandidatePlanRead.FingerprintChecked) {
         if (artifact.evidence == "learned_assisted") "Learned-assisted geometry"
         else "Measured-source geometry; reconstructed, not confirmed walls."
     )
-    Text("Pose basis: " + manifest.result.poseBasis + " · anchor-relative metres")
+    Text(
+        "Pose basis: " +
+            manifest.result.poseBasis +
+            if (manifest.result.coordinateFrame == null) " · anchor-relative metres"
+            else " · gravity-aligned anchor-relative metres"
+    )
     Text(
         if (value.sourceIndex == CandidateSourceIndex.RECOVERED_UNVERIFIED)
             "Recovered source: selected indices are unverified."
@@ -224,7 +229,7 @@ private fun CandidatePlanDrawing(plan: CandidatePlan, bounds: CandidatePreviewBo
         Modifier.fillMaxWidth()
             .aspectRatio(1f)
             .padding(12.dp)
-            .semantics { contentDescription = "Estimated plan in anchor X/Z coordinates" }
+            .semantics { contentDescription = "Estimated plan in metric X/Z coordinates" }
             .drawWithCache {
                 val projection = bounds.projection(size.width.toDouble(), size.height.toDouble())
                 val wallPath = projection?.path(plan.walls) ?: Path()

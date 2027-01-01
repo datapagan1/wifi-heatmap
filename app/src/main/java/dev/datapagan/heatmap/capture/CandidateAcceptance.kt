@@ -82,6 +82,7 @@ internal fun candidateFloor(
                     artifact.evidence,
                     artifact.digest.sha256,
                     artifact.models.map { ReconstructionModel(it.name, it.weightsSha256) },
+                    manifest.result.coordinateFrame,
                 ),
         )
     checkFloor(floor)
@@ -111,6 +112,7 @@ internal fun Maps.saveCandidateCopy(source: File, value: CandidatePlanRead.Finge
                     checkCandidateSourceFingerprints(expected, source, expected.segment) {
                         ensureActive()
                     }
+                    checkCandidateCoordinateFrame(source, value.manifest) { ensureActive() }
                     checkCandidateSourceFileSet(source, expected)
                     candidateFloor(value, before)
                 }

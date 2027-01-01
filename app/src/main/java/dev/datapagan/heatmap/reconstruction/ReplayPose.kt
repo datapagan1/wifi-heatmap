@@ -107,16 +107,36 @@ private constructor(
             .let { columns -> List(AXES * AXES) { columns[it % AXES][it / AXES] } }
 
     companion object {
-        fun fromAnchors(anchors: Iterable<ReplayPose>): ReplayBasis {
-            val ups = anchors.map { it.upInAnchor() }
-            require(ups.isNotEmpty()) { "No tracked anchor gravity" }
-            val sum = DoubleArray(AXES) { axis -> ups.sumOf { it[axis] } }
+        fun fromAnchors(anchors: Iterable<ReplayPose>): ReplayBasis = fromAnchors { consume ->
+            anchors.forEach(consume)
+        }
+
+        /** Two streaming passes permit exact mean/max without retaining an unbounded index. */
+        fun fromAnchors(forEach: ((ReplayPose) -> Unit) -> Unit): ReplayBasis {
+            val sum = DoubleArray(AXES)
+            var seen = 0L
+            forEach { anchor ->
+                val up = anchor.upInAnchor()
+                for (axis in sum.indices) sum[axis] += up[axis]
+                seen++
+            }
+            require(seen > 0) { "No tracked anchor gravity" }
             val norm = sqrt(sum.sumOf { it * it })
             require(norm > MEAN_UP_EPSILON) { "Inconsistent anchor gravity" }
             val up = sum.map { it / norm }.toDoubleArray()
-            val maximum = ups.maxOf { sample ->
-                acos(sample.indices.sumOf { sample[it] * up[it] }.coerceIn(-1.0, 1.0)) * DEGREES
+            var maximum = 0.0
+            var secondCount = 0L
+            forEach { anchor ->
+                val sample = anchor.upInAnchor()
+                maximum =
+                    maxOf(
+                        maximum,
+                        acos(sample.indices.sumOf { sample[it] * up[it] }.coerceIn(-1.0, 1.0)) *
+                            DEGREES,
+                    )
+                secondCount++
             }
+            require(secondCount == seen) { "Anchor observations changed" }
             require(maximum <= MAX_UP_DEVIATION_DEG) {
                 "Anchor gravity varies by more than 1 degree"
             }

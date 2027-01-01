@@ -127,6 +127,7 @@ internal fun checkCandidateFingerprints(
     val resultPath = packageRoot.canonicalFile.toPath()
     require(!sourcePath.startsWith(resultPath) && !resultPath.startsWith(sourcePath))
     checkCandidateSourceFingerprints(manifest.source, source, expectedSegment, checkpoint)
+    checkCandidateCoordinateFrame(source, manifest, checkpoint)
     val expectedPaths = manifest.artifacts.map { it.path }.toSet() + "reconstruction.json"
     require(packagePaths(packageRoot, expectedPaths, checkpoint) == expectedPaths) {
         "Package file set differs"

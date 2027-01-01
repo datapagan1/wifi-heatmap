@@ -23,6 +23,7 @@ import dev.datapagan.heatmap.MapsDb
 import dev.datapagan.heatmap.PLAN_ENTRY
 import dev.datapagan.heatmap.PingOutcome
 import dev.datapagan.heatmap.Pt
+import dev.datapagan.heatmap.ReconstructionFrame
 import dev.datapagan.heatmap.ReconstructionModel
 import dev.datapagan.heatmap.ReconstructionOrigin
 import dev.datapagan.heatmap.Rejected
@@ -307,6 +308,40 @@ class BackupTest {
         assertEquals(origin, loaded.reconstructionOrigin)
         assertTrue(loaded.surveys.single().samples.isEmpty())
         assertNotEquals(estimate.id, loaded.id)
+    }
+
+    @Test
+    fun levelledFloorProvenanceSurvivesEncryptedVersionThreeBackup() {
+        val frame = ReconstructionFrame(listOf(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0), .1)
+        val origin =
+            ReconstructionOrigin(
+                "measured-depth",
+                "1.0",
+                0,
+                "partial",
+                "recorded",
+                "measured",
+                "ab".repeat(32),
+                emptyList(),
+                frame,
+            )
+        val estimate =
+            Floor("Reconstructed plans", "Levelled estimate", reconstructionOrigin = origin)
+        save(estimate)
+        assertEquals("Backup saved.", backup(estimate))
+        val manifest =
+            Json.decodeFromString<Manifest>(entries().getValue(MANIFEST_ENTRY).decodeToString())
+        assertEquals(3, manifest.version)
+        assertEquals(origin, manifest.floor.reconstructionOrigin)
+        assertEquals("Restored Levelled estimate (restored).", restore())
+        assertEquals(
+            origin,
+            load()
+                .floors
+                .value!!
+                .single { it.name == "Levelled estimate (restored)" }
+                .reconstructionOrigin,
+        )
     }
 
     @Test
