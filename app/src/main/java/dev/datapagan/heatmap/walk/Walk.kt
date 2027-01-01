@@ -232,6 +232,7 @@ class Walk(
 
     private var floor: Float? = null
     private var walls = emptyList<Wall>()
+    internal val planeStats = PlaneStats()
     @Volatile
     internal var running = false
         private set
@@ -478,9 +479,13 @@ class Walk(
             stage = "POSE_OR_GEOMETRY"
             val pose = camera.pose
             if (collecting) {
+                var subsumed = 0
                 val planes =
                     ar.getAllTrackables(Plane::class.java).filter {
-                        it.trackingState == TrackingState.TRACKING && it.subsumedBy == null
+                        val tracked = it.trackingState == TrackingState.TRACKING
+                        val merged = (tracked || !light) && it.subsumedBy != null
+                        if (!light && merged && it.type == Plane.Type.VERTICAL) subsumed++
+                        tracked && !merged
                     }
                 val ground =
                     planes
@@ -496,9 +501,10 @@ class Walk(
                     pose.ty(),
                     rawDepthInput.takeIf { estimateWalls && depth },
                 )
+                val vertical = planes.filter { it.type == Plane.Type.VERTICAL }
                 val lines =
-                    planes
-                        .filter { it.type == Plane.Type.VERTICAL && it.extentZ >= .5f }
+                    vertical
+                        .filter { it.extentZ >= .5f }
                         .map { plane ->
                             val center = plane.centerPose
                             val normal = center.yAxis
@@ -507,6 +513,15 @@ class Walk(
                             Wall(p - offset, p + offset, estimated = true)
                         }
                 if (lines.isNotEmpty()) walls = mergeWalls(lines)
+                if (!light) {
+                    planeStats.observe(
+                        now,
+                        vertical.size,
+                        subsumed,
+                        vertical.size - lines.size,
+                        walls,
+                    )
+                }
                 if (depth && now - lastDepth > 350) {
                     lastDepth = now
                     capture(frame, camera, pose, evidenceAttempted)
@@ -678,6 +693,7 @@ internal fun Walk.trackingReport(context: Context): String =
         (if (depth && estimateWalls) "\n${rawDepthInput.report}" else "") +
         (if (depth) "\n$cloudDepthReport" else "") +
         wallSummary +
+        planeStats.report +
         (if (cloud.saturated) "\nSurvey depth cloud partial (point budget reached)" else "") +
         (if (evidencePath.saturated) "\nWalk path budget reached; evidence walls disabled"
         else "") +
