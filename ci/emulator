@@ -53,6 +53,13 @@ wait_for_boot() {
     fi
     sleep 3
   done
+  # Compare boot properties with the app's actual heap limit in BackupDeviceTest (#39).
+  local prop value
+  for prop in dalvik.vm.heapsize dalvik.vm.heapgrowthlimit; do
+    value=$(timeout 5 adb shell getprop "$prop" | tr -d '\r') || value=
+    [[ "$value" =~ ^[0-9]+[kKmMgG]?$ ]] || value=unknown
+    echo "::notice::Android $1 after boot: $prop=$value"
+  done
 }
 wait_for_boot "$1"
 # This image sets dalvik.vm.heapsize only after it starts zygote. When zygote wins that race, every
@@ -159,5 +166,6 @@ if [[ "$1" == 29 || "$1" == 37.0 ]]; then
 fi
 timeout 240 adb shell am instrument -w dev.datapagan.heatmap.test/androidx.test.runner.AndroidJUnitRunner |
   tee app/build/device/results.txt
+sed -nE 's/^Heap limit ([0-9]+ MiB, large heap (true|false)).*$/::notice::App heap limit \1/p' app/build/device/results.txt
 # am instrument can return zero after an assertion failure or an empty run.
 grep -Eq '^OK \(([2-9]|[1-9][0-9]+) tests\)' app/build/device/results.txt
