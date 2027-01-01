@@ -175,6 +175,7 @@ class TapeReportTest(unittest.TestCase):
             ("legs=6", "legs=6 legs=6"),
             ("Distance 2 m", "Distance 1 m"),
             ("unpaired=0", "unpaired=999"),
+            ("invalid=0 unpaired=0", "invalid=10 unpaired=37"),
             ("same=0", "same=1"),
             ("stopped=no", "stopped=yes"),
             ("leg n=1 way=out", "leg n=1 way=back"),

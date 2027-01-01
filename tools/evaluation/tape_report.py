@@ -178,7 +178,7 @@ def parse_report(text):
         d["lag_ms"] = vector(row["lag_ms"], 3, optional=True, low=-1e12)
         if d["new"] != d["used"] + d["edge"] or d["same"] > d["new"]:
             raise ValueError("Image accounting disagrees")
-        if d["unpaired"] > d["used"] + d["invalid"] or (kind == "smooth" and d["unpaired"]):
+        if d["unpaired"] > d["used"] or (kind == "smooth" and d["unpaired"]):
             raise ValueError("Unpaired image count disagrees")
         lag = d["lag_ms"]
         if d["new"]:
