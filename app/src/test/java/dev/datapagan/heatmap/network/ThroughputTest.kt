@@ -149,6 +149,108 @@ class ThroughputTest {
     }
 
     @Test
+    fun tcpInfoOnlyUploadAcceptsTransportOverheadAbovePayloadCap() = runBlocking {
+        withTimeout(5_000) {
+            val cap = 1_000_000L
+            lateinit var socket: FakeSocket
+            val factory = FakeFactory { listener, fake, request ->
+                socket = fake
+                fake.onSend = {
+                    if (fake.sentBytes >= cap) {
+                        listener.onMessage(fake, """{"TCPInfo":{"ElapsedTime":50000}}""")
+                        listener.onMessage(
+                            fake,
+                            """{"TCPInfo":{"ElapsedTime":250000,"BytesReceived":750800},"BBRInfo":{}}""",
+                        )
+                        listener.onMessage(
+                            fake,
+                            """{"TCPInfo":{"ElapsedTime":400000,"BytesReceived":1001200},"ConnectionInfo":{}}""",
+                        )
+                    }
+                }
+                listener.onOpen(fake, response(request))
+            }
+            assertEquals(20.024f, transfer(factory, request(), true, cap), .001f)
+            assertEquals(cap, socket.sentBytes)
+            assertTrue(socket.cancelled)
+        }
+    }
+
+    @Test
+    fun uploadNeverMixesApplicationAndTransportCounters() = runBlocking {
+        withTimeout(5_000) {
+            val cap = 1_000_000L
+            val appFirst =
+                listOf(
+                    """
+                    {
+                                        "AppInfo":{"ElapsedTime":250000,"NumBytes":750000},
+                                        "TCPInfo":{"ElapsedTime":250000,"BytesReceived":752000}
+                                        }
+                    """
+                        .trimIndent(),
+                    """{"TCPInfo":{"ElapsedTime":300000,"BytesReceived":1001200}}""",
+                    """{"AppInfo":{"ElapsedTime":400000,"NumBytes":1000000}}""",
+                )
+            val tcpFirst =
+                listOf(
+                    """{"TCPInfo":{"ElapsedTime":250000,"BytesReceived":750800}}""",
+                    """{"AppInfo":{"ElapsedTime":100000,"NumBytes":1000000}}""",
+                    """{"TCPInfo":{"ElapsedTime":400000,"BytesReceived":1001200}}""",
+                )
+            for ((reports, expected) in listOf(appFirst to 20f, tcpFirst to 20.024f)) {
+                val factory = FakeFactory { listener, fake, request ->
+                    fake.onSend = {
+                        if (fake.sentBytes >= cap) {
+                            reports.forEach { listener.onMessage(fake, it) }
+                        }
+                    }
+                    listener.onOpen(fake, response(request))
+                }
+                assertEquals(expected, transfer(factory, request(), true, cap), .001f)
+            }
+        }
+    }
+
+    @Test
+    fun invalidTcpCountersCannotReturnStaleUploadRate() = runBlocking {
+        withTimeout(5_000) {
+            val invalid =
+                listOf(
+                    """{"TCPInfo":{"ElapsedTime":0,"BytesReceived":1001200}}""",
+                    """{"TCPInfo":{"ElapsedTime":249999,"BytesReceived":1001200}}""",
+                    """{"TCPInfo":{"ElapsedTime":400000,"BytesReceived":750799}}""",
+                    """{"TCPInfo":{"ElapsedTime":400000,"BytesReceived":-1}}""",
+                    """{"TCPInfo":{"ElapsedTime":400000,"BytesReceived":1001200.1}}""",
+                    """{"TCPInfo":{"ElapsedTime":"400000","BytesReceived":1001200}}""",
+                )
+            val cap = 1_000_000L
+            for (bad in invalid) {
+                val factory = FakeFactory { listener, fake, request ->
+                    fake.onSend = {
+                        if (fake.sentBytes >= cap) {
+                            listener.onMessage(
+                                fake,
+                                """{"TCPInfo":{"ElapsedTime":250000,"BytesReceived":750800}}""",
+                            )
+                            listener.onMessage(fake, bad)
+                            listener.onClosing(fake, 1000, "done")
+                        }
+                    }
+                    listener.onOpen(fake, response(request))
+                }
+                assertEquals(
+                    bad,
+                    "Invalid upload measurement",
+                    runCatching { transfer(factory, request(), true, cap) }
+                        .exceptionOrNull()
+                        ?.message,
+                )
+            }
+        }
+    }
+
+    @Test
     fun timeoutAndCancellationCloseTheSocket() = runBlocking {
         withTimeout(5_000) {
             lateinit var timedOut: FakeSocket

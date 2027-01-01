@@ -262,19 +262,33 @@ internal suspend fun <T> whileConnectionCurrent(
     }
 }
 
-// NDT7 defines both as int64 cumulative application-level counters. optLong also accepts
-// strings/fractions, and silently returns zero for missing data.
-private fun uploadCounters(text: String): Pair<Long, Long>? {
+private enum class UploadSource(val group: String, val byteField: String) {
+    APP("AppInfo", "NumBytes"),
+    TCP("TCPInfo", "BytesReceived"),
+}
+
+private data class UploadCounters(val source: UploadSource, val micros: Long, val bytes: Long)
+
+// NDT7 uses int64 cumulative counters. TCPInfo counts transport bytes including WebSocket/TLS
+// overhead, whereas AppInfo counts only application payload. Never combine their series.
+private fun uploadCounters(text: String, selected: UploadSource?): UploadCounters? {
     val report = JSONObject(text)
-    if (!report.has("AppInfo")) return null // Optional in NDT7.
-    val info = report.getJSONObject("AppInfo")
+    val source = selected ?: if (report.has("AppInfo")) UploadSource.APP else UploadSource.TCP
+    if (!report.has(source.group)) return null
+    val info = report.getJSONObject(source.group)
+    // TCPInfo's individual fields are optional. An incomplete report gives no measurement.
+    val incomplete =
+        source == UploadSource.TCP && (!info.has("ElapsedTime") || !info.has(source.byteField))
+
+    // optLong accepts strings/fractions and silently returns zero for missing data.
     fun integer(key: String) =
         when (val value = info.get(key)) {
             is Int -> value.toLong()
             is Long -> value
             else -> error("Expected an integer counter")
         }
-    return integer("ElapsedTime") to integer("NumBytes")
+    return if (incomplete) null
+    else UploadCounters(source, integer("ElapsedTime"), integer(source.byteField))
 }
 
 /**
@@ -292,6 +306,7 @@ internal suspend fun transfer(
     var rate = 0f
     var start = 0L
     var received = 0L
+    var uploadSource: UploadSource? = null
     var uploadMicros = 0L
     var uploadBytes = 0L
     val socket =
@@ -332,13 +347,15 @@ internal suspend fun transfer(
                 override fun onMessage(webSocket: WebSocket, text: String) {
                     if (!upload) return
                     runCatching {
-                        uploadCounters(text)?.let { (us, bytes) ->
-                            check(us >= uploadMicros && bytes >= uploadBytes && bytes <= cap)
+                        uploadCounters(text, uploadSource)?.let { (source, us, bytes) ->
+                            check(us >= uploadMicros && bytes >= uploadBytes)
+                            check(source != UploadSource.APP || bytes <= cap)
                             check(us != 0L || bytes == 0L)
+                            uploadSource = source
                             uploadMicros = us
                             uploadBytes = bytes
                             if (us > 0 && bytes > 0) rate = bytes * 8f / us
-                            if (bytes == cap) finish()
+                            if (bytes >= cap) finish()
                         }
                     }
                         .onFailure {
