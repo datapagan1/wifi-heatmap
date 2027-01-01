@@ -67,6 +67,28 @@ def support(candidate, transforms, limits):
     return (t <= limits.translation_m) & (r <= limits.rotation_deg)
 
 
+def hypotheses(transforms, minimum, limits):
+    """Find every supported cluster before any validation filtering."""
+    import numpy as np
+
+    found = {}
+    for seed in transforms:
+        selected = support(seed, transforms, limits)
+        if selected.sum() < minimum:
+            continue
+        candidate = mean_transform(transforms[selected])
+        selected = support(candidate, transforms, limits)
+        if selected.sum() < minimum:
+            continue
+        candidate = mean_transform(transforms[selected])
+        selected = support(candidate, transforms, limits)
+        if selected.sum() < minimum:
+            continue
+        key = tuple(np.flatnonzero(selected).tolist())
+        found[key] = (candidate, selected)
+    return sorted(found.items(), key=lambda item: (-int(item[1][1].sum()), item[0]))
+
+
 def consistent_candidates(fit, validation, limits=Limits()):
     """Propose a transform only, never modify segment poses or fill gaps.
 
@@ -103,31 +125,32 @@ def consistent_candidates(fit, validation, limits=Limits()):
     }
     if len(left) < limits.fit_groups or len(right) < limits.validation_groups:
         return result
-    hypotheses = {}
-    for seed in left:
-        selected = support(seed, left, limits)
-        if selected.sum() < limits.fit_groups:
-            continue
-        candidate = mean_transform(left[selected])
-        selected = support(candidate, left, limits)
-        if selected.sum() < limits.fit_groups:
-            continue
-        # Refit only the fitting set. Validation cannot alter the transform.
-        candidate = mean_transform(left[selected])
-        selected = support(candidate, left, limits)
-        verified = support(candidate, right, limits)
-        if selected.sum() < limits.fit_groups or verified.sum() < limits.validation_groups:
-            continue
-        key = tuple(np.flatnonzero(selected).tolist())
-        hypotheses[key] = (candidate, selected, verified)
-    if not hypotheses:
+    ranked = hypotheses(left, limits.fit_groups, limits)
+    if not ranked:
         return result | {"status": "no_consensus"}
-    # Deterministic highest support, then fixed fit-key order.
-    ranked = sorted(hypotheses.items(), key=lambda item: (-int(item[1][1].sum()), item[0]))
-    _, (candidate, selected, verified) = ranked[0]
+    _, (candidate, selected) = ranked[0]
     alternatives = np.array([entry[1][0] for entry in ranked])
-    if not np.all(support(candidate, alternatives, limits)):
-        return result | {"status": "ambiguous_consensus", "hypothesis_count": len(ranked)}
+    # Validation must not select between plausible fits by silently dropping one.
+    if any(not np.all(support(hypothesis, alternatives, limits)) for hypothesis in alternatives):
+        return result | {
+            "status": "ambiguous_consensus",
+            "hypothesis_count": len(ranked),
+            "ambiguity_source": "fit",
+        }
+    # Validation can also veto a fit when it contains a coherent alternative.
+    # Such a cluster cannot become the returned transform.
+    validation_hypotheses = hypotheses(right, limits.fit_groups, limits)
+    alternatives = np.array([entry[1][0] for entry in validation_hypotheses]).reshape(-1, 4, 4)
+    if len(alternatives) and not np.all(support(candidate, alternatives, limits)):
+        return result | {
+            "status": "ambiguous_consensus",
+            "hypothesis_count": len(validation_hypotheses),
+            "ambiguity_source": "validation",
+        }
+    verified = support(candidate, right, limits)
+    result["validation_disagree_count"] = int(len(right) - verified.sum())
+    if verified.sum() < limits.validation_groups:
+        return result | {"status": "validation_refused"}
     t, r = distances(candidate, right[verified])
     return result | {
         "status": "geometry_candidate_only",
@@ -149,10 +172,21 @@ def simulate(seed, case):
     truth = exp_se3([1.2, -0.3, 0.7, 0.1, -0.35, 0.08])
     alias = truth @ exp_se3([2.0, 0.0, -0.1, 0.0, 0.5, 0.0])
     rows = []
-    for i in range(16):
+    cases = {
+        "fit_competitor_6_3": ("TTTTTTAAA", "TAA"),
+        "fit_competitor_scattered": ("TTTTTAAA", "TAAFFFFF"),
+        "fit_competitor_weak_alias": ("TTTTTAAA", "TTA"),
+        "validation_competitor": ("TTTTTTFF", "TTAAAFFF"),
+    }
+    fit_pattern, validation_pattern = cases.get(case, ("", ""))
+    pattern = fit_pattern + validation_pattern
+    fit_count = len(fit_pattern) if pattern else 8
+    for i in range(len(pattern) if pattern else 16):
         anchor = exp_se3(rng.normal(0, [0.8, 0.3, 0.8, 0.1, 0.2, 0.1]))
         local = exp_se3(rng.normal(0, [0.8, 0.3, 0.8, 0.1, 0.2, 0.1]))
-        if case == "overlap":
+        if pattern:
+            link = {"T": truth, "A": alias, "F": None}[pattern[i]]
+        elif case == "overlap":
             link = truth if i % 4 != 3 else None
         elif case == "ambiguous_twins":
             link = truth if i % 2 == 0 else alias
@@ -167,7 +201,7 @@ def simulate(seed, case):
         noisy = link @ exp_se3(rng.normal(0, [0.025] * 3 + [0.01] * 3))
         relative = np.linalg.inv(anchor) @ noisy @ local
         rows.append(Evidence(i * 3, i * 3 + 50, i, anchor, local, relative))
-    report = consistent_candidates(rows[:8], rows[8:])
+    report = consistent_candidates(rows[:fit_count], rows[fit_count:])
     # Independent synthetic truth used only here, after the candidate is made.
     if report["status"] == "geometry_candidate_only":
         t, r = distances(truth, np.array([report["anchor_from_local"]]))
@@ -186,7 +220,16 @@ def main():
         json.dumps(
             [
                 simulate(args.seed, case)
-                for case in ("overlap", "no_overlap", "ambiguous_twins", "coherent_alias")
+                for case in (
+                    "overlap",
+                    "no_overlap",
+                    "ambiguous_twins",
+                    "coherent_alias",
+                    "fit_competitor_6_3",
+                    "fit_competitor_scattered",
+                    "fit_competitor_weak_alias",
+                    "validation_competitor",
+                )
             ],
             indent=2,
             allow_nan=False,

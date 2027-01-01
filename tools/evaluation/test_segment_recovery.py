@@ -46,3 +46,18 @@ class SegmentRecoveryTest(unittest.TestCase):
         self.assertEqual(result["status"], "insufficient_evidence")
         self.assertNotIn("anchor_from_local", result)
         self.assertFalse(result["applied"])
+
+    def test_fit_competitor_cannot_be_erased_by_validation(self):
+        for case in ("fit_competitor_6_3", "fit_competitor_scattered", "fit_competitor_weak_alias"):
+            for seed in range(10):
+                result = simulate(seed, case)
+                self.assertEqual(result["status"], "ambiguous_consensus")
+                self.assertEqual(result["ambiguity_source"], "fit")
+                self.assertNotIn("anchor_from_local", result)
+
+    def test_validation_can_veto_but_not_select_an_alternative(self):
+        for seed in range(10):
+            result = simulate(seed, "validation_competitor")
+            self.assertEqual(result["status"], "ambiguous_consensus")
+            self.assertEqual(result["ambiguity_source"], "validation")
+            self.assertNotIn("anchor_from_local", result)
