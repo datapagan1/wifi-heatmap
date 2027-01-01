@@ -47,6 +47,10 @@ internal data class FinishedWalk(
 ) {
     fun draft(choice: WalkWallChoice, preservePlan: Boolean) =
         walkDraft(survey, choice.walls, route, preservePlan)
+
+    /** Combined is the recovery estimate, not the chosen plan. The cloud has not been written. */
+    fun recoveryDraft() =
+        walkDraft(survey.copy(geometry = false), choices.first().walls, route, false)
 }
 
 internal fun WallCandidate.choice(label: String, alignment: Registration) =
@@ -111,6 +115,7 @@ internal enum class ComparisonStatus {
     READY,
     SAVING,
     FAILED,
+    RECOVERY_FAILED,
 }
 
 @Suppress("FunctionNaming")
@@ -145,11 +150,7 @@ internal fun WallComparisonDialog(
                         )
                     }
                 }
-                if (status == ComparisonStatus.FAILED)
-                    Text(
-                        "Could not save walk. Your selection is kept. Check free space and retry.",
-                        color = MaterialTheme.colorScheme.error,
-                    )
+                ComparisonNotice(status)
                 Text(candidate.sources)
                 if (candidate.walls.isEmpty()) Text("No wall estimates in this option.")
                 if (bounds != null) {
@@ -177,6 +178,24 @@ internal fun WallComparisonDialog(
             TextButton(onContinue, enabled = !saving) { Text("Continue scanning") }
         },
     )
+}
+
+@Suppress("FunctionNaming")
+@Composable
+private fun ComparisonNotice(status: ComparisonStatus) {
+    when (status) {
+        ComparisonStatus.FAILED ->
+            Text(
+                "Could not save walk. Your selection is kept. Check free space and retry.",
+                color = MaterialTheme.colorScheme.error,
+            )
+        ComparisonStatus.RECOVERY_FAILED ->
+            Text(
+                "Could not checkpoint these estimates. Keep the app open and save or continue.",
+                color = MaterialTheme.colorScheme.error,
+            )
+        else -> Text("If interrupted, recovery offers Combined, not the current choice.")
+    }
 }
 
 @Suppress("FunctionNaming")

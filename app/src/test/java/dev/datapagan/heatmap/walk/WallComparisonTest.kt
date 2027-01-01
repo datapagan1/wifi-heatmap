@@ -14,6 +14,8 @@ import dev.datapagan.heatmap.Sample
 import dev.datapagan.heatmap.Survey
 import dev.datapagan.heatmap.Wall
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -104,6 +106,27 @@ class WallComparisonTest {
             assertNull(recovered.walkDraft)
         }
         assertEquals(floor.walls, finished.draft(choices[1], true).recover(floor).walls)
+    }
+
+    @Test
+    fun interruptedComparisonRecoversCombinedWithoutClaimingCloud() {
+        val sample = Sample(route.first(), rssi = -52)
+        val survey = Survey(samples = listOf(sample), geometry = true)
+        val prior = Survey(samples = listOf(Sample(Pt(8f, 9f), rssi = -65)))
+        val floor = Floor("Home", "Test", walls = listOf(raw), surveys = listOf(prior))
+        val finished = FinishedWalk(survey, Registration.identity, 0f, route, choices)
+        val unfinished = floor.copy(walkDraft = finished.recoveryDraft())
+        assertEquals(floor.walls, unfinished.walls)
+        assertEquals(listOf(prior), unfinished.surveys)
+        val draft = requireNotNull(unfinished.walkDraft)
+        assertNotNull(draft.walls)
+        assertEquals(choices.first().walls, draft.walls)
+        assertFalse(draft.survey.geometry)
+        val kept = draft.recover(unfinished)
+        assertEquals(choices.first().walls, kept.walls)
+        assertEquals(listOf(prior, survey.copy(geometry = false)), kept.surveys)
+        assertNull(kept.walkDraft)
+        assertEquals(floor, unfinished.copy(walkDraft = null))
     }
 
     @Test

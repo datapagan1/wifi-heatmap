@@ -76,8 +76,7 @@ fun WalkScreen(
     var paused by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var comparison by remember { mutableStateOf<FinishedWalk?>(null) }
-    var savingChoice by remember { mutableStateOf(false) }
-    var comparisonError by remember { mutableStateOf(false) }
+    var comparisonStatus by remember { mutableStateOf(ComparisonStatus.READY) }
     var confirm by remember { mutableStateOf(false) }
     var choosing by remember { mutableStateOf(false) }
     var trackingReport by remember { mutableStateOf<String?>(null) }
@@ -179,7 +178,7 @@ fun WalkScreen(
     }
     LaunchedEffect(state, ready) {
         val current = walk.latestTracking
-        loopCheck = loopCheck.observe(current, walk.trackingGeneration)
+        loopCheck = loopCheck.observe(walk.trackingGeneration)
         val at = current.freshPosition(SystemClock.elapsedRealtime())
         if (transform == null) {
             if (
@@ -264,9 +263,9 @@ fun WalkScreen(
     }
     fun resumeWalk() {
         comparison = null
-        savingChoice = false
-        comparisonError = false
+        comparisonStatus = ComparisonStatus.READY
         saving = false
+        checkpoint(force = true)
         walk.wallSummary = ""
         if (active) {
             walk.keepScreenOn = true
@@ -303,18 +302,18 @@ fun WalkScreen(
     }
 
     fun saveSelected(finished: FinishedWalk, choice: WalkWallChoice) {
-        if (savingChoice) return
-        savingChoice = true
-        comparisonError = false
+        if (comparisonStatus == ComparisonStatus.SAVING) return
+        comparisonStatus = ComparisonStatus.SAVING
         scope.launch {
             try {
-                if (!persist(finished, choice)) comparisonError = true
+                if (!persist(finished, choice)) comparisonStatus = ComparisonStatus.FAILED
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                comparisonError = true
+                comparisonStatus = ComparisonStatus.FAILED
             } finally {
-                savingChoice = false
+                if (comparisonStatus == ComparisonStatus.SAVING)
+                    comparisonStatus = ComparisonStatus.READY
             }
         }
     }
@@ -349,6 +348,13 @@ fun WalkScreen(
                         latest.walls.sumOf { (it.b - it.a).length().toDouble() }.roundToInt()
                     walk.wallSummary =
                         "\nWalls on the small map: ${latest.walls.size} ($previewLength m)"
+                    // Commit an unfinished draft, not a selected plan, before presenting the
+                    // choice.
+                    // A recreated activity can then offer Keep/Discard even without live evidence.
+                    comparisonStatus =
+                        if (vm.saveWalk(f.copy(walkDraft = finished.recoveryDraft())))
+                            ComparisonStatus.READY
+                        else ComparisonStatus.RECOVERY_FAILED
                     comparison = finished
                 } else if (!persist(finished, choices.single())) {
                     resumeWalk()
@@ -602,11 +608,7 @@ fun WalkScreen(
         WallComparisonDialog(
             finished.choices,
             finished.route,
-            when {
-                savingChoice -> ComparisonStatus.SAVING
-                comparisonError -> ComparisonStatus.FAILED
-                else -> ComparisonStatus.READY
-            },
+            comparisonStatus,
             { saveSelected(finished, it) },
             { resumeWalk() },
         )
