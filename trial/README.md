@@ -125,6 +125,31 @@ graphics card.
 The start points already carry most of the picture. These short runs measure
 cost, not how good a splat can get.
 
+On an S24+ (SM-S926B, Android 17, Xclipse 940), with the same library:
+
+| Steps | Time of the whole training call | Highest sampled PSS | Splats |
+| ---: | ---: | ---: | ---: |
+| 100 | 36.1 s | 2305 MB | 29,295 |
+| 500 | 16.5 s | 685 MB | 33,915 |
+
+The time includes graphics set-up, loading, the score and the export, so it is
+no time per step. The 100-step run came first; a cold start may explain its
+time and memory, but that was not measured.
+
+**The score Brush makes on this phone is wrong.** It said PSNR NaN and SSIM
+0.138, then 25.6 dB and 0.139. The saved files are fine: drawn by one separate
+program on a computer, at the same four held-out pictures, they match the files
+trained on the computer. That program is not Brush's renderer, so compare these
+rows only with each other. The app therefore marks its score as not reliable;
+the cause is not known.
+
+| Saved file | PSNR | SSIM |
+| --- | ---: | ---: |
+| Phone, 100 steps | 21.9 dB | 0.819 |
+| Computer, 100 steps | 21.8 dB | 0.819 |
+| Phone, 500 steps | 22.2 dB | 0.833 |
+| Computer, 500 steps | 21.2 dB | 0.821 |
+
 ### Build the library
 
 It is not in the repository or the app: 164 MB, from Brush `9ce208b` (Apache 2.0)

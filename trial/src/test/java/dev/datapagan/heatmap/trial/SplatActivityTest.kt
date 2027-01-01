@@ -108,6 +108,13 @@ class SplatActivityTest {
     }
 
     @Test
+    fun scoreOfThePhoneIsNoQualityNumber() =
+        assertEquals(
+            "Step 201: 9 splats\nScore made on this phone, not reliable: PSNR invalid dB, SSIM 0.138",
+            "Step 201: 9 splats\nUnseen pictures: PSNR NaN dB, SSIM 0.138".withoutTrust(),
+        )
+
+    @Test
     fun longRunNeedsTheShortOneWithThisLibrary() {
         val short = File(earlierRun().parentFile, "splat-short.txt")
         assertTrue(open().button("Train 100").isEnabled)
