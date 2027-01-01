@@ -8,24 +8,29 @@ for implementation locations.
 
 ## What we know so far
 
-The goal is a floor plan that is correct without redrawing it. **No method
-here is good enough for the app yet.** Percentages are wall length within 15 cm
-of the true wall. "Found" is how much of the real walls was drawn, "correct" how
-much of the drawn walls is real.
+The goal is a floor plan that is correct without redrawing it. **No method here
+is good enough yet to draw final walls automatically.** Surveying, drawing and
+importing plans do not depend on this.
+
+"Found" is how much of the true wall length has a drawn wall within 15 cm and
+15°, "correct" is how much of the drawn length has a true wall that close. They
+say nothing about doors or a complete plan. The homes are simulated, and rows
+with different homes are not a controlled comparison.
 
 | Question | Answer so far | Evidence |
 | --- | --- | --- |
-| Is sparse measured depth enough? | No. In the median home all drawn walls are correct but only 33% are found, with an exact camera path | [Six unseen simulated homes](reconstruction-benchmark.md) |
-| Does a learned depth network help? | Yes. 62% found, 77% correct, if the camera path is exact | [Six other unseen simulated homes](reconstruction-learned-depth.md) |
-| What if the path drifts? | It costs about half of the walls: 30% found, 36% correct after drifting to 0.5 m and 6° | [The same homes](reconstruction-learned-depth.md) |
+| Is sparse measured depth enough? | No. Exact camera path: median found 33%, median correct 100%; worst home 24% and 91% | [Six unseen homes](reconstruction-benchmark.md) |
+| Does a learned depth network help? | It looks promising. Exact camera path: mean found 62%, mean correct 77% | [Six other unseen homes](reconstruction-learned-depth.md) |
+| What if the path drifts? | Much worse. Drift to 0.5 m and 6°: mean found 30%, mean correct 36% | [The same six homes](reconstruction-learned-depth.md) |
 | Can the path be corrected afterwards? | Sometimes. It failed its locked test, so it is not accepted | [Revisits](reconstruction-revisits.md#held-out-test-v3-failed) |
-| Can a phone run the network? | Yes. A Galaxy S24+ takes 19 to 25 s and 2.3 GB for 16 pictures | [Trial app](https://github.com/datapagan1/wifi-heatmap/blob/main/trial/README.md) |
-| Can a phone train a Gaussian splat? | Yes, but a splat is a view and not a floor plan | [Trial app](https://github.com/datapagan1/wifi-heatmap/blob/main/trial/README.md) |
+| Can a phone run the network? | Yes, on one Galaxy S24+ with simulated pictures: 16 in 19 to 25 s with 2.3 GB, 25 in 57 s with 3.2 GB | [Trial app](https://github.com/datapagan1/wifi-heatmap/blob/main/trial/README.md) |
+| Can a phone train a Gaussian splat? | Yes, on the same phone with simulated pictures. The score shown on the phone is unreliable and the geometry is not checked ([#213](https://github.com/datapagan1/wifi-heatmap/issues/213)) | [Trial app](https://github.com/datapagan1/wifi-heatmap/blob/main/trial/README.md) |
 
 **Not known yet:** how far a real phone drifts in a home
 ([#23](https://github.com/datapagan1/wifi-heatmap/issues/23)), and how exact its
 measured depth is ([#239](https://github.com/datapagan1/wifi-heatmap/issues/239)).
-The next decisions wait for these two numbers.
+Evidence from a real phone comes next. It does not accept a method by itself:
+geometry, doors and homes never used before still have to be tested.
 
 ## Capture and replay
 
