@@ -12,6 +12,10 @@ Stand-alone Walk & Scan estimates wall lines in the AR frame and samples the con
 
 ## During a walk
 
+![The app's guide: face a wall and step slowly sideways, tilt gently between the floor and the wall, and show corners and doorways from two sides.](../images/scan-guide.png)
+
+*The app shows this, animated, when you map a new floor. Nothing is measured until you tap **Start mapping**. Tap **How to scan** to see it again; that pauses the walk, but not a recording.*
+
 - Move slowly, look toward textured surfaces, and revisit areas that appear incomplete. The live preview shows detected planes; rings flag unmatched wall ends on standalone walks only. These may be doorways, not missing walls that must be closed.
 - The final wall estimates can differ from the live planes. On a new depth-capable floor, the extractor uses depth and free-space evidence from the walk. Exact depth is often missing on blank walls, so smoothed depth fills in with less weight. Some walls may still lack enough evidence. An incomplete map is preferable to false walls. If depth gives no walls at all, or the phone has no Depth, the plan uses the flat surfaces the camera found, unless depth saw through them. These walls are rougher. The tracking report counts both. Review and correct the plan manually.
 - Readings pause when tracking is lost or stale. Reacquire tracking by facing a textured area and moving slowly. If tracking was interrupted before alignment is complete, mark A again, then B, with a fresh pose.

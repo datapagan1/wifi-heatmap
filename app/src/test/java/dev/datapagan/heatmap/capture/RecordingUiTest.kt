@@ -89,6 +89,8 @@ class RecordingUiTest {
         ui.onNodeWithText("Walk & Scan").performScrollTo().performClick()
         await("Continue to camera")
         ui.onNodeWithText("Continue to camera").performClick()
+        await("Start mapping")
+        ui.onNodeWithText("Start mapping").performClick()
 
         startRecording()
         ui.activityRule.scenario.moveToState(Lifecycle.State.STARTED)

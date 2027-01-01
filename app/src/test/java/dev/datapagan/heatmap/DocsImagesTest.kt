@@ -3,6 +3,7 @@ package dev.datapagan.heatmap
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Paint
+import androidx.activity.compose.setContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsActions
@@ -17,6 +18,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.ViewModelProvider
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureScreenRoboImage
+import dev.datapagan.heatmap.walk.ScanGuide
 import java.io.File
 import kotlin.math.log10
 import kotlin.math.max
@@ -292,5 +294,14 @@ class DocsImagesTest {
         save(home(walls).copy(walkDraft = WalkDraft(after)))
         await("Recover interrupted walk?")
         capture("recovery")
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w592dp-h480dp-xhdpi")
+    fun scanGuide() {
+        ui.mainClock.autoAdvance = false // or the movement would not run
+        ui.runOnUiThread { ui.activity.setContent { HeatTheme(Prefs()) { ScanGuide {} } } }
+        ui.mainClock.advanceTimeBy(3000)
+        capture("scan-guide")
     }
 }

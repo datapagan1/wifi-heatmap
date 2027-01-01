@@ -102,9 +102,10 @@ fun WalkScreen(
     var signal by remember { mutableStateOf("Waiting for Wi-Fi") }
     var showSignal by remember { mutableStateOf(!walk.light) }
     var showField by remember { mutableStateOf(!walk.light) }
-    val ready = active && !paused && !saving && transform != null
+    var guide by remember { mutableStateOf(landmarks == null && !walk.light) }
+    val ready = active && !paused && !saving && !guide && transform != null
     SideEffect {
-        walk.collecting = !paused && !saving
+        walk.collecting = !paused && !saving && !guide
         walk.signalOverlay.enabled = showSignal
         walk.floorOverlay.radius = prefs.radius
         walk.floorOverlay.enabled = showField && transform != null
@@ -311,6 +312,7 @@ fun WalkScreen(
         if (path.isEmpty() && samples.isEmpty()) exit() else confirm = true
     }
     BackHandler { if (!saving) leave() }
+    if (guide) ScanGuide { guide = false }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // Side by side when wide, else half the height each, so the panels never overlap.
         val wide = maxWidth > maxHeight
@@ -348,6 +350,8 @@ fun WalkScreen(
                 ) {
                     Text("Tracking report")
                 }
+                if (!walk.light)
+                    TextButton({ guide = true }, enabled = !saving) { Text("How to scan") }
                 LoopCheckControls(
                     loopCheck,
                     walk,

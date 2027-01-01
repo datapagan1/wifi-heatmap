@@ -60,7 +60,8 @@ class WalkLayoutTest {
             }
         }
         await("Light walk · signal only")
-        for (heavy in listOf("Record data", "Dots on", "Dots off", "Field on", "Field off")) {
+        for (heavy in
+            listOf("Record data", "Dots on", "Dots off", "Field on", "Field off", "How to scan")) {
             ui.onNodeWithText(heavy).assertDoesNotExist()
         }
         ui.onNodeWithText("Tracking report").performScrollTo().performClick()
@@ -80,6 +81,12 @@ class WalkLayoutTest {
         ui.onNodeWithText("Walk & Scan").performScrollTo().performClick()
         await("Continue to camera")
         ui.onNodeWithText("Continue to camera").performClick()
+        await("Start mapping")
+        ui.onNodeWithText("Start mapping").performClick()
+        ui.onNodeWithText("How to scan walls").assertDoesNotExist()
+        ui.onNodeWithText("How to scan").performScrollTo().performClick()
+        ui.onNodeWithText("How to scan walls").assertIsDisplayed()
+        ui.onNodeWithText("Start mapping").performClick()
         await("Manual")
 
         val status = ui.onNodeWithTag("walkStatus").fetchSemanticsNode().boundsInRoot
