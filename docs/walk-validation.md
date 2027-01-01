@@ -54,9 +54,10 @@ For a quick scalar-only on-device check before the full tape-measured protocol,
 use **Mark loop start** and **Mark loop return** on the same physical mark at
 the same phone height. The report includes estimated horizontal, vertical,
 3D endpoint displacement and duration; no coordinates are persisted by this
-diagnostic. It requires fresh poses in one uninterrupted Walk generation and
-cancels the unfinished mark on observed tracking loss or camera/collection
-pause. A successful check is not independent physical ground truth: ARCore
+diagnostic. It requires fresh poses in one Walk generation and cancels the
+unfinished mark on a camera or collection pause. A tracking loss does not cancel
+it, but the result is marked as interrupted and not verified, with the number,
+total and longest duration of the losses. A successful check is not independent physical ground truth: ARCore
 world coordinates can themselves adjust, and inaccurate placement on the
 physical mark changes the result. It is not a full ATE/RPE or wall accuracy
 test, and does not replace the longer repeatable protocol.
