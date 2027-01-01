@@ -7,8 +7,11 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.TextView
+import java.util.concurrent.CancellationException
+import java.util.concurrent.ExecutionException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -24,62 +27,141 @@ private const val GAP = 33_000_000L
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class PairTest {
-    private val first = List(100) { it * GAP }
+    private val times = List(100) { it * GAP }
 
-    @Test
-    fun `a constant offset is found in every pair`() {
-        val second = first.map { it + 2_000_000 }
-        assertEquals(List(100) { 2_000_000L }, match(first, second))
-        val lines = matchText(first, second)
-        assertTrue("Pairs: 100. Without partner: 0 of the first lens, 0 of the second" in lines[0])
-        assertTrue("median 2.000 ms, 5 to 95% 2.000 to 2.000 ms" in lines[1])
-        assertTrue("largest jump between pairs 0.000 ms" in lines[1])
+    private fun shot(time: Long, exposure: Double? = 10.0) =
+        Shot(time, mapOf(EXPOSURE to exposure, "Focus dioptre" to null), 1)
+
+    private fun captures(offset: (Int) -> Long) = times.mapIndexed { i, t ->
+        mapOf("2" to shot(t), "5" to shot(t + offset(i)))
     }
 
     @Test
-    fun `jitter keeps the pairs and shows as a range`() {
-        val second = first.mapIndexed { i, t -> t + (i % 5 - 2) * 1_000_000L }
-        assertEquals(100, match(first, second).size)
-        val line = matchText(first, second)[1]
-        assertTrue("median 0.000 ms, 5 to 95% -2.000 to 2.000 ms" in line)
-        assertTrue("largest jump between pairs 4.000 ms" in line)
+    fun `an offset near a whole frame is not folded to the next frame`() {
+        val lines = captureText("2", "5", captures { 31_000_000 })
+        assertTrue("With both results: 100. Missing one lens: 0. Missing both: 0" in lines[0])
+        assertTrue("(100 captures): median 31.000 ms, 5 to 95% 31.000 to 31.000 ms" in lines[1])
+        assertTrue("largest jump between captures 0.000 ms" in lines[1])
+    }
+
+    @Test
+    fun `jitter shows as a range and a distance from the median`() {
+        val lines = captureText("2", "5", captures { (it % 5 - 2) * 1_000_000L })
+        assertTrue("median 0.000 ms, 5 to 95% -2.000 to 2.000 ms" in lines[1])
+        assertTrue("largest jump between captures 4.000 ms" in lines[1])
         assertEquals(
-            "Distance from that median: median 1.000 ms, 95th percentile 2.000 ms",
-            matchText(first, second)[2],
+            "  Distance from that median: median 1.000 ms, 95th percentile 2.000 ms",
+            lines[2],
         )
     }
 
     @Test
-    fun `dropped pictures of one lens stay without partner`() {
-        val second = first.filterIndexed { i, _ -> i % 10 != 3 }.map { it - 1_000_000 }
-        assertEquals(List(90) { -1_000_000L }, match(first, second))
-        assertTrue("10 of the first lens, 0 of the second" in matchText(first, second)[0])
+    fun `a capture without one lens's result is counted and not compared`() {
+        val all = captures { 2_000_000 }.mapIndexed { i, c -> if (i % 10 == 3) c - "5" else c }
+        val lines = captureText("2", "5", all + emptyMap())
+        assertTrue("101. With both results: 90. Missing one lens: 10. Missing both: 1" in lines[0])
+        assertTrue("(90 captures): median 2.000 ms" in lines[1])
     }
 
     @Test
-    fun `no pictures give no pairs and no made-up numbers`() {
+    fun `unequal exposures move the midpoint and not the start`() {
+        val all = times.map { mapOf("2" to shot(it), "5" to shot(it, 30.0)) }
+        val lines = captureText("2", "5", all)
+        assertTrue(lines[1].startsWith("Exposure starts") && "median 0.000 ms" in lines[1])
+        assertTrue(lines[3].startsWith("Exposure midpoints") && "median 10.000 ms" in lines[3])
+        val unknown = captureText("2", "5", listOf(mapOf("2" to shot(0), "5" to shot(0, null))))
+        assertEquals("Exposure midpoints, second minus first: missing", unknown.last())
+    }
+
+    @Test
+    fun `missing and duplicate picture times are counted`() {
+        val images = times.drop(2) + times.last()
+        val lines = lensText("5", images, times.map { shot(it) })
+        assertTrue("with a result of exactly their time: 99, without: 0" in lines[1])
+        assertTrue("Results without a picture: 2. Duplicate picture times: 1" in lines[1])
+        val stray = lensText("5", listOf(1L), listOf(shot(0)))
+        assertTrue("time: 0, without: 1. Results without a picture: 1" in stray[1])
+    }
+
+    @Test
+    fun `no captures give no made-up numbers`() {
         assertEquals(
-            listOf("Pairs: 0. Without partner: 100 of the first lens, 0 of the second"),
-            matchText(first, emptyList()),
+            listOf(
+                "Exposure starts, second minus first: missing",
+                "Exposure midpoints, second minus first: missing",
+            ),
+            captureText("2", "5", emptyList()).drop(1),
         )
         val lines = lensText("2", emptyList(), emptyList())
         assertTrue("0 pictures, unknown per second, frame gap unknown" in lines[0])
-        assertTrue(
-            gyroText(emptyList(), 0.0, DoubleArray(3), false)[1].endsWith(
-                "not known to share a clock"
-            )
+        assertEquals(
+            listOf(
+                "Gyroscope (none): 0 samples",
+                "Gyroscope and camera are not known to share a clock",
+            ),
+            gyroText(Turns(), false),
         )
     }
 
     @Test
-    fun `rate, exact result times and missing values of one lens`() {
-        val shots = first.map { Shot(it, mapOf("Exposure ms" to 10.0, "Focus dioptre" to null), 1) }
-        val lines = lensText("5", first, shots)
+    fun `rate and missing values of one lens`() {
+        val lines = lensText("5", times, times.map { shot(it) })
         assertTrue("100 pictures, 30.3 per second, frame gap median 33.000 ms" in lines[0])
-        assertTrue(lines[1].endsWith("100 of 100"))
         assertTrue(lines[2].endsWith("on 100 times"))
-        assertTrue("  Exposure ms: median 10.000, range 10.000 to 10.000" in lines)
-        assertTrue("  Focus dioptre: missing" in lines)
+        assertTrue("  Exposure ms: median 10.000, range 10.000 to 10.000 (100 of 100)" in lines)
+        assertTrue("  Focus dioptre: missing (0 of 100)" in lines)
+    }
+
+    @Test
+    fun `only the uncalibrated gyroscope reports drift`() {
+        val values = floatArrayOf(0f, 0f, 1f, 0.5f, 0f, 0f)
+        val turns = Turns().apply { kind = "uncalibrated" }
+        turns.add(0, values)
+        val lines = gyroText(turns, true)
+        assertTrue(lines[0].startsWith("Gyroscope (uncalibrated): 1 samples"))
+        assertTrue("(x, y, z: 28.648, 0.000, 0.000)" in lines[1])
+        val calibrated = Turns().apply { kind = "calibrated" }
+        calibrated.add(0, values)
+        assertNull(calibrated.drift)
+    }
+
+    private class Thing : AutoCloseable {
+        var closed = 0
+
+        override fun close() {
+            closed++
+        }
+    }
+
+    @Test
+    fun `what arrives after a timeout is closed`() {
+        val awaited = Awaited<Thing>()
+        assertThrows(ExecutionException::class.java) { awaited.await("testing", 1) }
+        val late = Thing()
+        awaited.arrive(late)
+        assertEquals(1, late.closed)
+    }
+
+    @Test
+    fun `stop before the camera opens ends the wait and closes the late camera`() {
+        val awaited = Awaited<Thing>()
+        awaited.fail(CancellationException())
+        assertThrows(CancellationException::class.java) { awaited.await("testing") }
+        val late = Thing()
+        awaited.arrive(late)
+        awaited.close()
+        assertEquals(1, late.closed)
+    }
+
+    @Test
+    fun `stop after the camera opened leaves it to be closed once`() {
+        val awaited = Awaited<Thing>()
+        val thing = Thing()
+        awaited.arrive(thing)
+        awaited.fail(CancellationException())
+        assertEquals(thing, awaited.await("testing"))
+        awaited.close()
+        assertEquals(1, thing.closed)
     }
 
     @Test
@@ -99,10 +181,18 @@ class PairTest {
     }
 
     @Test
-    fun `lens distance is in millimetres or missing`() {
-        val distance = distanceMm(floatArrayOf(0f, 0f, 0f), floatArrayOf(0.003f, 0.004f, 0f))
-        assertEquals(5.0, distance!!, 0.001)
-        assertNull(distanceMm(null, floatArrayOf(0f, 0f, 0f)))
+    fun `lens distance needs one reference and finite positions`() {
+        val a = floatArrayOf(0f, 0f, 0f)
+        val b = floatArrayOf(0.003f, 0.004f, 0f)
+        fun said(x: FloatArray?, y: FloatArray?, from: Int?, other: Int?) =
+            distanceText(x, y, from, other).substringAfter(": ")
+        assertEquals("5.00 mm", said(a, b, 0, 0))
+        assertEquals("a position is missing", said(null, b, 0, 0))
+        assertEquals("a position is not three finite numbers", said(a, floatArrayOf(1f), 0, 0))
+        val broken = floatArrayOf(Float.NaN, 0f, 0f)
+        assertEquals("a position is not three finite numbers", said(broken, b, 0, 0))
+        assertEquals("a position reference is missing", said(a, b, null, null))
+        assertEquals("the position references differ", said(a, b, 0, 1))
     }
 
     private val screen = Robolectric.buildActivity(PairActivity::class.java).setup().get()

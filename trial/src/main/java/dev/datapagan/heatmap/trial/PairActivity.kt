@@ -14,6 +14,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import java.util.concurrent.CancellationException
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
@@ -107,8 +108,10 @@ class PairActivity : Activity() {
             // Any failure is the result of this measurement.
             @Suppress("TooGenericExceptionCaught")
             try {
-                next?.run() ?: say("No camera service")
+                checkNotNull(next) { "No camera service" }.run()
                 say("Finished")
+            } catch (_: CancellationException) {
+                say("Stopped early: left the screen")
             } catch (e: ExecutionException) {
                 say("Failed: ${e.cause}")
             } catch (e: Throwable) {
@@ -122,6 +125,6 @@ class PairActivity : Activity() {
 
     override fun onStop() {
         super.onStop()
-        run?.stop("Left the screen")
+        run?.stop()
     }
 }

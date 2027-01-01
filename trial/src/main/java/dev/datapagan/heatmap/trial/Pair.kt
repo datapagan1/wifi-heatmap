@@ -21,18 +21,17 @@ import android.media.ImageReader
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.Looper
 import android.view.Surface
+import java.util.concurrent.CancellationException
 import java.util.concurrent.CompletableFuture
-import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
-import kotlin.math.abs
-import kotlin.math.hypot
 
 internal const val PAIR_SECONDS = 20L
-private const val WAIT_SECONDS = 5L
+private const val THREAD_MILLIS = 5000L
 private const val IMAGES = 4
-private const val AXES = 3
 private const val GYRO_PERIOD_US = 5000
 private const val FOCUS_DIOPTRE = 0.5f
 private const val NANOS_PER_MS = 1e6
@@ -41,10 +40,9 @@ private const val NANOS_PER_MS = 1e6
 private class Heard(ids: List<String>) :
     CameraCaptureSession.CaptureCallback(), SensorEventListener {
     val images = ids.associateWith { mutableListOf<Long>() }
-    val shots = ids.associateWith { mutableListOf<Shot>() }
-    val gyro = mutableListOf<Long>()
-    var fastest = 0.0
-    val axes = DoubleArray(AXES)
+    /** One entry per capture, with the results of the lenses that it has. */
+    val captures = mutableListOf<Map<String, Shot>>()
+    val turns = Turns()
     var failed = 0
     var lost = 0
 
@@ -56,7 +54,7 @@ private class Heard(ids: List<String>) :
         val physical: Map<String, CaptureResult> =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) result.physicalCameraTotalResults
             else @Suppress("DEPRECATION") result.physicalCameraResults
-        physical.forEach { (id, one) -> shots[id]?.add(shot(one)) }
+        captures += physical.filterKeys { it in images }.mapValues { shot(it.value) }
     }
 
     override fun onCaptureFailed(
@@ -76,12 +74,7 @@ private class Heard(ids: List<String>) :
         lost++
     }
 
-    override fun onSensorChanged(event: SensorEvent) {
-        gyro += event.timestamp
-        val (x, y, z) = event.values
-        for (i in axes.indices) axes[i] = maxOf(axes[i], abs(event.values[i]).toDouble())
-        fastest = maxOf(fastest, hypot(hypot(x, y), z).toDouble())
-    }
+    override fun onSensorChanged(event: SensorEvent) = turns.add(event.timestamp, event.values)
 
     override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) = Unit
 }
@@ -97,7 +90,7 @@ private fun shot(result: CaptureResult): Shot {
     return Shot(
         result[CaptureResult.SENSOR_TIMESTAMP],
         mapOf(
-            "Exposure ms" to ms(CaptureResult.SENSOR_EXPOSURE_TIME),
+            EXPOSURE to ms(CaptureResult.SENSOR_EXPOSURE_TIME),
             "Frame duration ms" to ms(CaptureResult.SENSOR_FRAME_DURATION),
             "Rolling shutter ms" to ms(CaptureResult.SENSOR_ROLLING_SHUTTER_SKEW),
             "Focal length mm" to result[CaptureResult.LENS_FOCAL_LENGTH]?.toDouble(),
@@ -105,11 +98,17 @@ private fun shot(result: CaptureResult): Shot {
             "Stabiliser samples" to ois?.size?.toDouble(),
             "Stabiliser shift x px" to ois?.map { it.xshift.toDouble() }?.averageOrNull(),
             "Stabiliser shift y px" to ois?.map { it.yshift.toDouble() }?.averageOrNull(),
+            "Lens focal length x px" to centre?.component1()?.toDouble(),
+            "Lens focal length y px" to centre?.component2()?.toDouble(),
+            "Lens skew" to centre?.component5()?.toDouble(),
             "Lens centre x px" to centre?.component3()?.toDouble(),
             "Lens centre y px" to centre?.component4()?.toDouble(),
             "Crop left px" to crop?.left?.toDouble(),
             "Crop top px" to crop?.top?.toDouble(),
             "Crop width px" to crop?.width()?.toDouble(),
+            "Crop height px" to crop?.height()?.toDouble(),
+            "Distortion correction mode" to
+                result[CaptureResult.DISTORTION_CORRECTION_MODE]?.toDouble(),
             "Video stabilisation mode" to
                 result[CaptureResult.CONTROL_VIDEO_STABILIZATION_MODE]?.toDouble(),
         ),
@@ -149,12 +148,24 @@ private val Camera.realtime
         get(Camera.SENSOR_INFO_TIMESTAMP_SOURCE) ==
             CameraMetadata.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME
 
-private fun <T> CompletableFuture<T>.await(doing: String): T =
-    try {
-        get(WAIT_SECONDS, TimeUnit.SECONDS)
-    } catch (e: TimeoutException) {
-        throw IllegalStateException("Timed out while $doing", e)
+private fun reader(choice: Choice, times: MutableList<Long>, handler: Handler): ImageReader {
+    val (width, height) = choice.size.width to choice.size.height
+    val reader = ImageReader.newInstance(width, height, ImageFormat.YUV_420_888, IMAGES)
+    reader.setOnImageAvailableListener(
+        { it.acquireNextImage()?.use { image -> times += image.timestamp } },
+        handler,
+    )
+    return reader
+}
+
+private fun measured(ids: List<String>, heard: Heard): List<String> {
+    val lenses = ids.flatMap { lens ->
+        lensText(lens, heard.images.getValue(lens), heard.captures.mapNotNull { it[lens] })
     }
+    return lenses +
+        captureText(ids[0], ids[1], heard.captures) +
+        "Failed captures: ${heard.failed}. Lost pictures: ${heard.lost}"
+}
 
 /**
  * One run of two lenses of one rear camera together. Only the time of each picture is read, and the
@@ -166,18 +177,22 @@ internal class PairRun(
     private val steady: Boolean,
     private val say: (String) -> Unit,
 ) {
-    private val opened = CompletableFuture<CameraDevice>()
-    private val configured = CompletableFuture<CameraCaptureSession>()
+    private val opened = Awaited<CameraDevice>()
+    private val configured = Awaited<CameraCaptureSession>()
     private val ended = CompletableFuture<Unit>()
+    // Camera and session callbacks must arrive even when the run's own thread is gone.
+    private val main = Executor { Handler(Looper.getMainLooper()).post(it) }
 
-    /** May be called from any thread. */
-    fun stop(reason: String) {
-        val why = IllegalStateException(reason)
-        configured.completeExceptionally(why)
+    /** Ends the run early. May be called from any thread. */
+    fun stop() = abort(CancellationException("Left the screen"))
+
+    private fun abort(why: Exception) {
+        opened.fail(why)
+        configured.fail(why)
         ended.completeExceptionally(why)
     }
 
-    /** Blocks until the run is over and everything is closed. */
+    /** Blocks until everything is closed. Returns only after a full run. */
     fun run() {
         val joined =
             cameras.cameraIdList.filter {
@@ -194,67 +209,64 @@ internal class PairRun(
                 )
                 ?.let { id to it }
         }
-        if (found != null) record(found.first, found.second)
-        else if (joined.isEmpty()) say("No rear camera joins two lenses. Nothing was measured.")
-        else say("No two joined lenses have a picture size in common. Nothing was measured.")
+        check(joined.isNotEmpty()) { "No rear camera joins two lenses. Nothing was measured." }
+        checkNotNull(found) {
+            "No two joined lenses have a picture size in common. Nothing was measured."
+        }
+        record(found.first, found.second)
     }
 
     private fun record(id: String, choice: Choice) {
         val ids = listOf(choice.first, choice.second)
+        val joined = cameras.getCameraCharacteristics(id)
         say("Camera $id, lenses ${ids.joinToString(" and ")} at ${choice.size}")
+        say("Timing sync of camera $id: ${joined.sync()}")
         val lenses = ids.map { cameras.getCameraCharacteristics(it) }
         ids.zip(lenses).forEach { (lens, camera) -> calibration(lens, camera).forEach(say) }
         val (a, b) = lenses.map { it[Camera.LENS_POSE_TRANSLATION] }
-        say(
-            "Distance between the lenses: ${distanceMm(a, b)?.let { "%.2f mm".format(it) } ?: "missing"}"
-        )
+        val (from, other) = lenses.map { it[Camera.LENS_POSE_REFERENCE] }
+        say(distanceText(a, b, from, other))
 
+        val heard = Heard(ids)
+        val early = capture(id, choice, heard)
+        if (early != null) say("The numbers cover only the part that ran.")
+        measured(ids, heard).forEach(say)
+        val shared = (lenses + joined).all { it.realtime }
+        gyroText(heard.turns, shared).forEach(say)
+        if (early != null) throw early
+    }
+
+    /** Everything it opens is closed when it returns. Returns what ended the measuring early. */
+    private fun capture(id: String, choice: Choice, heard: Heard): Throwable? {
         val thread = HandlerThread("pair").apply { start() }
         val handler = Handler(thread.looper)
-        val heard = Heard(ids)
-        val readers = ids.map { lens ->
-            val size = choice.size
-            ImageReader.newInstance(size.width, size.height, ImageFormat.YUV_420_888, IMAGES)
-                .apply {
-                    val times = heard.images.getValue(lens)
-                    setOnImageAvailableListener(
-                        { reader -> reader.acquireNextImage()?.use { times += it.timestamp } },
-                        handler,
-                    )
-                }
-        }
-        try {
-            val device = open(id, handler)
-            val request = request(device, cameras.getCameraCharacteristics(id), readers)
-            val session = configure(device, ids.zip(readers), request, handler)
-            measure(session, request, heard, handler)
-        } finally {
-            sensors?.unregisterListener(heard)
-            // A camera that opens after a timeout is closed too, and only then the thread ends.
-            opened.whenComplete { device, _ ->
-                device?.close()
+        val readers = mutableListOf<ImageReader>()
+        val early =
+            try {
+                heard.images.values.forEach { readers += reader(choice, it, handler) }
+                val device = open(id)
+                val request = request(device, cameras.getCameraCharacteristics(id), readers)
+                val session = configure(device, heard.images.keys.zip(readers), request)
+                measure(session, request, heard, handler)
+            } finally {
+                sensors?.unregisterListener(heard)
+                configured.close()
+                opened.close()
+                // On the camera thread, so never while a picture is being read.
+                handler.post { readers.forEach { it.close() } }
                 thread.quitSafely()
+                thread.join(THREAD_MILLIS)
             }
-            if (opened.isDone) thread.join()
-            readers.forEach { it.close() }
-        }
-        ids.forEach { lens ->
-            lensText(lens, heard.images.getValue(lens), heard.shots.getValue(lens)).forEach(say)
-        }
-        matchText(heard.images.getValue(ids[0]), heard.images.getValue(ids[1])).forEach(say)
-        say("Failed captures: ${heard.failed}. Lost pictures: ${heard.lost}")
-        val shared = (lenses + cameras.getCameraCharacteristics(id)).all { it.realtime }
-        gyroText(heard.gyro, heard.fastest, heard.axes, shared).forEach(say)
+        check(!thread.isAlive) { "The camera thread did not end" }
+        return early
     }
 
     // PairActivity asks for the permission before a run starts.
     @SuppressLint("MissingPermission")
-    private fun open(id: String, handler: Handler): CameraDevice {
+    private fun open(id: String): CameraDevice {
         val state =
             object : CameraDevice.StateCallback() {
-                override fun onOpened(camera: CameraDevice) {
-                    if (!opened.complete(camera)) camera.close()
-                }
+                override fun onOpened(camera: CameraDevice) = opened.arrive(camera)
 
                 override fun onDisconnected(camera: CameraDevice) =
                     gone(camera, "Camera disconnected")
@@ -264,15 +276,13 @@ internal class PairRun(
 
                 private fun gone(camera: CameraDevice, reason: String) {
                     camera.close()
-                    opened.completeExceptionally(IllegalStateException(reason))
-                    stop(reason)
+                    abort(IllegalStateException(reason))
                 }
             }
-        runCatching { cameras.openCamera(id, state, handler) }
-            .onFailure { opened.completeExceptionally(it) }
-        val device = opened.await("opening the camera")
+        // Not after stop().
         if (ended.isDone) ended.get()
-        return device
+        runCatching { cameras.openCamera(id, main, state) }.onFailure { opened.fail(it) }
+        return opened.await("opening the camera")
     }
 
     private fun request(
@@ -313,25 +323,23 @@ internal class PairRun(
         device: CameraDevice,
         streams: List<kotlin.Pair<String, ImageReader>>,
         request: CaptureRequest,
-        handler: Handler,
     ): CameraCaptureSession {
         val outputs = streams.map { (lens, reader) ->
             OutputConfiguration(reader.surface).apply { setPhysicalCameraId(lens) }
         }
         val state =
             object : CameraCaptureSession.StateCallback() {
-                override fun onConfigured(session: CameraCaptureSession) {
-                    if (!configured.complete(session)) session.close()
-                }
+                override fun onConfigured(session: CameraCaptureSession) =
+                    configured.arrive(session)
 
                 override fun onConfigureFailed(session: CameraCaptureSession) =
-                    stop("The camera could not set up the two streams")
+                    abort(IllegalStateException("The camera could not set up the two streams"))
             }
         val config =
             SessionConfiguration(
                 SessionConfiguration.SESSION_REGULAR,
                 outputs,
-                { handler.post(it) },
+                main,
                 state,
             )
         config.sessionParameters = request
@@ -352,21 +360,23 @@ internal class PairRun(
         request: CaptureRequest,
         heard: Heard,
         handler: Handler,
-    ) {
-        val gyro =
-            sensors?.getDefaultSensor(Sensor.TYPE_GYROSCOPE_UNCALIBRATED)
-                ?: sensors?.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
+    ): Throwable? {
+        val uncalibrated = sensors?.getDefaultSensor(Sensor.TYPE_GYROSCOPE_UNCALIBRATED)
+        val gyro = uncalibrated ?: sensors?.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
+        heard.turns.kind = if (uncalibrated != null) "uncalibrated" else "calibrated"
         val listening =
             gyro != null && sensors?.registerListener(heard, gyro, GYRO_PERIOD_US, handler) == true
-        if (!listening) say("No gyroscope to read")
+        if (!listening) {
+            heard.turns.kind = "none"
+            say("No gyroscope to read")
+        }
+        // No capturing after stop().
+        if (ended.isDone) ended.get()
         session.setRepeatingRequest(request, heard, handler)
         say("Measuring for $PAIR_SECONDS seconds")
-        try {
-            ended.get(PAIR_SECONDS, TimeUnit.SECONDS)
-        } catch (_: TimeoutException) {
-            // The time is up, which is the normal end.
-        } catch (e: ExecutionException) {
-            say("Ended early: ${e.cause?.message}. The numbers cover only the part that ran.")
-        }
+        // Running out of time is the normal end.
+        return runCatching { ended.get(PAIR_SECONDS, TimeUnit.SECONDS) }
+            .exceptionOrNull()
+            ?.takeUnless { it is TimeoutException }
     }
 }

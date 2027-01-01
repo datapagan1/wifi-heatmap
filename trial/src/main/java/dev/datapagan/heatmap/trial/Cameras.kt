@@ -54,15 +54,9 @@ private fun read(what: String, task: () -> String?): String? =
 private fun CameraManager.joined(id: String, open: List<String>): List<String> {
     val lenses = of(id).physicalCameraIds.sorted()
     if (lenses.isEmpty()) return emptyList()
-    val sync =
-        when (of(id)[Camera.LOGICAL_MULTI_CAMERA_SENSOR_SYNC_TYPE]) {
-            CameraMetadata.LOGICAL_MULTI_CAMERA_SENSOR_SYNC_TYPE_CALIBRATED -> "calibrated"
-            CameraMetadata.LOGICAL_MULTI_CAMERA_SENSOR_SYNC_TYPE_APPROXIMATE -> "approximate"
-            else -> "unknown"
-        }
     val own = (lenses - open.toSet()).map { read("  Camera $it") { "  " + describe(it) }!! }
     val pairs = lenses.flatMapIndexed { i, a -> lenses.drop(i + 1).map { a to it } }
-    return listOf("  Joins lenses ${lenses.joinToString()}. Timing: $sync") +
+    return listOf("  Joins lenses ${lenses.joinToString()}. Timing: ${of(id).sync()}") +
         own +
         pairs.map { (a, b) ->
             read("  Lenses $a and $b") {
@@ -81,6 +75,14 @@ internal fun CameraManager.sizes(id: String) =
         ?.getOutputSizes(ImageFormat.YUV_420_888)
         .orEmpty()
         .toSet()
+
+internal fun Camera.sync() =
+    when (get(Camera.LOGICAL_MULTI_CAMERA_SENSOR_SYNC_TYPE)) {
+        CameraMetadata.LOGICAL_MULTI_CAMERA_SENSOR_SYNC_TYPE_CALIBRATED -> "calibrated"
+        CameraMetadata.LOGICAL_MULTI_CAMERA_SENSOR_SYNC_TYPE_APPROXIMATE -> "approximate"
+        null -> "missing"
+        else -> "unknown"
+    }
 
 private val Camera.focal
     get() = get(Camera.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.minOrNull()

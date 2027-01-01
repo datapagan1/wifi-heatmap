@@ -49,10 +49,12 @@ share a picture size, 640 x 480 where both have it. It reads only the time and
 the capture settings of each picture, then closes it. **No picture is saved,
 shown, logged or sent.**
 
-The result lists each lens's calibration, the frame rate and gaps, how far apart
-in time the pictures of the two lenses are, the capture values (exposure, focus,
-stabiliser shift, lens centre, crop), failed and lost captures, and the gyroscope rate and fastest turn. Times are differences, never
-clock readings. Run it with the stabiliser on and off, turning the phone gently,
+The result lists the joined camera's sync type, each lens's calibration, the
+frame rate and gaps, how far apart in time the two exposures of one capture start
+and have their midpoint, the capture values (exposure, focus, stabiliser shift,
+lens values, crop, distortion correction), missing, failed and lost captures, and
+the gyroscope rate, fastest turn and drift. Times are differences, never clock
+readings. Run it with the stabiliser on and off, turning the phone gently,
 and tap **Copy result** after each. A request to switch the stabiliser or fix the
 focus is not proof that the phone did so; the reported values are. One run on one
 phone does not show how other phones behave. See

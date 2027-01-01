@@ -1,6 +1,9 @@
 package dev.datapagan.heatmap.trial
 
 import android.util.Size
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import kotlin.math.abs
 import kotlin.math.hypot
 
@@ -15,6 +18,57 @@ private const val HIGH = 0.95
 private const val HALF = 0.5
 private const val VGA_WIDTH = 640
 private const val VGA_HEIGHT = 480
+private const val AXES = 3
+private const val WAIT_MILLIS = 5000L
+internal const val EXPOSURE = "Exposure ms"
+
+/**
+ * A camera or session that is waited for. One that arrives after a failure, a stop or a timeout is
+ * closed at once.
+ */
+internal class Awaited<T : AutoCloseable> {
+    private val future = CompletableFuture<T>()
+
+    fun arrive(value: T) {
+        if (!future.complete(value)) value.close()
+    }
+
+    fun fail(why: Throwable) {
+        future.completeExceptionally(why)
+    }
+
+    fun await(doing: String, millis: Long = WAIT_MILLIS): T =
+        try {
+            future.get(millis, TimeUnit.MILLISECONDS)
+        } catch (e: TimeoutException) {
+            fail(IllegalStateException("Timed out while $doing", e))
+            // Fails now, unless the value arrived in this very moment.
+            future.get()
+        }
+
+    fun close() {
+        fail(IllegalStateException("Closed"))
+        if (!future.isCompletedExceptionally) future.join().close()
+    }
+}
+
+/** What the gyroscope said. Rates are radians a second. */
+internal class Turns {
+    var kind = "none"
+    val times = mutableListOf<Long>()
+    var fastest = 0.0
+    val axes = DoubleArray(AXES)
+    var drift: List<Float>? = null
+
+    fun add(time: Long, values: FloatArray) {
+        times += time
+        val (x, y, z) = values
+        for (i in axes.indices) axes[i] = maxOf(axes[i], abs(values[i]).toDouble())
+        fastest = maxOf(fastest, hypot(hypot(x, y), z).toDouble())
+        // Only the uncalibrated sensor also reports the drift it has estimated.
+        if (kind == "uncalibrated") drift = values.drop(AXES).take(AXES)
+    }
+}
 
 internal class Lens(val id: String, val view: Double?, val sizes: Set<Size>)
 
@@ -25,7 +79,15 @@ internal class Shot(
     val time: Long?,
     val values: Map<String, Double?>,
     val ois: Int?,
-)
+) {
+    /** The middle of the exposure. */
+    val middle: Long?
+        get() {
+            val exposure = values[EXPOSURE]
+            return if (time == null || exposure == null) null
+            else time + (exposure * NANOS_PER_MS * HALF).toLong()
+        }
+}
 
 /** The two widest lenses with a picture size in common, the wider one first. */
 internal fun choosePair(lenses: List<Lens>): Choice? {
@@ -48,60 +110,53 @@ private fun gaps(times: List<Long>) = times.sorted().zipWithNext { a, b -> b - a
 private fun <T : Comparable<T>> at(values: List<T>, part: Double) =
     values.sorted()[Math.round(part * (values.size - 1)).toInt()]
 
-/** Second minus first of each pair: nearest in time, at most half a median frame gap apart. */
-internal fun match(first: List<Long>, second: List<Long>): List<Long> {
-    val gap = gaps(first) + gaps(second)
-    if (gap.isEmpty()) return emptyList()
-    val most = at(gap, HALF) / 2
-    val a = first.sorted()
-    val b = second.sorted()
-    val found = mutableListOf<Long>()
-    var i = 0
-    var j = 0
-    while (i < a.size && j < b.size) {
-        val d = b[j] - a[i]
-        when {
-            j + 1 < b.size && abs(b[j + 1] - a[i]) < abs(d) -> j++
-            i + 1 < a.size && abs(b[j] - a[i + 1]) < abs(d) -> i++
-            abs(d) <= most -> {
-                found += d
-                i++
-                j++
-            }
-            d < 0 -> j++
-            else -> i++
-        }
-    }
-    return found
-}
-
 private fun ms(nanos: Long) = "%.3f".format(nanos / NANOS_PER_MS)
 
-internal fun matchText(first: List<Long>, second: List<Long>): List<String> {
-    val found = match(first, second)
-    val counts =
-        "Pairs: ${found.size}. Without partner: ${first.size - found.size} of the first lens, " +
-            "${second.size - found.size} of the second"
-    if (found.isEmpty()) return listOf(counts)
+private fun differenceText(name: String, found: List<Long>): List<String> {
+    if (found.isEmpty()) return listOf("$name, second minus first: missing")
     val jump = found.zipWithNext { a, b -> abs(b - a) }.maxOrNull() ?: 0L
     val middle = at(found, HALF)
     val off = found.map { abs(it - middle) }
     return listOf(
-        counts,
-        "Time, second minus first: median ${ms(middle)} ms, " +
+        "$name, second minus first (${found.size} captures): median ${ms(middle)} ms, " +
             "5 to 95% ${ms(at(found, LOW))} to ${ms(at(found, HIGH))} ms, " +
             "largest either way ${ms(found.maxOf(::abs))} ms, " +
-            "largest jump between pairs ${ms(jump)} ms",
-        "Distance from that median: median ${ms(at(off, HALF))} ms, " +
+            "largest jump between captures ${ms(jump)} ms",
+        "  Distance from that median: median ${ms(at(off, HALF))} ms, " +
             "95th percentile ${ms(at(off, HIGH))} ms",
     )
 }
 
-private fun spread(name: String, values: List<Double>) =
-    if (values.isEmpty()) "  $name: missing"
+/** The two lenses are compared only within one capture, which holds the results by lens. */
+internal fun captureText(
+    first: String,
+    second: String,
+    captures: List<Map<String, Shot>>,
+): List<String> {
+    val found = captures.map { listOfNotNull(it[first], it[second]).size }
+    val starts = captures.mapNotNull {
+        val a = it[first]?.time
+        val b = it[second]?.time
+        if (a == null || b == null) null else b - a
+    }
+    val middles = captures.mapNotNull {
+        val a = it[first]?.middle
+        val b = it[second]?.middle
+        if (a == null || b == null) null else b - a
+    }
+    return listOf(
+        "Captures: ${captures.size}. With both results: ${found.count { it == 2 }}. " +
+            "Missing one lens: ${found.count { it == 1 }}. Missing both: ${found.count { it == 0 }}"
+    ) + differenceText("Exposure starts", starts) + differenceText("Exposure midpoints", middles)
+}
+
+private fun spread(name: String, values: List<Double>, results: Int): String {
+    val count = "(${values.size} of $results)"
+    return if (values.isEmpty()) "  $name: missing $count"
     else
-        "  $name: median %.3f, range %.3f to %.3f"
+        "  $name: median %.3f, range %.3f to %.3f $count"
             .format(at(values, HALF), values.min(), values.max())
+}
 
 internal fun lensText(id: String, images: List<Long>, shots: List<Shot>): List<String> {
     val gap = gaps(images)
@@ -112,44 +167,59 @@ internal fun lensText(id: String, images: List<Long>, shots: List<Shot>): List<S
         if (gap.isEmpty()) "unknown"
         else "median ${ms(at(gap, HALF))} ms, largest ${ms(gap.max())} ms"
     val times = shots.mapNotNull { it.time }.toSet()
+    val pictures = images.toSet()
+    val timed = images.count { it in times }
     val names = shots.flatMap { it.values.keys }.distinct()
     val modes = shots.groupingBy { it.ois?.let { mode -> if (mode == 0) "off" else "on" } }
     return listOf(
         "Lens $id: ${images.size} pictures, $rate per second, frame gap $gapText",
-        "  Capture results: ${shots.size}. Picture times with a result of exactly that time: " +
-            "${images.count { it in times }} of ${images.size}",
+        "  Capture results: ${shots.size}. Pictures with a result of exactly their time: $timed, " +
+            "without: ${images.size - timed}. Results without a picture: " +
+            "${shots.count { it.time !in pictures }}. " +
+            "Duplicate picture times: ${images.size - pictures.size}",
         "  Stabiliser mode reported: " +
             modes.eachCount().entries.joinToString { "${it.key ?: "missing"} ${it.value} times" },
-    ) + names.map { name -> spread(name, shots.mapNotNull { it.values[name] }) }
+    ) + names.map { name -> spread(name, shots.mapNotNull { it.values[name] }, shots.size) }
 }
 
-/**
- * [fastest] is the highest turning rate overall, [axes] that of x, y and z, in radians a second.
- */
-internal fun gyroText(
-    times: List<Long>,
-    fastest: Double,
-    axes: DoubleArray,
-    shared: Boolean,
-): List<String> {
-    val gap = gaps(times)
+internal fun gyroText(turns: Turns, shared: Boolean): List<String> {
+    val gap = gaps(turns.times)
+    val name = "Gyroscope (${turns.kind}): ${turns.times.size} samples"
+    fun degrees(rates: List<Number>) =
+        rates
+            .map { "%.3f".format(Math.toDegrees(it.toDouble())) }
+            .joinToString(prefix = "(x, y, z: ", postfix = ")")
     val measured =
-        if (gap.isEmpty() || gap.sum() == 0L) "Gyroscope: ${times.size} samples"
+        if (gap.isEmpty() || gap.sum() == 0L) name
         else
-            "Gyroscope: ${times.size} samples, %.1f per second, largest gap %s ms, "
+            "$name, %.1f per second, largest gap %s ms, "
                 .format(gap.size * NANOS_PER_SECOND / gap.sum(), ms(gap.max())) +
-                "fastest turn %.1f degrees per second".format(Math.toDegrees(fastest)) +
-                axes
-                    .map { "%.1f".format(Math.toDegrees(it)) }
-                    .joinToString(prefix = " (x, y, z: ", postfix = ")")
+                "fastest turn %.1f degrees per second ".format(Math.toDegrees(turns.fastest)) +
+                degrees(turns.axes.toList())
+    val drift =
+        turns.drift?.let { listOf("Last reported drift, degrees per second ${degrees(it)}") }
     val clock =
         if (shared) "Gyroscope and camera share a clock (camera time source is realtime)"
         else "Gyroscope and camera are not known to share a clock"
-    return listOf(measured, clock)
+    return listOf(measured) + drift.orEmpty() + clock
 }
 
-/** Distance between two lens positions, which Android gives in metres. */
-internal fun distanceMm(a: FloatArray?, b: FloatArray?): Double? {
-    if (a == null || b == null || a.size != b.size) return null
-    return a.indices.fold(0.0) { sum, i -> hypot(sum, (b[i] - a[i]).toDouble()) } * MM_PER_METRE
+/** The distance between two lens positions, which Android gives in metres from a reference. */
+internal fun distanceText(a: FloatArray?, b: FloatArray?, from: Int?, other: Int?): String {
+    val unknown =
+        when {
+            a == null || b == null -> "a position is missing"
+            a.size != AXES || b.size != AXES || !(a + b).all { it.isFinite() } ->
+                "a position is not three finite numbers"
+            from == null || other == null -> "a position reference is missing"
+            from != other -> "the position references differ"
+            else -> null
+        }
+    val mm =
+        if (unknown != null) unknown
+        else {
+            val sum = a!!.indices.fold(0.0) { sum, i -> hypot(sum, (b!![i] - a[i]).toDouble()) }
+            "%.2f mm".format(sum * MM_PER_METRE)
+        }
+    return "Distance between the lenses: $mm"
 }
