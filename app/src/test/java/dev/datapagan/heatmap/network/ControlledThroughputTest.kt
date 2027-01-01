@@ -101,6 +101,48 @@ class ControlledThroughputTest {
     }
 
     @Test
+    fun uploadAcceptsTcpInfoWithoutAppInfoFromRealWebSocket() = runBlocking {
+        withTimeout(10_000) {
+            val cap = 730_123L
+            val overhead = 1_200L // Synthetic transport overhead, not measured by MockWebServer.
+            val measured = CompletableDeferred<Pair<Long, Long>>()
+            val listener =
+                object : WebSocketListener() {
+                    private var count = 0L
+                    private var start = TimeSource.Monotonic.markNow()
+
+                    override fun onOpen(webSocket: WebSocket, response: Response) {
+                        start = TimeSource.Monotonic.markNow()
+                    }
+
+                    override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+                        count += bytes.size
+                        if (count < cap) return
+                        val elapsedUs = start.elapsedNow().inWholeMicroseconds
+                        check(elapsedUs > 0)
+                        measured.complete(count to elapsedUs)
+                        check(
+                            webSocket.send(
+                                """{
+                                "TCPInfo":{"ElapsedTime":$elapsedUs,"BytesReceived":${count + overhead}},
+                                "BBRInfo":{}, "ConnectionInfo":{}
+                                }"""
+                                    .trimIndent()
+                            )
+                        )
+                    }
+                }
+            endpoint(listener, "upload") { client, request ->
+                val rate = transfer(client, request, true, cap)
+                val (bytes, micros) = measured.await()
+                assertEquals(cap, bytes)
+                val expectedMbps = ((bytes + overhead) * 8.0 / micros).toFloat()
+                assertEquals(expectedMbps, rate, expectedMbps * .0001f)
+            }
+        }
+    }
+
+    @Test
     fun abnormalCloseCannotReportPartialRate() = runBlocking {
         withTimeout(10_000) {
             val listener =

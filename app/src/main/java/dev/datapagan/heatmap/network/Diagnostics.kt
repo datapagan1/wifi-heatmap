@@ -262,6 +262,57 @@ internal suspend fun <T> whileConnectionCurrent(
     }
 }
 
+private enum class UploadSource(val group: String, val byteField: String) {
+    APP("AppInfo", "NumBytes"),
+    TCP("TCPInfo", "BytesReceived"),
+}
+
+private data class UploadCounters(
+    val source: UploadSource,
+    val micros: Long,
+    val bytes: Long,
+    val rateMicros: Long,
+)
+
+private const val MICROS_PER_MILLISECOND = 1000L
+
+// optLong accepts strings/fractions and silently returns zero for missing data.
+private fun JSONObject.integer(key: String) =
+    when (val value = opt(key)) {
+        is Int -> value.toLong()
+        is Long -> value
+        else -> null
+    }
+
+// Linux TCP_INFO's LastDataRecv includes control frames. Check before multiplying to
+// avoid overflow and a zero/negative denominator; invalid optional data leaves time unchanged.
+private fun trimTcpIdle(micros: Long, idleMs: Long?): Long =
+    if (idleMs != null && micros > 0 && idleMs in 0..(micros - 1) / MICROS_PER_MILLISECOND)
+        micros - idleMs * MICROS_PER_MILLISECOND
+    else micros
+
+// NDT7 uses int64 cumulative counters. TCPInfo counts transport bytes including WebSocket/TLS
+// overhead, whereas AppInfo counts only application payload. Never combine their series.
+private fun uploadCounters(text: String, selected: UploadSource?): UploadCounters? {
+    val report = JSONObject(text)
+    val source = selected ?: if (report.has("AppInfo")) UploadSource.APP else UploadSource.TCP
+    if (!report.has(source.group)) return null
+    val info = report.getJSONObject(source.group)
+    // TCPInfo's individual fields are optional. An incomplete report gives no measurement.
+    val incomplete =
+        source == UploadSource.TCP && (!info.has("ElapsedTime") || !info.has(source.byteField))
+
+    return if (incomplete) null
+    else {
+        val micros = checkNotNull(info.integer("ElapsedTime"))
+        val bytes = checkNotNull(info.integer(source.byteField))
+        val rateMicros =
+            if (source == UploadSource.TCP) trimTcpIdle(micros, info.integer("LastDataRecv"))
+            else micros
+        UploadCounters(source, micros, bytes, rateMicros)
+    }
+}
+
 /**
  * One ndt7 transfer of about [cap] bytes; returns Mbps. Use server-reported received bytes for
  * upload. Queued bytes are not throughput. There is no overall timeout; the caller sets one.
@@ -277,6 +328,9 @@ internal suspend fun transfer(
     var rate = 0f
     var start = 0L
     var received = 0L
+    var uploadSource: UploadSource? = null
+    var uploadMicros = 0L
+    var uploadBytes = 0L
     val socket =
         client.newWebSocket(
             req,
@@ -314,13 +368,25 @@ internal suspend fun transfer(
 
                 override fun onMessage(webSocket: WebSocket, text: String) {
                     if (!upload) return
-                    val info =
-                        runCatching { JSONObject(text).getJSONObject("AppInfo") }.getOrNull()
-                            ?: return
-                    val us = info.optLong("ElapsedTime")
-                    val bytes = info.optLong("NumBytes")
-                    if (us > 0 && bytes > 0) rate = bytes * 8f / us
-                    if (bytes >= cap) finish()
+                    runCatching {
+                        uploadCounters(text, uploadSource)?.let { counters ->
+                            val (source, us, bytes) = counters
+                            check(us >= uploadMicros && bytes >= uploadBytes)
+                            check(source != UploadSource.APP || bytes <= cap)
+                            check(us != 0L || bytes == 0L)
+                            uploadSource = source
+                            uploadMicros = us
+                            uploadBytes = bytes
+                            if (counters.rateMicros > 0 && bytes > 0)
+                                rate = bytes * 8f / counters.rateMicros
+                            if (bytes >= cap) finish()
+                        }
+                    }
+                        .onFailure {
+                            result.completeExceptionally(
+                                IllegalStateException("Invalid upload measurement")
+                            )
+                        }
                 }
 
                 private fun finish() {
