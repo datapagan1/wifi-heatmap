@@ -71,13 +71,9 @@ fun mergeWalls(lines: List<Wall>): List<Wall> {
     return result
 }
 
-/**
- * Prefer depth segments with visible openings over broad plane extents: a plane that runs along a
- * fitted segment, or lies in a doorway between two, is dropped, even where it reaches further.
- */
-internal fun mergeScan(fitted: List<Wall>, planes: List<Wall>): List<Wall> {
-    val solid = fitted + fitted.flatMap { s -> fitted.mapNotNull { s.doorwayTo(it) } }
-    return mergeWalls(fitted + planes.filterNot { plane -> solid.any { plane.runsAlong(it) } })
+/** The gaps between segments of one wall that are no wider than a doorway. */
+internal fun doorways(walls: List<Wall>): List<Wall> = walls.flatMap { wall ->
+    walls.mapNotNull { wall.doorwayTo(it) }
 }
 
 private const val DOORWAY_METERS = 2f // a wider gap may be a wall that the depth scan missed
@@ -204,10 +200,10 @@ private fun joinCorners(walls: List<Wall>): List<Wall> {
     return result
 }
 
-private const val SAME_WALL_METERS = .18f
+internal const val SAME_WALL_METERS = .18f
 private const val SAME_WALL_SINE = .17f // about 10 degrees
 
-internal fun Wall.runsAlong(wall: Wall): Boolean {
+internal fun Wall.runsAlong(wall: Wall, reach: Float = SAME_WALL_METERS): Boolean {
     val length = (wall.b - wall.a).length()
     val u = (wall.b - wall.a) * (1f / length)
     val start = a - wall.a
@@ -219,8 +215,7 @@ internal fun Wall.runsAlong(wall: Wall): Boolean {
     if (high - low < .2f) return false
     // Compared at the shared stretch, so a skewed plane still counts.
     val middle = start + span * (((low + high) / 2 - from) / (to - from))
-    return abs(u.cross(middle)) < SAME_WALL_METERS &&
-        abs(u.cross(span)) < SAME_WALL_SINE * abs(to - from)
+    return abs(u.cross(middle)) < reach && abs(u.cross(span)) < SAME_WALL_SINE * abs(to - from)
 }
 
 private const val SURVEY_DEPTH_BUDGET = 180_000

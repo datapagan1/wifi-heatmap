@@ -41,7 +41,6 @@ import dev.datapagan.heatmap.capture.sourceStates
 import dev.datapagan.heatmap.capture.startRecording
 import dev.datapagan.heatmap.cloud
 import dev.datapagan.heatmap.evidence.clearOfPath
-import dev.datapagan.heatmap.evidence.estimatedWalls
 import dev.datapagan.heatmap.network.Diagnostics
 import dev.datapagan.heatmap.network.bindSsid
 import dev.datapagan.heatmap.network.networkLabel
@@ -76,6 +75,9 @@ fun WalkScreen(
     var active by remember { mutableStateOf(false) }
     var paused by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
+    var comparison by remember { mutableStateOf<FinishedWalk?>(null) }
+    var savingChoice by remember { mutableStateOf(false) }
+    var comparisonError by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
     var choosing by remember { mutableStateOf(false) }
     var trackingReport by remember { mutableStateOf<String?>(null) }
@@ -260,55 +262,102 @@ fun WalkScreen(
             delay(1000)
         }
     }
+    fun resumeWalk() {
+        comparison = null
+        savingChoice = false
+        comparisonError = false
+        saving = false
+        walk.wallSummary = ""
+        if (active) {
+            walk.keepScreenOn = true
+            walk.start()
+        }
+    }
+
+    suspend fun persist(finished: FinishedWalk, choice: WalkWallChoice): Boolean {
+        val ground = finished.ground
+        if (finished.survey.geometry && ground != null) {
+            withContext(Dispatchers.IO) {
+                val points = walk.cloud.project(finished.alignment, ground)
+                writeCloud(vm.cloud(finished.survey), points)
+            }
+        }
+        val draft = finished.draft(choice, landmarks != null)
+        if (!vm.saveWalk(draft.recover(f))) return false
+        if (finished.choices.size > 1)
+            walk.wallSummary =
+                walk.wallSummary +
+                    "\nSelected wall plan: ${choice.label}\n" +
+                    finished.choices.joinToString("\n") { "Walls (${it.label}): ${it.sources}" }
+        saved =
+            "Saved ${finished.survey.samples.size} readings." +
+                when {
+                    walk.light -> ""
+                    choice.walls.isEmpty() && landmarks == null ->
+                        " No walls saved. Add them in Edit, Draw."
+                    else -> " Check orange wall estimates in Edit."
+                }
+        comparison = null
+        trackingReport = report()
+        return true
+    }
+
+    fun saveSelected(finished: FinishedWalk, choice: WalkWallChoice) {
+        if (savingChoice) return
+        savingChoice = true
+        comparisonError = false
+        scope.launch {
+            try {
+                if (!persist(finished, choice)) comparisonError = true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                comparisonError = true
+            } finally {
+                savingChoice = false
+            }
+        }
+    }
+
     fun finish() {
         val alignment = transform ?: return
         val latest = lastGood
         val ground = latest.floor
+        checkpoint(force = true)
         saving = true
         loopCheck = loopCheck.cancel("walk ended before the return was marked")
         walk.stop()
         walk.keepScreenOn = false
         scope.launch {
             try {
-                val mapped = samples.projectForWalk(alignment, ground)
-                val geometry = walk.cloud.size > 0 && ground != null
-                val walls =
+                val survey =
+                    base.copy(
+                        samples = samples.projectForWalk(alignment, ground),
+                        geometry = walk.cloud.size > 0 && ground != null,
+                    )
+                val choices =
                     withContext(Dispatchers.IO) {
                         walk.rawDepthInput.awaitIdle()
-                        if (geometry && ground != null) {
-                            val points = walk.cloud.project(alignment, ground)
-                            writeCloud(vm.cloud(base), points)
-                        }
-                        walk.estimatedWalls(latest.walls.takeIf { landmarks == null }).map {
-                            it.copy(a = alignment.map(it.a), b = alignment.map(it.b))
-                        }
+                        walk.finishChoices(
+                            latest.walls.takeIf { landmarks == null },
+                            alignment,
+                        )
                     }
-                val survey = base.copy(samples = mapped, geometry = geometry)
-                val draft = walkDraft(survey, walls, path, landmarks != null)
-                if (vm.saveWalk(draft.recover(f))) {
-                    saved =
-                        "Saved ${mapped.size} readings." +
-                            when {
-                                walk.light -> ""
-                                walls.isEmpty() && landmarks == null ->
-                                    " No walls were found. Add them in Edit, Draw."
-                                else -> " Check orange wall estimates in Edit."
-                            }
-                    trackingReport = report()
-                } else {
-                    saving = false
-                    if (active) {
-                        walk.keepScreenOn = true
-                        walk.start()
-                    }
+                val finished = FinishedWalk(survey, alignment, ground, path.toList(), choices)
+                if (choices.size > 1) {
+                    val previewLength =
+                        latest.walls.sumOf { (it.b - it.a).length().toDouble() }.roundToInt()
+                    walk.wallSummary =
+                        "\nWalls on the small map: ${latest.walls.size} ($previewLength m)"
+                    comparison = finished
+                } else if (!persist(finished, choices.single())) {
+                    resumeWalk()
                     message("Could not save walk. Check free space and retry.")
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
-                saving = false
-                if (active) {
-                    walk.keepScreenOn = true
-                    walk.start()
-                }
+                resumeWalk()
                 message("Could not save walk. Check free space and retry.")
             }
         }
@@ -548,6 +597,19 @@ fun WalkScreen(
                 }
             }
         }
+    }
+    comparison?.let { finished ->
+        WallComparisonDialog(
+            finished.choices,
+            finished.route,
+            when {
+                savingChoice -> ComparisonStatus.SAVING
+                comparisonError -> ComparisonStatus.FAILED
+                else -> ComparisonStatus.READY
+            },
+            { saveSelected(finished, it) },
+            { resumeWalk() },
+        )
     }
     trackingReport?.let { report ->
         fun close() {

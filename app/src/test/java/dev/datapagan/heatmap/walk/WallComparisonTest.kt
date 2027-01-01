@@ -1,13 +1,17 @@
 package dev.datapagan.heatmap.walk
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import dev.datapagan.heatmap.Floor
 import dev.datapagan.heatmap.Pt
+import dev.datapagan.heatmap.Sample
+import dev.datapagan.heatmap.Survey
 import dev.datapagan.heatmap.Wall
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -54,7 +58,9 @@ class WallComparisonTest {
     fun switchingDoesNotSaveAndEmptyChoiceStaysSelectable() {
         var saved: WalkWallChoice? = null
         ui.setContent {
-            MaterialTheme { WallComparisonDialog(choices, route, false, { saved = it }, {}) }
+            MaterialTheme {
+                WallComparisonDialog(choices, route, ComparisonStatus.READY, { saved = it }, {})
+            }
         }
         ui.onNodeWithText("Combined").assertIsSelected()
         ui.onNodeWithText("1 raw · 1 surface").assertIsDisplayed()
@@ -75,7 +81,7 @@ class WallComparisonTest {
                 WallComparisonDialog(
                     choices,
                     route,
-                    true,
+                    ComparisonStatus.SAVING,
                     { error("Unexpected save") },
                     { error("Unexpected continue") },
                 )
@@ -86,6 +92,47 @@ class WallComparisonTest {
     }
 
     @Test
+    fun selectedWallsAreTheOnlyGeometryChangedOnSave() {
+        val sample = Sample(route.first(), rssi = -52)
+        val survey = Survey(samples = listOf(sample), geometry = true)
+        val floor = Floor("Home", "Test", walls = listOf(raw))
+        val finished = FinishedWalk(survey, Registration.identity, 0f, route, choices)
+        for (choice in choices) {
+            val recovered = finished.draft(choice, false).recover(floor)
+            assertEquals(choice.walls, recovered.walls)
+            assertEquals(survey, recovered.surveys.last())
+            assertNull(recovered.walkDraft)
+        }
+        assertEquals(floor.walls, finished.draft(choices[1], true).recover(floor).walls)
+    }
+
+    @Test
+    fun failedSaveRetainsSelectionAndAllowsRetry() {
+        val failed = mutableStateOf(false)
+        var attempts = 0
+        ui.setContent {
+            MaterialTheme {
+                WallComparisonDialog(
+                    choices,
+                    route,
+                    if (failed.value) ComparisonStatus.FAILED else ComparisonStatus.READY,
+                    { choice ->
+                        assertSame(choices[1], choice)
+                        attempts++
+                        failed.value = true
+                    },
+                    {},
+                )
+            }
+        }
+        ui.onNodeWithText("Surfaces").performClick()
+        ui.onNodeWithText("Save selected plan").performClick()
+        ui.onNodeWithText("Surfaces").assertIsSelected()
+        ui.onNodeWithText("Save selected plan").performClick()
+        ui.runOnIdle { assertEquals(2, attempts) }
+    }
+
+    @Test
     fun continuingNeverSaves() {
         var continues = 0
         ui.setContent {
@@ -93,7 +140,7 @@ class WallComparisonTest {
                 WallComparisonDialog(
                     choices,
                     route,
-                    false,
+                    ComparisonStatus.READY,
                     { error("Unexpected save") },
                     { continues++ },
                 )

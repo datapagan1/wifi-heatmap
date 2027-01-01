@@ -27,11 +27,57 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.datapagan.heatmap.Pt
+import dev.datapagan.heatmap.Survey
 import dev.datapagan.heatmap.Wall
+import dev.datapagan.heatmap.evidence.WallCandidate
+import dev.datapagan.heatmap.evidence.estimatedWalls
+import dev.datapagan.heatmap.evidence.wallCandidates
+import dev.datapagan.heatmap.walkDraft
 import java.util.Locale
 
 /** All candidates are frozen in the same plan coordinates before showing this dialog. */
 internal data class WalkWallChoice(val label: String, val walls: List<Wall>, val sources: String)
+
+internal data class FinishedWalk(
+    val survey: Survey,
+    val alignment: Registration,
+    val ground: Float?,
+    val route: List<Pt>,
+    val choices: List<WalkWallChoice>,
+) {
+    fun draft(choice: WalkWallChoice, preservePlan: Boolean) =
+        walkDraft(survey, choice.walls, route, preservePlan)
+}
+
+internal fun WallCandidate.choice(label: String, alignment: Registration) =
+    WalkWallChoice(
+        label,
+        walls.map { it.copy(a = alignment.map(it.a), b = alignment.map(it.b)) },
+        toString(),
+    )
+
+internal fun Walk.finishChoices(
+    planes: List<Wall>?,
+    alignment: Registration,
+): List<WalkWallChoice> {
+    val candidates = if (planes != null && !light && depth) wallCandidates(planes) else null
+    return if (candidates != null)
+        listOf(
+            candidates.combined.choice("Combined", alignment),
+            candidates.surfaces.choice("Surfaces", alignment),
+            candidates.depth.choice("Depth", alignment),
+        )
+    else
+        listOf(
+            WalkWallChoice(
+                "Estimates",
+                estimatedWalls(planes).map {
+                    it.copy(a = alignment.map(it.a), b = alignment.map(it.b))
+                },
+                "",
+            )
+        )
+}
 
 private const val MIN_EXTENT = .1f
 
@@ -61,15 +107,22 @@ internal fun comparisonBounds(
     )
 }
 
+internal enum class ComparisonStatus {
+    READY,
+    SAVING,
+    FAILED,
+}
+
 @Suppress("FunctionNaming")
 @Composable
 internal fun WallComparisonDialog(
     choices: List<WalkWallChoice>,
     route: List<Pt>,
-    saving: Boolean,
+    status: ComparisonStatus,
     onSave: (WalkWallChoice) -> Unit,
     onContinue: () -> Unit,
 ) {
+    val saving = status == ComparisonStatus.SAVING
     var selected by remember(choices) { mutableIntStateOf(0) }
     val candidate = choices[selected]
     val bounds = remember(choices, route) { comparisonBounds(choices, route) }
@@ -92,6 +145,11 @@ internal fun WallComparisonDialog(
                         )
                     }
                 }
+                if (status == ComparisonStatus.FAILED)
+                    Text(
+                        "Could not save walk. Your selection is kept. Check free space and retry.",
+                        color = MaterialTheme.colorScheme.error,
+                    )
                 Text(candidate.sources)
                 if (candidate.walls.isEmpty()) Text("No wall estimates in this option.")
                 if (bounds != null) {
@@ -108,6 +166,7 @@ internal fun WallComparisonDialog(
                 }
                 Text("Dashed lines: wall estimates. Solid line: estimated path. Blank is unknown.")
                 Text("You can save the readings even without walls, then edit estimates later.")
+                Text("Finishing stops any recording. Continuing starts without recording.")
                 if (saving) LinearProgressIndicator(Modifier.fillMaxWidth())
             }
         },
