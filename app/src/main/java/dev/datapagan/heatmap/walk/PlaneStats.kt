@@ -3,7 +3,8 @@ package dev.datapagan.heatmap.walk
 import dev.datapagan.heatmap.Wall
 import java.util.Locale
 
-private const val WINDOW_MS = 30_000L
+private const val WINDOW_SECONDS = 30L
+private const val WINDOW_MS = WINDOW_SECONDS * 1000
 private const val WINDOWS = 20
 
 private fun Double.display() = String.format(Locale.ROOT, "%.1f", this)
@@ -63,12 +64,12 @@ internal class PlaneStats {
                 bins.indices
                     .filter { bins[it].samples > 0 }
                     .joinToString("\n") {
-                        val seconds = it * WINDOW_MS / 1000
+                        val seconds = it * WINDOW_SECONDS
                         val label = if (it == WINDOWS) "$seconds+ s" else "$seconds s"
                         "$label: ${bins[it]}"
                     }
             return "\nVertical planes per sample: ${(tracked / samples).display()} tracked independently " +
                 "(${(short / samples).display()} below height), ${(subsumed / samples).display()} subsumed" +
-                "\n30 s windows\n$rows"
+                "\n$WINDOW_SECONDS s windows\n$rows"
         }
 }
