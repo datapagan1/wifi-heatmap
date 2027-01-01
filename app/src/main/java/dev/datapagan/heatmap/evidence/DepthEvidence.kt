@@ -5,6 +5,7 @@ import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 private const val CELL = .05f
@@ -31,6 +32,8 @@ private const val CELL_MASK = 0xffffffffL
 private const val RANGE_SCALE_SQUARED = 4f
 private const val PATH_STRIDE = 3
 private const val PERCENT = 100L
+private const val CM_PER_METRE = 100f
+private const val AREA_DECIMAL_SCALE = 100f
 
 /** AR X/Z plus height Y, in metres. Only used while integrating a fresh depth image. */
 internal data class EvidencePoint(val x: Float, val y: Float, val z: Float) {
@@ -76,6 +79,8 @@ internal class DepthEvidence(private val limit: Int = MAX_CELLS) {
     private var floorObservations = 0
     private var floorChanges = 0
     private var floorRestarts = 0
+    private var largestRise = 0f
+    private var largestDrop = 0f
     private var finalFloorMismatch = false
     private var saturated = false
     private var frames = 0L
@@ -85,6 +90,16 @@ internal class DepthEvidence(private val limit: Int = MAX_CELLS) {
     private var frameSampled = 0L
     private var frameAccepted = 0L
     private var frameQualified = 0L
+    private var missingPixels = 0L
+    private var lowConfidence = 0L
+    private var invalidRange = 0L
+    private var outsideBand = 0L
+    private var freeOnly = 0L
+    private var frameMissingPixels = 0L
+    private var frameLowConfidence = 0L
+    private var frameInvalidRange = 0L
+    private var frameOutsideBand = 0L
+    private var frameFreeOnly = 0L
     private var errors = 0L
     @Volatile
     var report = "depth evidence: no fresh images"
@@ -106,7 +121,11 @@ internal class DepthEvidence(private val limit: Int = MAX_CELLS) {
             candidate = y
             floorObservations = 1
         } else if (++floorObservations >= FLOOR_OBSERVATIONS) {
-            if (old != null) floorChanges++
+            if (old != null) {
+                floorChanges++
+                largestRise = max(largestRise, y - old)
+                largestDrop = max(largestDrop, old - y)
+            }
             if (old != null && old - y >= FLOOR_RESTART_DROP) {
                 // A much lower sustained plane may be the true floor under a mistaken table.
                 cells.clear()
@@ -127,22 +146,29 @@ internal class DepthEvidence(private val limit: Int = MAX_CELLS) {
         frameSampled++
         val range = origin.range(surface)
         val validRay = origin.inBounds() && surface.inBounds() && range in MIN_RANGE..MAX_RANGE
-        if (!validRay || confidence !in EVIDENCE_MIN_CONFIDENCE..MAX_CONFIDENCE.toInt()) return
+        if (!validRay || confidence !in EVIDENCE_MIN_CONFIDENCE..MAX_CONFIDENCE.toInt()) {
+            if (!validRay) frameInvalidRange++ else frameLowConfidence++
+            return
+        }
         frameQualified++
         val floor = ground
         if (floor == null) return
         frameAccepted++
         val c = confidence / MAX_CONFIDENCE
         val height = surface.y - floor
-        if (height >= 0f && height < BANDS * BAND) {
+        val inBand = height >= 0f && height < BANDS * BAND
+        if (inBand) {
             mark(cell(surface.x), cell(surface.z), (height / BAND).toInt(), weight(c, range))
-        }
-        free(origin, surface, range, c, floor)
+        } else frameOutsideBand++
+        val traversed = free(origin, surface, range, c, floor)
+        if (!inBand && traversed) frameFreeOnly++
     }
 
     /** Invalid/no-measurement pixels count toward the sampled fraction but never carve space. */
-    fun reject(count: Int = 1) {
-        frameSampled += count
+    fun reject(count: Int = 1, lowConfidence: Int = 0) {
+        frameSampled += count + lowConfidence
+        frameMissingPixels += count
+        frameLowConfidence += lowConfidence
     }
 
     private fun mark(x: Int, z: Int, band: Int, w: Float) {
@@ -165,15 +191,17 @@ internal class DepthEvidence(private val limit: Int = MAX_CELLS) {
         range: Float,
         c: Float,
         floor: Float,
-    ) {
+    ): Boolean {
         val tEnd = 1 - (END_MARGIN + RANGE_MARGIN * range) / range
-        if (tEnd <= 0f) return
         val h0 = origin.y - floor
         val dy = surface.y - origin.y
-        val interval = heightInterval(h0, dy, tEnd) ?: return
+        val interval = (if (tEnd <= 0f) null else heightInterval(h0, dy, tEnd)) ?: return false
+        var traversed = false
         trace(origin, surface, interval.first, interval.second) { x, z, t ->
+            traversed = true
             mark(x, z, BANDS, weight(c, range * t))
         }
+        return traversed
     }
 
     fun finishFrame() {
@@ -181,6 +209,11 @@ internal class DepthEvidence(private val limit: Int = MAX_CELLS) {
         sampled += frameSampled
         accepted += frameAccepted
         qualified += frameQualified
+        missingPixels += frameMissingPixels
+        lowConfidence += frameLowConfidence
+        invalidRange += frameInvalidRange
+        outsideBand += frameOutsideBand
+        freeOnly += frameFreeOnly
         for ((key, weights) in frame) {
             if (key !in cells && cells.size >= limit) {
                 saturated = true
@@ -204,10 +237,18 @@ internal class DepthEvidence(private val limit: Int = MAX_CELLS) {
         frameSampled = 0
         frameAccepted = 0
         frameQualified = 0
+        frameMissingPixels = 0
+        frameLowConfidence = 0
+        frameInvalidRange = 0
+        frameOutsideBand = 0
+        frameFreeOnly = 0
     }
 
     private fun updateReport() {
         val percent = if (sampled == 0L) "n/a" else "${qualified * PERCENT / sampled}%"
+        val area = (cells.size * CELL * CELL * AREA_DECIMAL_SCALE).roundToInt() / AREA_DECIMAL_SCALE
+        val rise = (largestRise * CM_PER_METRE).roundToInt()
+        val drop = (largestDrop * CM_PER_METRE).roundToInt()
         report =
             "depth evidence: $frames fresh images · $qualified/$sampled depth pixels qualified ($percent) · " +
                 "$accepted integrated · " +
@@ -216,7 +257,12 @@ internal class DepthEvidence(private val limit: Int = MAX_CELLS) {
                 " · $floorChanges floor changes · $floorRestarts floor restarts" +
                 (if (floorRestarts > 0) " (earlier evidence discarded)" else "") +
                 (if (finalFloorMismatch) " · final floor reference differs" else "") +
-                (if (saturated) " · memory budget reached; evidence partial" else "")
+                (if (saturated) " · memory budget reached; evidence partial" else "") +
+                "\nEvidence-cell area: $area m² (any hit or free, not floor area)" +
+                "\nRejected: $missingPixels no depth · $lowConfidence low confidence · $invalidRange invalid/range" +
+                " · $outsideBand outside hit height (of these $freeOnly free-only rays)" +
+                " · ${qualified - accepted} no stable floor" +
+                "\nLargest floor rise/drop: $rise/$drop cm"
     }
 
     fun snapshot(finalFloor: Float? = null): FloatArray {
