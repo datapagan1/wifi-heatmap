@@ -26,7 +26,8 @@ internal class PlaneStats {
             get() = if (current == 0) 0.0 else metres
 
         override fun toString(): String {
-            return "current low ${minimum.display()} m, peak ${peak.display()} m, empty $empty of $samples" +
+            return "current low ${minimum.display()} m, peak ${peak.display()} m, " +
+                "no current walls $empty of $samples" +
                 "\nLast wall count $current (${currentMetres.display()} m), preview $retained (${metres.display()} m)"
         }
     }
@@ -36,13 +37,21 @@ internal class PlaneStats {
     private var tracked = 0L
     private var subsumed = 0L
     private var short = 0L
+    private var subsumedSamples = 0L
+    private var unavailableSamples = 0L
+    private var interruptions = 0L
+    private var interrupted = false
 
     @Synchronized
-    fun observe(now: Long, vertical: Int, merged: Int, belowHeight: Int, preview: List<Wall>) {
+    fun observe(now: Long, vertical: Int, subsumed: Int?, belowHeight: Int, preview: List<Wall>) {
+        interrupted = false
         if (start == null) start = now
         tracked += vertical
-        subsumed += merged
         short += belowHeight
+        if (subsumed != null) {
+            subsumedSamples++
+            this.subsumed += subsumed
+        } else unavailableSamples++
         val index = ((now - (start ?: now)) / WINDOW_MS).coerceIn(0, WINDOWS.toLong()).toInt()
         val bin = bins[index]
         bin.samples++
@@ -53,6 +62,12 @@ internal class PlaneStats {
         bin.metres = preview.sumOf { (it.b - it.a).length().toDouble() }
         bin.minimum = minOf(bin.minimum, bin.currentMetres)
         bin.peak = maxOf(bin.peak, bin.currentMetres)
+    }
+
+    @Synchronized
+    fun gap() {
+        if (start != null && !interrupted) interruptions++
+        interrupted = true
     }
 
     val report: String
@@ -68,8 +83,16 @@ internal class PlaneStats {
                         val label = if (it == WINDOWS) "$seconds+ s" else "$seconds s"
                         "$label: ${bins[it]}"
                     }
+            val first = bins.indexOfFirst { it.samples > 0 }
+            val last = bins.indexOfLast { it.samples > 0 }
+            val missing = (first..last).count { bins[it].samples == 0L }
+            val merged =
+                if (subsumedSamples == 0L) "unavailable"
+                else "${(subsumed.toDouble() / subsumedSamples).display()} subsumed observations"
             return "\nVertical planes per sample: ${(tracked / samples).display()} tracked independently " +
-                "(${(short / samples).display()} below height), ${(subsumed / samples).display()} subsumed" +
+                "(${(short / samples).display()} below height), $merged" +
+                " ($unavailableSamples unavailable metadata samples)" +
+                "\nObservation interruptions: $interruptions · unobserved windows: $missing" +
                 "\n$WINDOW_SECONDS s windows\n$rows"
         }
 }

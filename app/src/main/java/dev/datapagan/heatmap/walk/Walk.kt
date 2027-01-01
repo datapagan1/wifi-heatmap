@@ -251,6 +251,7 @@ class Walk(
             val changed = field != value
             field = value
             if (changed) {
+                if (!light) planeStats.gap()
                 evidencePath.gap()
                 queueEvent { rawDepthInput.gap() }
                 floorOverlay.invalidate()
@@ -267,6 +268,7 @@ class Walk(
     fun start() {
         if (running) return
         generation++
+        if (!light) planeStats.gap()
         health.resume(SystemClock.elapsedRealtime())
         timing.resume()
         cameraStates.resume()
@@ -348,6 +350,7 @@ class Walk(
             session?.pause()
         } finally {
             imu.stop()
+            if (!light) planeStats.gap()
             evidencePath.gap()
             rawDepthInput.gap()
         }
@@ -422,6 +425,7 @@ class Walk(
             returned = SystemClock.elapsedRealtimeNanos()
             timestamp = frame.timestamp
             if (timestamp == 0L) {
+                if (!light) planeStats.gap()
                 evidencePath.gap()
                 rawDepthInput.gap()
                 floorOverlay.invalidate()
@@ -444,6 +448,7 @@ class Walk(
             if (
                 tracking == TrackingState.TRACKING && now - lastCameraArrival > MAX_TRACKING_AGE_MS
             ) {
+                if (!light) planeStats.gap()
                 if (health.observe("INTERRUPTED", "FROZEN_FRAME", SystemClock.elapsedRealtime())) {
                     postTracking(epoch, unavailable("Waiting for a new camera frame"))
                 }
@@ -454,6 +459,7 @@ class Walk(
             }
             cameraPaused = tracking != TrackingState.TRACKING
             if (cameraPaused || !collecting) {
+                if (!light) planeStats.gap()
                 evidencePath.gap()
                 rawDepthInput.gap()
             }
@@ -479,13 +485,20 @@ class Walk(
             stage = "POSE_OR_GEOMETRY"
             val pose = camera.pose
             if (collecting) {
-                var subsumed = 0
+                var subsumedVertical = 0
+                var subsumedAvailable = true
                 val planes =
                     ar.getAllTrackables(Plane::class.java).filter {
                         val tracked = it.trackingState == TrackingState.TRACKING
-                        val merged = (tracked || !light) && it.subsumedBy != null
-                        if (!light && merged && it.type == Plane.Type.VERTICAL) subsumed++
-                        tracked && !merged
+                        val subsumed = tracked && it.subsumedBy != null
+                        if (!light && subsumed) {
+                            try {
+                                if (it.type == Plane.Type.VERTICAL) subsumedVertical++
+                            } catch (_: RuntimeException) {
+                                subsumedAvailable = false
+                            }
+                        }
+                        tracked && !subsumed
                     }
                 val ground =
                     planes
@@ -517,7 +530,7 @@ class Walk(
                     planeStats.observe(
                         now,
                         vertical.size,
-                        subsumed,
+                        subsumedVertical.takeIf { subsumedAvailable },
                         vertical.size - lines.size,
                         walls,
                     )
@@ -551,6 +564,7 @@ class Walk(
             postTracking(epoch, status)
         } catch (_: Exception) {
             error = true
+            if (!light) planeStats.gap()
             evidencePath.gap()
             rawDepthInput.gap()
             floorOverlay.invalidate()

@@ -19,9 +19,14 @@ class PlaneStatsTest {
         val report = stats.report
         assertTrue(
             report,
-            report.contains("1.0 tracked independently (0.3 below height), 0.7 subsumed"),
+            report.contains(
+                "1.0 tracked independently (0.3 below height), 0.7 subsumed observations"
+            ),
         )
-        assertTrue(report, report.contains("30 s: current low 0.0 m, peak 0.0 m, empty 2 of 2"))
+        assertTrue(
+            report,
+            report.contains("30 s: current low 0.0 m, peak 0.0 m, no current walls 2 of 2"),
+        )
         assertTrue(report, report.endsWith("Last wall count 0 (0.0 m), preview 1 (5.0 m)"))
         assertTrue(report, "123" !in report && "456" !in report)
     }
@@ -33,8 +38,14 @@ class PlaneStatsTest {
         stats.observe(600000, 1, 0, 0, emptyList())
         stats.observe(3600000, 1, 0, 0, preview)
         val report = stats.report
-        assertTrue(report, report.contains("0 s: current low 0.0 m, peak 0.0 m, empty 1 of 1"))
-        assertTrue(report, report.contains("600+ s: current low 0.0 m, peak 5.0 m, empty 1 of 2"))
+        assertTrue(
+            report,
+            report.contains("0 s: current low 0.0 m, peak 0.0 m, no current walls 1 of 1"),
+        )
+        assertTrue(
+            report,
+            report.contains("600+ s: current low 0.0 m, peak 5.0 m, no current walls 1 of 2"),
+        )
     }
 
     @Test
@@ -44,7 +55,26 @@ class PlaneStatsTest {
             stats.observe(1000L * index, count, 0, 0, List(count) { preview.single() })
         }
         val report = stats.report
-        assertTrue(report, report.contains("current low 15.0 m, peak 40.0 m, empty 0 of 3"))
+        assertTrue(
+            report,
+            report.contains("current low 15.0 m, peak 40.0 m, no current walls 0 of 3"),
+        )
         assertTrue(report, report.endsWith("Last wall count 8 (40.0 m), preview 8 (40.0 m)"))
+    }
+
+    @Test
+    fun interruptionAndMissingMetadataDoNotEraseThePreview() {
+        val stats = PlaneStats()
+        stats.observe(1000, 1, 0, 0, preview)
+        stats.gap()
+        stats.gap() // Multiple paused callbacks are one interruption.
+        stats.observe(61_000, 1, null, 0, preview)
+        stats.observe(62_000, 0, 0, 0, preview)
+
+        val report = stats.report
+        assertTrue(report, report.contains("Observation interruptions: 1 · unobserved windows: 1"))
+        assertTrue(report, report.contains("no current walls 1 of 2"))
+        assertTrue(report, report.contains("1 unavailable metadata samples"))
+        assertTrue(report, report.endsWith("Last wall count 0 (0.0 m), preview 1 (5.0 m)"))
     }
 }
