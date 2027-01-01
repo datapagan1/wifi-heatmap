@@ -1,0 +1,442 @@
+package dev.datapagan.heatmap.reconstruction
+
+import dev.datapagan.heatmap.capture.CandidateIndexRow
+import dev.datapagan.heatmap.capture.CandidateSource
+import dev.datapagan.heatmap.capture.CandidateSourceIndex
+import dev.datapagan.heatmap.capture.CaptureDepthKind
+import dev.datapagan.heatmap.capture.CaptureEnd
+import dev.datapagan.heatmap.capture.CaptureTracking
+import dev.datapagan.heatmap.capture.DEPTH_HEADER
+import dev.datapagan.heatmap.capture.POSE_HEADER
+import dev.datapagan.heatmap.capture.candidateObject
+import dev.datapagan.heatmap.capture.candidateText
+import dev.datapagan.heatmap.capture.checkCandidateSourceFingerprints
+import dev.datapagan.heatmap.capture.indexInteger
+import dev.datapagan.heatmap.capture.indexNumber
+import dev.datapagan.heatmap.capture.readCandidateIndexRows
+import dev.datapagan.heatmap.capture.readFingerprintedText
+import dev.datapagan.heatmap.capture.resolveCandidateFile
+import dev.datapagan.heatmap.capture.validateCandidateSourceIndex
+import java.io.File
+import kotlin.math.PI
+import kotlin.math.acos
+import kotlin.math.sqrt
+import kotlinx.serialization.json.Json
+
+private const val CAPTURE_META_BYTES = 16_384
+private const val ROTATION_AXES = 3
+private const val POSE_COLUMNS = 4
+private const val HALF_TURN_DEGREES = 180.0
+private const val LATE_GROUND_WINDOW_NS = 30_000_000_000L
+private const val ROUTE_GAP_NS = 250_000_000L
+private const val ROUTE_STEP_M = .5
+private const val MAX_STRETCH = 999 // Matches the current engine route range check.
+private val TransformFields = listOf("x", "y", "z", "qx", "qy", "qz", "qw")
+
+internal fun CandidateIndexRow.transform(prefix: String): ReplayPose? {
+    if (!hasTransform(prefix)) return null
+    return ReplayPose(
+        TransformFields.map { requireNotNull(indexNumber(get(prefix + it))) }.toDoubleArray()
+    )
+}
+
+private fun CandidateIndexRow.optionalInteger(field: String) =
+    get(field).takeIf { it.isNotEmpty() }?.let(::indexInteger)
+
+private data class LinkedPose(
+    val frameNs: Long?,
+    val elapsedNs: Long,
+    val tracked: Boolean,
+    val camera: ReplayPose?,
+    val anchor: ReplayPose?,
+    val groundY: Double?,
+    var stretch: Int? = null,
+)
+
+private class ReplayRoute {
+    private var last: DoubleArray? = null
+    private var frame = 0L
+    private var elapsed = 0L
+    private var stretch = -1
+    val values = ArrayList<Float>()
+
+    fun gap() {
+        last = null
+    }
+
+    fun add(position: DoubleArray, timestamp: Long, now: Long): Int? {
+        if (timestamp <= frame || now <= elapsed) {
+            gap()
+            return null
+        }
+        val prior = last
+        val continuous =
+            prior != null &&
+                timestamp - frame <= ROUTE_GAP_NS &&
+                now - elapsed <= ROUTE_GAP_NS &&
+                sqrt(
+                    position.indices.sumOf {
+                        (position[it] - prior[it]) * (position[it] - prior[it])
+                    }
+                ) <= ROUTE_STEP_M
+        if (!continuous) stretch++
+        require(stretch < MAX_STRETCH) { "Too many route stretches for this engine" }
+        values.add(stretch.toFloat())
+        values.add(position[0].toFloat())
+        values.add(position[2].toFloat())
+        last = position
+        frame = timestamp
+        elapsed = now
+        return stretch
+    }
+}
+
+/** Limits apply to in-memory index and working frame, not the size of the stored recording. */
+internal data class ReplayBudget(val maxIndexRecords: Int, val maxFrameWorkingBytes: Long) {
+    init {
+        require(maxIndexRecords > 0 && maxFrameWorkingBytes > 0)
+    }
+}
+
+/** Cached observed floor candidates, not an independently established floor. */
+internal data class FloorObservations(
+    val lastY: Double,
+    val minY: Double,
+    val maxY: Double,
+    val lastElapsedNs: Long,
+    val lateMinY: Double,
+    val lateMaxY: Double,
+)
+
+internal data class ReplayExclusions(
+    val noPose: Long,
+    val noAnchor: Long,
+    val nonfresh: Long,
+    val thinned: Long = 0,
+    val invalidRoute: Long = 0,
+)
+
+/** Development-only frame selection; the source itself is never thinned or modified. */
+internal data class ReplaySampling(
+    val translationMetres: Double,
+    val rotationDegrees: Double? = null,
+) {
+    init {
+        require(translationMetres.isFinite() && translationMetres > 0)
+        require(
+            rotationDegrees == null ||
+                (rotationDegrees.isFinite() &&
+                    rotationDegrees > 0 &&
+                    rotationDegrees <= HALF_TURN_DEGREES)
+        )
+    }
+}
+
+internal data class KeptView(val stretch: Int, val position: DoubleArray, val matrix: FloatArray)
+
+internal fun KeptView.differs(other: KeptView, policy: ReplaySampling): Boolean {
+    if (stretch != other.stretch) return true
+    val distance =
+        sqrt(
+            position.indices.sumOf {
+                (position[it] - other.position[it]) * (position[it] - other.position[it])
+            }
+        )
+    // Trace of the relative proper rotation, independent of quaternion sign.
+    val trace =
+        (0 until ROTATION_AXES).sumOf { row ->
+            (0 until ROTATION_AXES).sumOf { col ->
+                (matrix[row * POSE_COLUMNS + col] * other.matrix[row * POSE_COLUMNS + col])
+                    .toDouble()
+            }
+        }
+    val angle = acos(((trace - 1) / 2).coerceIn(-1.0, 1.0)) * HALF_TURN_DEGREES / PI
+    return distance >= policy.translationMetres ||
+        (policy.rotationDegrees?.let { angle >= it } ?: false)
+}
+
+internal data class ReplayFrame(
+    val id: Long,
+    val payload: ReplayDepth,
+    val anchorToCamera: FloatArray,
+)
+
+/**
+ * The caller supplies verified source identity and an explicitly validated constant floor in the
+ * selected gravity-aligned frame. No pose corrections or automatic floor inference occur here.
+ */
+internal data class ReplayMetadata(
+    val exclusions: ReplayExclusions,
+    val basis: ReplayBasis,
+    val floorObservations: FloorObservations?,
+    val sampling: ReplaySampling?,
+)
+
+internal class MeasuredReplayIndex(
+    val source: CandidateSource,
+    val root: File,
+    private val descriptors: List<ReplayFrame>,
+    private val route: FloatArray,
+    private val budget: ReplayBudget,
+    val metadata: ReplayMetadata,
+) {
+    private val depthModified = resolveCandidateFile(root, "depth.bin").lastModified()
+
+    val frameCount
+        get() = descriptors.size
+
+    /** [floorY] must be explicitly validated by the runner for this exact level frame. */
+    fun engineInput(floorY: Float, checkpoint: () -> Unit): EngineInput {
+        require(floorY.isFinite()) { "No validated floor height" }
+        return EngineInput({ frames(checkpoint) }, floorY, route.copyOf())
+    }
+
+    private fun frames(checkpoint: () -> Unit): Sequence<DepthFrame> = sequence {
+        val payload = resolveCandidateFile(root, "depth.bin")
+        val expectedBytes = source.files.getValue("depth.bin").bytes
+        require(payload.length() == expectedBytes && payload.lastModified() == depthModified) {
+            "Depth payload changed since indexing"
+        }
+        for (frame in descriptors) {
+            checkpoint()
+            yield(frame.payload.read(payload, frame.anchorToCamera, budget.maxFrameWorkingBytes))
+        }
+        require(payload.length() == expectedBytes && payload.lastModified() == depthModified) {
+            "Depth payload changed during replay"
+        }
+        // Runner must verify full source fingerprints after both passes, before publication.
+    }
+
+    fun verify(checkpoint: () -> Unit) = verifyReplaySource(source, root, checkpoint)
+}
+
+/**
+ * The immutable capture is checked before reading the fingerprinted indices. One fixed segment
+ * levelling rotation preserves original anchor-relative geometry.
+ */
+@Suppress("LongParameterList") // Explicit source, budget, optional policy and cancellation.
+internal fun readMeasuredReplayIndex(
+    root: File,
+    source: CandidateSource,
+    kind: CaptureDepthKind,
+    budget: ReplayBudget,
+    sampling: ReplaySampling? = null,
+    checkpoint: () -> Unit = {},
+): MeasuredReplayIndex {
+    val stream = if (kind == CaptureDepthKind.RAW) "raw_depth" else "smoothed_depth"
+    require(
+        source.captureComplete && source.segment >= 0 && source.inputs == listOf("poses", stream)
+    ) {
+        "Select one completed metric capture and depth source"
+    }
+    verifyReplaySource(source, root, checkpoint)
+    require(
+        validateCandidateSourceIndex(root, source, checkpoint) ==
+            CandidateSourceIndex.MATCHED_COMPLETE_INDEX
+    )
+    val completion =
+        Json.parseToJsonElement(
+                readFingerprintedText(
+                    root,
+                    "complete.json",
+                    source.files.getValue("complete.json"),
+                    CAPTURE_META_BYTES,
+                    checkpoint,
+                )
+            )
+            .candidateObject()
+    require(completion.candidateText("reason") == CaptureEnd.STOPPED.name) {
+        "Only normally stopped recordings are supported"
+    }
+    val builder = ReplayIndexBuilder(root, source, kind, budget, sampling)
+    builder.readPoses(checkpoint)
+    builder.readDepth(checkpoint)
+    return builder.finish()
+}
+
+private fun verifyReplaySource(source: CandidateSource, root: File, checkpoint: () -> Unit) {
+    checkCandidateSourceFingerprints(source, root, source.segment, checkpoint)
+    require(root.listFiles()?.map { it.name }?.toSet() == source.files.keys) {
+        "Unknown capture source files"
+    }
+}
+
+private class ReplayIndexBuilder(
+    private val root: File,
+    private val source: CandidateSource,
+    private val kind: CaptureDepthKind,
+    private val budget: ReplayBudget,
+    private val sampling: ReplaySampling?,
+) {
+    private val poses = LinkedHashMap<Long, LinkedPose>()
+    private lateinit var basis: ReplayBasis
+    private val route = ReplayRoute()
+    private val depth = ArrayList<ReplayFrame>()
+    private var lastStamp = 0L
+    private var offset = 0L
+    private var noPose = 0L
+    private var noAnchor = 0L
+    private var nonfresh = 0L
+    private var thinned = 0L
+    private var invalidRoute = 0L
+    private var kept: KeptView? = null
+    private val payloadSize = source.files.getValue("depth.bin").bytes
+
+    private fun budgetCheck() {
+        require(poses.size.toLong() + depth.size < budget.maxIndexRecords) {
+            "Replay metadata exceeds working memory budget"
+        }
+    }
+
+    fun readPoses(checkpoint: () -> Unit) {
+        readCandidateIndexRows(
+            resolveCandidateFile(root, "poses.csv"),
+            POSE_HEADER,
+            source.files.getValue("poses.csv"),
+            checkpoint,
+        ) { row ->
+            if (row.integer("segment") == source.segment) addPose(row)
+        }
+        basis =
+            ReplayBasis.fromAnchors(poses.values.mapNotNull { if (it.tracked) it.anchor else null })
+        var previousId = -1L
+        for ((id, pose) in poses) {
+            checkpoint()
+            if (id != previousId + 1) route.gap()
+            previousId = id
+            val timestamp = pose.frameNs?.takeIf { it > 0 }
+            if (pose.tracked && pose.anchor != null && timestamp != null) {
+                pose.stretch =
+                    route.add(
+                        basis.level(requireNotNull(pose.camera).positionIn(pose.anchor)),
+                        timestamp,
+                        pose.elapsedNs,
+                    )
+            } else route.gap()
+        }
+    }
+
+    private fun addPose(row: CandidateIndexRow) {
+        budgetCheck()
+        val tracked = row["tracking"] == CaptureTracking.TRACKING.name
+        poses[row.integer("id")] =
+            LinkedPose(
+                row.optionalInteger("frame_ns"),
+                row.integer("elapsed_ns"),
+                tracked,
+                row.transform(""),
+                row.transform("anchor_"),
+                indexNumber(row["ground_y_m"]),
+            )
+    }
+
+    fun readDepth(checkpoint: () -> Unit) {
+        readCandidateIndexRows(
+            resolveCandidateFile(root, "depth.csv"),
+            DEPTH_HEADER,
+            source.files.getValue("depth.csv"),
+            checkpoint,
+        ) { row ->
+            val raw = CaptureDepthKind.valueOf(row["kind"]) == CaptureDepthKind.RAW
+            val record =
+                ReplayDepth(
+                    Math.toIntExact(row.integer("width")),
+                    Math.toIntExact(row.integer("height")),
+                    raw,
+                    row.integer("offset"),
+                    row.integer("depth_bytes"),
+                    row.integer("confidence_bytes"),
+                    listOf("fx", "fy", "cx", "cy")
+                        .map { requireNotNull(indexNumber(row[it])).toFloat() }
+                        .toFloatArray(),
+                )
+            require(record.offset == offset && record.end <= payloadSize) {
+                "Invalid depth payload extent"
+            }
+            offset = record.end
+            if (row.integer("segment") == source.segment && raw == (kind == CaptureDepthKind.RAW))
+                addDepth(row, record)
+        }
+        require(offset == payloadSize) { "Unindexed depth payload bytes" }
+    }
+
+    private fun linkedPose(row: CandidateIndexRow): LinkedPose? {
+        val link = row.optionalInteger("pose_id") ?: return null
+        val pose = requireNotNull(poses[link]) { "Depth pose is not in the selected segment" }
+        require(
+            pose.tracked &&
+                pose.camera != null &&
+                pose.frameNs == row.integer("frame_ns") &&
+                row.integer("frame_ns") > 0
+        ) {
+            "Depth frame does not match pose"
+        }
+        return pose
+    }
+
+    private fun addDepth(row: CandidateIndexRow, record: ReplayDepth) {
+        val pose = linkedPose(row) // Even stale linked rows must agree with the native index.
+        val stamp = row.integer("depth_ns")
+        if (stamp <= lastStamp) {
+            nonfresh++
+            return
+        }
+        // First-seen image without a pose cannot become fresh on its later reprojection.
+        lastStamp = stamp
+        if (pose == null) noPose++
+        else if (pose.anchor == null) noAnchor++
+        else if (pose.stretch == null) invalidRoute++
+        else {
+            val stretch = requireNotNull(pose.stretch)
+            val camera = requireNotNull(pose.camera)
+            val matrix = camera.anchorToPinhole(pose.anchor, basis)
+            val view = KeptView(stretch, basis.level(camera.positionIn(pose.anchor)), matrix)
+            val prior = kept
+            if (sampling != null && prior != null && !view.differs(prior, sampling)) {
+                thinned++
+                return
+            }
+            kept = view
+            budgetCheck()
+            depth.add(ReplayFrame(row.integer("id"), record, matrix))
+        }
+    }
+
+    private fun floorObservations(): FloorObservations? {
+        val observations =
+            poses.values.mapNotNull { pose ->
+                val ground = pose.groundY
+                if (pose.tracked && pose.anchor != null && ground != null)
+                    pose.elapsedNs to pose.anchor.floorOffset(ground)
+                else null
+            }
+        val last = observations.lastOrNull() ?: return null
+        // Descriptive last 30 seconds; ground observations remain cached estimates.
+        val late = observations.filter { it.first >= last.first - LATE_GROUND_WINDOW_NS }
+        return FloorObservations(
+            last.second,
+            observations.minOf { it.second },
+            observations.maxOf { it.second },
+            last.first,
+            late.minOf { it.second },
+            late.maxOf { it.second },
+        )
+    }
+
+    fun finish(): MeasuredReplayIndex {
+        require(depth.isNotEmpty()) { "No fresh registered depth in the selected source" }
+        return MeasuredReplayIndex(
+            source,
+            root,
+            depth.toList(),
+            route.values.toFloatArray(),
+            budget,
+            ReplayMetadata(
+                ReplayExclusions(noPose, noAnchor, nonfresh, thinned, invalidRoute),
+                basis,
+                floorObservations(),
+                sampling,
+            ),
+        )
+    }
+}

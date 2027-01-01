@@ -12,7 +12,7 @@ private const val BYTE_MASK = 0xff
 private fun attributes(file: File) =
     Files.readAttributes(file.toPath(), BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
 
-private fun fileDigest(file: File, checkpoint: () -> Unit): CandidateDigest {
+internal fun fileDigest(file: File, checkpoint: () -> Unit): CandidateDigest {
     val before = attributes(file)
     require(before.isRegularFile) { "Not a regular local file" }
     val digest = MessageDigest.getInstance("SHA-256")
@@ -127,6 +127,7 @@ internal fun checkCandidateFingerprints(
     val resultPath = packageRoot.canonicalFile.toPath()
     require(!sourcePath.startsWith(resultPath) && !resultPath.startsWith(sourcePath))
     checkCandidateSourceFingerprints(manifest.source, source, expectedSegment, checkpoint)
+    checkCandidateCoordinateFrame(source, manifest, checkpoint)
     val expectedPaths = manifest.artifacts.map { it.path }.toSet() + "reconstruction.json"
     require(packagePaths(packageRoot, expectedPaths, checkpoint) == expectedPaths) {
         "Package file set differs"

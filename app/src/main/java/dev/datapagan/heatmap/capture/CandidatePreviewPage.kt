@@ -114,7 +114,12 @@ internal fun CandidatePlanContent(value: CandidatePlanRead.FingerprintChecked) {
         if (artifact.evidence == "learned_assisted") "Learned-assisted geometry"
         else "Measured-source geometry; reconstructed, not confirmed walls."
     )
-    Text("Pose basis: " + manifest.result.poseBasis + " · anchor-relative metres")
+    Text(
+        "Pose basis: " +
+            manifest.result.poseBasis +
+            if (manifest.result.coordinateFrame == null) " · anchor-relative metres"
+            else " · gravity-aligned anchor-relative metres"
+    )
     Text(
         if (value.sourceIndex == CandidateSourceIndex.RECOVERED_UNVERIFIED)
             "Recovered source: selected indices are unverified."
@@ -133,7 +138,7 @@ internal fun CandidatePlanContent(value: CandidatePlanRead.FingerprintChecked) {
                 bounds.depth,
             )
         )
-        CandidatePlanDrawing(value.plan, bounds)
+        CandidatePlanDrawing(value.plan, bounds, manifest.result.coordinateFrame != null)
     }
     Text(
         "Dashed walls: estimated (" +
@@ -217,14 +222,22 @@ private fun CandidateProjection.path(spans: List<CandidateSpan>) =
 
 @Suppress("FunctionNaming")
 @Composable
-private fun CandidatePlanDrawing(plan: CandidatePlan, bounds: CandidatePreviewBounds) {
+private fun CandidatePlanDrawing(
+    plan: CandidatePlan,
+    bounds: CandidatePreviewBounds,
+    levelled: Boolean,
+) {
     val walls = MaterialTheme.colorScheme.onSurface
     val doors = MaterialTheme.colorScheme.primary
     Canvas(
         Modifier.fillMaxWidth()
             .aspectRatio(1f)
             .padding(12.dp)
-            .semantics { contentDescription = "Estimated plan in anchor X/Z coordinates" }
+            .semantics {
+                contentDescription =
+                    if (levelled) "Estimated plan in gravity-aligned anchor X/Z coordinates"
+                    else "Estimated plan in anchor X/Z coordinates"
+            }
             .drawWithCache {
                 val projection = bounds.projection(size.width.toDouble(), size.height.toDouble())
                 val wallPath = projection?.path(plan.walls) ?: Path()
@@ -252,7 +265,11 @@ internal fun CandidateAcceptanceAction(
     save: () -> Unit,
 ) {
     if (!value.canCopy()) {
-        Text("This candidate cannot be saved as an editable floor.")
+        Text(
+            if (value.manifest.result.comparisonOnly)
+                "Comparison only: this experimental geometry is not ready to save as an editable floor."
+            else "This candidate cannot be saved as an editable floor."
+        )
         return
     }
     var confirm by remember(value) { mutableStateOf(false) }

@@ -9,7 +9,7 @@ import shutil
 import struct
 from pathlib import Path
 
-from tools.capture.depth_replay import depth_replay, pinhole_transforms
+from tools.capture.depth_replay import depth_replay, pinhole_transforms, rotate
 from tools.capture.reader import POSE_FIELDS, integer, read_capture, rows, transform
 from tools.reconstruction.artifact import create_manifest, source_identity, verify_manifest
 from tools.reconstruction.tsdf import TSDF, read_replay_frame, write_ply
@@ -19,6 +19,21 @@ from tools.reconstruction.wall_proposals import proposals
 # edge across unknown space. These thresholds do not estimate true motion.
 ROUTE_GAP_NS = 250_000_000
 ROUTE_STEP_M = 0.5
+MAX_TILT_DEGREES = 1.0
+
+
+def refuse_tilt(source, segment, summary):
+    """The app's anchor keeps the tilt the phone had when the recording began, and a floor height
+    means nothing in tilted axes. Only the app levels them (#410). Every pose counts, also those
+    that no route uses, because a picture may."""
+    for row in itertools.islice(
+        rows(source / "poses.csv", POSE_FIELDS, summary["complete"]), summary["pose_count"]
+    ):
+        anchor = transform(row, "anchor_")
+        if integer(row, "segment") != segment or anchor is None:
+            continue
+        if rotate(anchor[3:], (0, 1, 0))[1] < math.cos(math.radians(MAX_TILT_DEGREES)):
+            raise ValueError("The recording's axes are tilted. Level them first, see #410")
 
 
 def tracked_stretches(source, segment, summary):
@@ -100,6 +115,7 @@ def reconstruct(
     inputs = ["raw_depth" if kind == "RAW" else "smoothed_depth"]
     identity = source_identity(source, segment, inputs)
     summary = read_capture(source)
+    refuse_tilt(source, segment, summary)
     grid = TSDF(bounds[:3], bounds[3:], voxel, truncation)
     ids = hashlib.sha256()
     first = last = None

@@ -1,6 +1,8 @@
 package dev.datapagan.heatmap.capture
 
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.LinkOption
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 
@@ -115,6 +117,42 @@ private val IndexSpecs =
         IndexSpec("planes.csv", PLANE_HEADER, "planes", null),
     )
 
+private fun captureEntries(root: File): List<File> {
+    require(Files.isDirectory(root.toPath(), LinkOption.NOFOLLOW_LINKS)) { "Invalid local capture" }
+    return requireNotNull(root.listFiles()).toList().also { entries ->
+        require(entries.all { it.name in CandidateSourceNames }) { "Unknown capture source files" }
+    }
+}
+
+/** Verify and derive complete capture identity for the local reconstruction runner. */
+internal fun deriveCompleteCandidateSource(
+    root: File,
+    segment: Long,
+    inputs: List<String>,
+    checkpoint: () -> Unit = {},
+): CandidateSource {
+    require(
+        segment >= 0 &&
+            inputs == inputs.distinct().sorted() &&
+            inputs.size > 1 &&
+            "poses" in inputs &&
+            CandidateInputNames.containsAll(inputs)
+    )
+    val files = captureEntries(root).associate { it.name to fileDigest(it, checkpoint) }
+    require("complete.json" in files) { "Recording is not complete" }
+    val stub =
+        CandidateSource(segment, true, inputs, CandidateInputNames.associateWith { 0L }, files)
+    val source = stub.copy(observations = observedSourceCounts(root, stub, checkpoint))
+    require(inputs.all { source.observations.getValue(it) > 0 }) {
+        "Selected segment lacks required inputs"
+    }
+    checkCandidateSourceFingerprints(source, root, segment, checkpoint)
+    require(captureEntries(root).map { it.name }.toSet() == files.keys) {
+        "Capture file set changed"
+    }
+    return source
+}
+
 /**
  * Compare actual complete native indices against the selected candidate segment and marker totals.
  */
@@ -124,6 +162,17 @@ internal fun validateCandidateSourceIndex(
     checkpoint: () -> Unit = {},
 ): CandidateSourceIndex {
     if (!source.captureComplete) return CandidateSourceIndex.RECOVERED_UNVERIFIED
+    require(observedSourceCounts(root, source, checkpoint) == source.observations) {
+        "Selected segment observations differ"
+    }
+    return CandidateSourceIndex.MATCHED_COMPLETE_INDEX
+}
+
+private fun observedSourceCounts(
+    root: File,
+    source: CandidateSource,
+    checkpoint: () -> Unit,
+): Map<String, Long> {
     val meta = metadata(root, source, checkpoint)
     val selected = SelectedIndex(source, meta.streams)
     source.inputs.forEach(selected::enabled)
@@ -156,6 +205,5 @@ internal fun validateCandidateSourceIndex(
                     .candidateInteger(spec.stream)
         require(markerCount == count) { "Capture index completion mismatch" }
     }
-    require(selected.counts == source.observations) { "Selected segment observations differ" }
-    return CandidateSourceIndex.MATCHED_COMPLETE_INDEX
+    return selected.counts.toMap()
 }
