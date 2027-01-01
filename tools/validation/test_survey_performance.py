@@ -13,9 +13,23 @@ class TestPerformance(unittest.TestCase):
         result = battery("  level: 50\n  scale: 100\n  temperature: 326\n  USB powered: false\n")
         self.assertEqual(result["battery_pct"], 50)
         self.assertEqual(result["battery_temp_c"], 32.6)
-        self.assertFalse(result["powered"])
+        self.assertIsNone(result["powered"])
         self.assertIsNone(result["charge_counter_uah"])
         self.assertTrue(all(v is None for v in battery("Permission denial").values()))
+
+    def test_powered_requires_complete_power_state(self):
+        all_off = "AC powered: false\nUSB powered: false\nWireless powered: false"
+        self.assertIs(battery(all_off)["powered"], False)
+        self.assertTrue(battery(all_off + "\nDock powered: true")["powered"])
+        self.assertIsNone(battery(all_off + "\nDock powered: unknown")["powered"])
+
+    def test_battery_metrics_are_unavailable_when_updates_are_stopped(self):
+        text = (
+            "level: 50\nscale: 100\ntemperature: 300\nCharge counter: 4000\n"
+            "AC powered: false\nUSB powered: false\nWireless powered: false\n"
+            "(UPDATES STOPPED -- use dumpsys battery reset to restart)"
+        )
+        self.assertTrue(all(value is None for value in battery(text).values()))
 
     def test_aggregate_fields_do_not_copy_raw_input(self):
         sample = metrics(
