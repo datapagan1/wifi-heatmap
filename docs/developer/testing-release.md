@@ -78,9 +78,12 @@ personal debug key.
    Choose a strong backup passphrase, not the public debug password. Store that passphrase
    separately in a secure password manager. The encrypted `.p12.gpg` file is visible in Downloads;
    never put the unencrypted PKCS12, private PEM or Base64 secret in shared storage.
-   Verify the encrypted copy decrypts to the same file before relying on it:
+   Verify the encrypted copy decrypts to the same file before relying on it. Wait for any
+   other GnuPG operations to finish, then stop gpg-agent so it forgets cached passphrases.
+   Enter the backup passphrase from your password manager when prompted, not from memory:
 
    ```sh
+   gpgconf --kill gpg-agent
    set -o pipefail
    sha256sum wifi-internal-test.p12
    gpg -d ~/storage/downloads/wifi-internal-test.p12.gpg | sha256sum
@@ -110,7 +113,7 @@ personal debug key.
    source control or logs. Neither reviewer needs to see this value.
 4. Under **Settings → Secrets and variables → Actions → Variables**, add repository variable
    `DEBUG_CERT_SHA256` = the public digest only after environment restrictions and secret are in
-   place. This single variable enables the job; if unset/empty, it is skipped. If present but
+   place. This must be a **repository variable**, not a secret or environment variable. If it is only set in those other locations, the job is skipped; an unset/empty repository variable has the same effect. If present but
    malformed, or the key is missing/invalid/mismatched, signing fails instead of falling back to
    a temporary key. The standard `debug-apk` remains available, signed with a temporary key.
 
