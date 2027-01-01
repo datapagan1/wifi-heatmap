@@ -135,7 +135,12 @@ includes elapsed time so far. These are observed app states, not proof of unseen
   capture limit). Gap durations are between observed admissions within the same contiguous
   eligible interval, with initial/no-image and tail durations separate; pauses, tracking loss or
   stale callbacks split intervals. Estimated horizontal travel in the longest interval is computed
-  locally from successive observed poses, not measured distance or precise drift. No coordinates
+  locally using steps of at least 5 cm from the last counted point, not measured distance or precise drift.
+  Time beyond one second since admission (or segment start) is counted in milliseconds, with
+  time within that second as a comparator. Motion classified from roughly one-second windows:
+  moving ≥20 cm horizontal net displacement; otherwise turning ≥20° horizontal camera yaw;
+  otherwise still. Partial windows or unavailable yaw/position are unknown unless movement is
+  established. These are diagnostic estimates, not measured movement or sensor availability. No coordinates
   or raw images are included in these counts.
   Evidence-cell area counts unique 5 cm X/Z cells with any hit or free-space evidence, not actual
   room/floor area or completeness. Report rejected depth pixels, invalid/range, low confidence,

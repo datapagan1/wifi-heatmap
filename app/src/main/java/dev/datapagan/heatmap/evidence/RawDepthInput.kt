@@ -6,7 +6,9 @@ import com.google.ar.core.Frame
 import com.google.ar.core.Pose
 import com.google.ar.core.exceptions.NotYetAvailableException
 import dev.datapagan.heatmap.capture.depthIntrinsics
+import kotlin.math.atan2
 import kotlin.math.ceil
+import kotlin.math.hypot
 import kotlin.math.sqrt
 
 private const val EVIDENCE_INTERVAL_MS = 350L
@@ -17,6 +19,8 @@ private const val PIXEL_CENTRE = .5f
 private const val AXES = 3
 private const val RAY_STRIDE = 4
 private const val NS_PER_MS = 1_000_000
+private const val MIN_HORIZONTAL_AXIS = .1
+private const val DEGREES_PER_RADIAN = 180.0 / Math.PI
 
 /** One fresh depth image's sampled world-space endpoints. Never persisted; processing is local. */
 internal class EvidenceFrame(
@@ -121,12 +125,17 @@ internal class RawDepthInput {
     @Volatile private var ground: Float? = null
     @Volatile private var busySkips = 0L
     @Volatile private var intervalSkips = 0L
+    /** Snapshot at the last eligible callback; any admitted wall-depth source resets it. */
+    @Volatile
+    var depthAgeMs: Long? = null
+        private set
 
     val report
         get() =
             "$raw\n$smoothed\nDepth worker: $busySkips busy skips · $intervalSkips interval skips"
 
     fun gap(resetThrottle: Boolean = false) {
+        depthAgeMs = null
         raw.acquisition.gap()
         smoothed.acquisition.gap()
         if (resetThrottle) lastCapture = 0
@@ -137,8 +146,15 @@ internal class RawDepthInput {
     }
 
     fun capture(frame: Frame, camera: Camera, pose: Pose, now: Long): Boolean {
-        raw.acquisition.observe(now, pose.tx(), pose.tz())
-        smoothed.acquisition.observe(now, pose.tx(), pose.tz())
+        val axis = pose.zAxis
+        val yaw =
+            if (hypot(axis[0].toDouble(), axis[2].toDouble()) >= MIN_HORIZONTAL_AXIS)
+                (atan2(axis[0].toDouble(), axis[2].toDouble()) * DEGREES_PER_RADIAN).toFloat()
+            else Float.NaN
+        raw.acquisition.observe(now, pose.tx(), pose.tz(), yaw)
+        smoothed.acquisition.observe(now, pose.tx(), pose.tz(), yaw)
+        depthAgeMs =
+            listOfNotNull(raw.acquisition.ageMs(), smoothed.acquisition.ageMs()).minOrNull()
         if (!canCapture(now)) return false
         val inputs =
             listOfNotNull(
@@ -171,6 +187,7 @@ internal class RawDepthInput {
         if (accepted) {
             for ((source, stamp, _) in inputs) source.used(stamp, frameTimestamp, now)
             lastCapture = now
+            depthAgeMs = 0
         } else {
             busySkips++
             for ((source, _, _) in inputs) source.declined()
