@@ -1,18 +1,28 @@
 """Walls and doorways before and after revisit correction in rendered homes (#239).
 
-Each home gets several copies of its true path with drift as measured once on the TUM
-development recording. Recognizer, graph and wall step see only pictures, measured depth
-and the drifted path. The truth makes the drift, places the plan and scores.
+Each home gets ten copies of its true path with drift as measured once on the TUM
+development recording. `predict` lets recognizer and graph see only pictures, measured
+depth and the drifted path, and writes everything they return. `score` takes that file by
+its published hash and only then compares it with the truth.
 """
 
 import argparse
 import hashlib
 import json
+import math
 from concurrent.futures import ProcessPoolExecutor
 from functools import partial
 from pathlib import Path
 
-from tools.evaluation import fixture, plan_score, revisit_verdict, revisit_walls
+from tools.evaluation import (
+    fixture,
+    homes,
+    plan_score,
+    revisit_score,
+    revisit_verdict,
+    revisit_walls,
+    rgbd_dev_score,
+)
 from tools.reconstruction import observed_walls, revisit, revisit_graph, rgbd_export
 from tools.reconstruction.stereo_vo import rigid
 
@@ -22,7 +32,30 @@ SCALES = revisit_graph.Scales(
 # The part of the drift that always points the same way, per second: metres, then radians.
 MEAN = (0.00792, -0.0013, 0.00134, -0.00447, -0.0036, -0.00613)
 GAP_NS = 1_000_000_000
-FIRST_SEED = 1000
+SEEDS = range(1000, 1010)
+RENDERED = dict(
+    width=640,
+    height=480,
+    furnished=True,
+    textured=True,
+    flat=False,
+    texture_profile="material",
+    illumination_profile="directional",
+    sampling_profile="distributed",
+)
+
+
+def roster(split):
+    """Every home of a split and whether it is a stress home, which has no true return."""
+    ordinary, twins, random = {
+        "development": (11000, 12000, 12100),
+        "heldout": (47000, 48000, 48100),
+    }[split]
+    return (
+        {f"random-{ordinary + n}": False for n in range(6)}
+        | {f"twins-{twins + n}": True for n in range(3)}
+        | {f"random-{random + n}": True for n in range(3)}
+    )
 
 
 def drift(truth, seed):
@@ -39,7 +72,7 @@ def drift(truth, seed):
     return [pose.tolist() for pose in path]
 
 
-def read_home(directory):
+def read_home(directory, stress):
     """Manifest, gray pictures, measured depth in metres and one hash over all of them."""
     import cv2
     import numpy as np
@@ -52,6 +85,11 @@ def read_home(directory):
         return data
 
     home = json.loads(load("fixture.json"))
+    expected = RENDERED | dict(
+        layout=directory.name, camera_profile="walking" if stress else "walking-revisit"
+    )
+    if any(home[key] != value for key, value in expected.items()):
+        raise ValueError("Home differs from the roster or the agreed rendering")
     if [row["elapsed_ns"] for row in home["frames"]] != [
         n * GAP_NS for n in range(len(home["frames"]))
     ]:
@@ -61,40 +99,83 @@ def read_home(directory):
         gray = cv2.imdecode(np.frombuffer(load(row["files"]["rgb"]), np.uint8), 0)
         depth = np.frombuffer(load(row["files"]["sparse"]), "<u2").reshape(gray.shape) / 1000
         pictures.append((gray, depth, row["intrinsics"]))
-    return home, pictures, digest.hexdigest()
+    world = [rigid(row["camera_to_anchor"]) for row in home["frames"]]
+    times = [GAP_NS * (n + 1) for n in range(len(world))]
+    return home, pictures, world, times, digest.hexdigest()
 
 
-def walk_verdict(revisits, walls, unchanged, stress):
-    """A stress home has no true return, so nothing may be applied there."""
-    false = revisits["accepted"]["false"]
-    return dict(
-        false_accepted=false,
-        applied=sum(revisits["applied"].values()),
-        unchanged=unchanged,
-        passed=not false and (unchanged if stress else walls["harm_passed"]),
-    )
-
-
-def evaluate(directory, seeds):
-    """One row per drift seed for one home."""
+def predict_home(root, item):
+    """What recognizer and graph return for every drift seed of one home."""
     import cv2
 
     cv2.setNumThreads(1)
-    home, pictures, digest = read_home(directory)
-    world = [rigid(row["camera_to_anchor"]) for row in home["frames"]]
-    times = [GAP_NS * (n + 1) for n in range(len(world))]
-    keys = [dict(target_ns=t, rgb_ns=t) for t in times]
+    layout, stress = item
+    home, pictures, world, times, digest = read_home(root / layout, stress)
     frames = [
         revisit.frame(g, z, [[c["fx"], 0, c["cx"]], [0, c["fy"], c["cy"]], [0, 0, 1]])
         for g, z, c in pictures
     ]
-    stress, rows = home["camera_profile"] != "walking-revisit", []
-    for seed in range(FIRST_SEED, FIRST_SEED + seeds):
+    rows = []
+    for seed in SEEDS:
         path = drift(world, [home["geometry_seed"], seed])
         found = revisit.recognize(frames, times, path)
         graph = revisit_graph.solve_graph(path, times, found["pairs"], SCALES)
-        revisits = revisit_verdict.score_revisits(
-            keys, found["pairs"], dict(zip(times, world)).get, graph["selected"]
+        rows.append(
+            dict(
+                layout=layout,
+                seed=seed,
+                input_sha256=digest,
+                baseline=path,
+                recognition=found,
+                graph=graph,
+            )
+        )
+    return rows
+
+
+def limits(score, walls):
+    """Every agreed limit, for RMS over the 2 m pieces and, stricter, for each piece."""
+    harm, pieces = score["absolute_harm"], score["fixed_reference_arc_pieces"]
+    position, endpoint = harm["position_m"] or {}, harm["endpoint"] or {}
+
+    def within(value, limit):
+        return value is not None and value <= limit
+
+    accepted = score["revisit_verdict"]["accepted"]
+    result = dict(
+        no_false_match=accepted["false"] == accepted["unscored"] == 0,
+        endpoint=within(endpoint.get("translation_m"), 0.05),
+        rms=within(position.get("rms"), 0.02),
+        p95=within(position.get("p95"), 0.05),
+        maximum=within(position.get("maximum"), 0.05),
+        walls_and_doors=walls["harm_passed"],
+    )
+    for name, key in (("pieces_rms", "rms_harm"), ("each_piece", "max_piece_harm")):
+        result[name] = within(pieces["translation_m"][key], 0.01) and within(
+            pieces["rotation_deg"][key], 0.5
+        )
+    return result
+
+
+def score_home(root, rows, item):
+    layout, stress = item
+    home, pictures, world, times, digest = read_home(root / layout, stress)
+    keys, truth = [dict(target_ns=t, rgb_ns=t) for t in times], dict(zip(times, world))
+    result = []
+    for row in (r for r in rows if r["layout"] == layout):
+        path, graph = row["baseline"], row["graph"]
+        if row["input_sha256"] != digest or path != drift(
+            world, [home["geometry_seed"], row["seed"]]
+        ):
+            raise ValueError("Prediction belongs to other pictures or another path")
+        score = revisit_score.evaluate(
+            times,
+            keys,
+            path,
+            graph["poses"],
+            row["recognition"]["pairs"],
+            graph["selected"],
+            truth.get,
         )
         walls = revisit_walls.compare(
             home["walls_xz_m"],
@@ -104,93 +185,141 @@ def evaluate(directory, seeds):
             graph["poses"],
             world[0],
         )
-        rows.append(
+        result.append(
             dict(
-                layout=home["layout"],
-                stress=stress,
-                seed=seed,
-                input_sha256=digest,
+                layout=layout,
+                seed=row["seed"],
                 status=graph["status"],
-                accepted=revisits["accepted"],
-                applied=revisits["applied"],
+                unchanged=graph["poses"] == path,
+                score=score,
                 walls=walls,
-                baseline=path,
-                candidate=graph["poses"],
-                verdict=walk_verdict(revisits, walls, graph["poses"] == path, stress),
+                strict_limits=limits(score, walls),
             )
         )
-    return rows
+    return result
 
 
-def summary(rows):
+def check_roster(rows, split, seeds=SEEDS):
+    expected = [(layout, seed) for layout in roster(split) for seed in seeds]
+    if [(row["layout"], row["seed"]) for row in rows] != expected:
+        raise ValueError("Walks are missing, doubled or not in the agreed order")
+
+
+def summary(rows, split):
     """Declared before the held-out run: see protocol version 3, Test B, on #239."""
-    ordinary = [r for r in rows if not r["stress"]]
-    stress = [r for r in rows if r["stress"]]
-    if not ordinary or not stress:
-        raise ValueError("Expected ordinary and stress homes")
-    harmed = [r for r in ordinary if max(r["walls"]["harm"].values()) > 0.05]
-    sealed = [r for r in ordinary if r["walls"]["newly_closed_doors"]]
-    gain = -sum(r["walls"]["harm"]["recall"] for r in ordinary) / len(ordinary)
-    false = sum(r["verdict"]["false_accepted"] for r in rows)
-    moved = [r for r in stress if not r["verdict"]["unchanged"]]
+    check_roster(rows, split)
+    stress_homes = roster(split)
+    ordinary = [r for r in rows if not stress_homes[r["layout"]]]
+    stress = [r for r in rows if stress_homes[r["layout"]]]
+    values = [v for r in rows for v in r["walls"]["harm"].values()]
+    if not all(math.isfinite(v) for v in values):
+        raise ValueError("Walls were not scored")
 
     def name(found):
         return [f"{r['layout']} seed {r['seed']}" for r in found]
 
+    def wrong(row):
+        accepted = row["score"]["revisit_verdict"]["accepted"]
+        return accepted["false"] or accepted["unscored"]
+
+    gain = -sum(r["walls"]["harm"]["recall"] for r in ordinary) / len(ordinary)
+    failures = dict(
+        harmed=name(r for r in ordinary if max(r["walls"]["harm"].values()) > 0.05),
+        newly_closed_doorway=name(r for r in ordinary if r["walls"]["newly_closed_doors"]),
+        false_or_unscored_match=name(r for r in rows if wrong(r)),
+        stress_changed=name(
+            r
+            for r in stress
+            if not r["unchanged"] or any(r["score"]["revisit_verdict"]["applied"].values())
+        ),
+    )
     return dict(
+        split=split,
         ordinary=len(ordinary),
         stress=len(stress),
-        corrected=sum(not r["verdict"]["unchanged"] for r in ordinary),
+        corrected=sum(not r["unchanged"] for r in ordinary),
         mean_recall_gain=gain,
-        harmed=name(harmed),
-        newly_closed_doorway=name(sealed),
-        false_accepted=false,
-        stress_changed=name(moved),
-        passed=len(harmed) * 10 <= len(ordinary)
-        and not sealed
-        and gain >= 0.1
-        and not false
-        and not moved,
+        **failures,
+        passed=gain >= 0.1
+        and len(failures["harmed"]) * 10 <= len(ordinary)
+        and not any(found for rule, found in failures.items() if rule != "harmed"),
+        # A separate reading of the stricter limits of version 2; no part of `passed`.
+        strict_failures={
+            f"{r['layout']} seed {r['seed']}": [k for k, ok in r["strict_limits"].items() if not ok]
+            for r in rows
+            if not all(r["strict_limits"].values())
+        },
     )
 
 
-def main():
+def provenance(*extra):
     import cv2
     import numpy as np
     import scipy
 
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("output", type=Path)
-    parser.add_argument("homes", type=Path, nargs="+")
-    parser.add_argument("--seeds", type=int, default=5)
-    parser.add_argument("--workers", type=int, default=1)
-    args = parser.parse_args()
     modules = (
         fixture,
+        homes,
         plan_score,
+        revisit_score,
         revisit_verdict,
         revisit_walls,
+        rgbd_dev_score,
         observed_walls,
         revisit,
         revisit_graph,
+        *extra,
     )
-    revision = rgbd_export.tools_revision(__file__, *(m.__file__ for m in modules))
+    return dict(
+        schema_version=1,
+        tools_commit=rgbd_export.tools_revision(__file__, *(m.__file__ for m in modules)),
+        implementation_sha256={
+            Path(file).name: rgbd_export.digest(file)
+            for file in (__file__, *(m.__file__ for m in modules))
+        },
+        opencv_version=cv2.__version__,
+        numpy_version=np.__version__,
+        scipy_version=scipy.__version__,
+    )
+
+
+def main():
+    run(__doc__, predict_home, score_home, summary)
+
+
+def run(about, predict_home, score_home, summary, seeds=SEEDS, modules=()):
+    """Two commands, so that predictions are published before anything is scored."""
+    parser = argparse.ArgumentParser(description=about)
+    parser.add_argument("step", choices=("predict", "score"))
+    parser.add_argument("homes", type=Path, help="Directory with one rendered home per layout")
+    parser.add_argument("output", type=Path, help="New JSON file")
+    parser.add_argument("--split", choices=("development", "heldout"), default="development")
+    parser.add_argument("--predictions", type=Path)
+    parser.add_argument("--predictions-sha256")
+    parser.add_argument("--workers", type=int, default=1)
+    args = parser.parse_args()
+    if (args.step == "score") != bool(args.predictions and args.predictions_sha256):
+        parser.error("score needs --predictions and --predictions-sha256, predict neither")
+    result = provenance(*modules) | dict(split=args.split)
+    if args.step == "predict":
+        work = partial(predict_home, args.homes)
+    else:
+        saved = json.loads(revisit.checked_bytes(args.predictions, args.predictions_sha256))
+        if any(saved[key] != result[key] for key in result):
+            raise ValueError("Predictions come from another split, tool or library version")
+        check_roster(saved["walks"], args.split, seeds)
+        result["predictions_sha256"] = args.predictions_sha256
+        work = partial(score_home, args.homes, saved["walks"])
     with args.output.open("x", encoding="utf-8") as stream:
         with ProcessPoolExecutor(args.workers) as pool:
-            homes = list(pool.map(partial(evaluate, seeds=args.seeds), args.homes))
-        rows = [row for home in homes for row in home]
-        result = dict(
-            schema_version=1,
-            tools_commit=revision,
-            opencv_version=cv2.__version__,
-            numpy_version=np.__version__,
-            scipy_version=scipy.__version__,
-            summary=summary(rows),
-            walks=rows,
-        )
-        json.dump(result, stream, indent=2, allow_nan=False)
+            walks = [row for home in pool.map(work, roster(args.split).items()) for row in home]
+        check_roster(walks, args.split, seeds)
+        if args.step == "score":
+            result["summary"] = summary(walks, args.split)
+            print(json.dumps(result["summary"], indent=2))
+        json.dump(result | dict(walks=walks), stream, allow_nan=False)
         stream.write("\n")
-    print(json.dumps(result["summary"], indent=2))
+    print(rgbd_export.digest(args.output))
 
 
 if __name__ == "__main__":

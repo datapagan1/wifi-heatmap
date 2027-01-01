@@ -1,18 +1,31 @@
 import copy
+import json
+import tempfile
 import unittest
+from pathlib import Path
 
 from tools.evaluation import revisit_homes as homes
 from tools.reconstruction import revisit_graph
 
+NONE = dict(correct=0, imprecise=0, false=0, unscored=0)
 
-def row(stress=False, recall=-0.2, door=(), unchanged=False, false=0):
-    return dict(
-        layout="random-1",
-        seed=0,
-        stress=stress,
-        walls=dict(harm=dict(precision=0.0, recall=recall), newly_closed_doors=list(door)),
-        verdict=dict(unchanged=unchanged, false_accepted=false),
-    )
+
+def walks(split="development"):
+    """Ten good walks per home: 20 points more recall, nothing applied in stress homes."""
+    return [
+        dict(
+            layout=layout,
+            seed=seed,
+            unchanged=stress,
+            walls=dict(
+                harm=dict(precision=0.0, recall=0.0 if stress else -0.2), newly_closed_doors=[]
+            ),
+            score=dict(revisit_verdict=dict(accepted=dict(NONE), applied=dict(NONE))),
+            strict_limits=dict(each_piece=True),
+        )
+        for layout, stress in homes.roster(split).items()
+        for seed in homes.SEEDS
+    ]
 
 
 class RevisitHomesTest(unittest.TestCase):
@@ -37,31 +50,96 @@ class RevisitHomesTest(unittest.TestCase):
         np.testing.assert_allclose(rms[:3], homes.SCALES.local_translation_m, rtol=0.05)
         np.testing.assert_allclose(rms[3:], homes.SCALES.local_rotation_rad, rtol=0.05)
 
-    def test_every_rule_can_fail_the_verdict(self):
-        good = [row() for _ in range(30)] + [row(stress=True, recall=0, unchanged=True)]
-        self.assertTrue(homes.summary(good)["passed"])
-        harmed = row(recall=0.06)
-        self.assertTrue(homes.summary([harmed] * 3 + good[3:])["passed"])
-        for rows in (
-            [harmed] * 4 + good[4:],
-            [row(door=[0])] + good[1:],
-            [row(false=1)] + good[1:],
-            [row(recall=-0.09)] * 30 + good[30:],
-            good[:30] + [row(stress=True, recall=0)],
-        ):
-            self.assertFalse(homes.summary(rows)["passed"])
-        with self.assertRaisesRegex(ValueError, "ordinary and stress"):
-            homes.summary(good[:30])
+    def passed(self, *changes):
+        """changes: (walk numbers, value, path to the value)"""
+        rows = walks()
+        for numbers, value, *path in changes:
+            for n in numbers:
+                target = rows[n]
+                for key in path[:-1]:
+                    target = target[key]
+                target[path[-1]] = value
+        return homes.summary(rows, "development")["passed"]
 
-    def test_a_stress_home_must_stay_as_it_is(self):
-        none = dict(correct=0, imprecise=0, false=0, unscored=0)
-        revisits = dict(accepted=none, applied=copy.copy(none))
-        fine = dict(harm_passed=True)
-        self.assertTrue(homes.walk_verdict(revisits, fine, True, True)["passed"])
-        self.assertFalse(homes.walk_verdict(revisits, fine, False, True)["passed"])
-        self.assertTrue(homes.walk_verdict(revisits, fine, False, False)["passed"])
-        revisits["accepted"] = none | {"false": 1}
-        self.assertFalse(homes.walk_verdict(revisits, fine, True, False)["passed"])
+    def test_every_rule_can_fail_the_verdict(self):
+        harm, match = ("walls", "harm"), ("score", "revisit_verdict")
+        self.assertTrue(self.passed())
+        self.assertTrue(self.passed((range(6), 0.06, *harm, "recall")))
+        self.assertTrue(self.passed(([0], False, "strict_limits", "each_piece")))
+        for change in (
+            (range(7), 0.06, *harm, "recall"),
+            (range(7), 0.06, *harm, "precision"),
+            (range(60), -0.09, *harm, "recall"),
+            ([0], [0], "walls", "newly_closed_doors"),
+            ([0], 1, *match, "accepted", "false"),
+            ([0], 1, *match, "accepted", "unscored"),
+            ([119], 1, *match, "accepted", "unscored"),
+            ([119], 1, *match, "applied", "correct"),
+            ([119], False, "unchanged"),
+        ):
+            self.assertFalse(self.passed(change), change)
+        with self.assertRaisesRegex(ValueError, "not scored"):
+            self.passed(([0], float("nan"), *harm, "recall"))
+
+    def test_only_the_complete_roster_is_judged(self):
+        good = walks()
+        self.assertEqual(len(good), 120)
+        for rows in (good[:-1], good + good[-1:], good[1:] + good[:1], [good[0]] * 120):
+            with self.assertRaisesRegex(ValueError, "agreed order"):
+                homes.summary(rows, "development")
+        with self.assertRaisesRegex(ValueError, "agreed order"):
+            homes.summary(good, "heldout")
+
+    def test_a_home_must_be_the_one_in_the_roster(self):
+        try:
+            import cv2  # noqa: F401
+        except ImportError:
+            self.skipTest("OpenCV required")
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp) / "random-11000"
+            home.mkdir()
+            good = homes.RENDERED | dict(
+                layout="random-11000", camera_profile="walking-revisit", frames=[]
+            )
+            for change, stress in (({}, True), ({"layout": "random-11001"}, False)):
+                (home / "fixture.json").write_text(json.dumps(good | change))
+                with self.assertRaisesRegex(ValueError, "roster"):
+                    homes.read_home(home, stress)
+            (home / "fixture.json").write_text(json.dumps(good))
+            self.assertEqual(homes.read_home(home, False)[1], [])
+
+    def test_each_strict_limit_counts(self):
+        piece = dict(rms_harm=0.0, max_piece_harm=0.0)
+        good = dict(
+            absolute_harm=dict(
+                position_m=dict(rms=0.0, p95=0.0, maximum=0.0), endpoint=dict(translation_m=0.0)
+            ),
+            fixed_reference_arc_pieces=dict(translation_m=piece, rotation_deg=dict(piece)),
+            revisit_verdict=dict(accepted=NONE),
+        )
+        walls = dict(harm_passed=True)
+        self.assertTrue(all(homes.limits(good, walls).values()))
+        position, pieces = ("absolute_harm", "position_m"), "fixed_reference_arc_pieces"
+        for failed, value, *path in (
+            ("no_false_match", 1, "revisit_verdict", "accepted", "false"),
+            ("no_false_match", 1, "revisit_verdict", "accepted", "unscored"),
+            ("endpoint", 0.051, "absolute_harm", "endpoint", "translation_m"),
+            ("endpoint", None, "absolute_harm", "endpoint"),
+            ("rms", 0.021, *position, "rms"),
+            ("p95", 0.051, *position, "p95"),
+            ("maximum", 0.051, *position, "maximum"),
+            ("pieces_rms", 0.011, pieces, "translation_m", "rms_harm"),
+            ("pieces_rms", None, pieces, "rotation_deg", "rms_harm"),
+            ("each_piece", 0.51, pieces, "rotation_deg", "max_piece_harm"),
+        ):
+            score = copy.deepcopy(good)
+            target = score
+            for key in path[:-1]:
+                target = target[key]
+            target[path[-1]] = value
+            result = homes.limits(score, walls)
+            self.assertEqual([k for k, ok in result.items() if not ok], [failed])
+        self.assertFalse(homes.limits(good, dict(harm_passed=False))["walls_and_doors"])
 
 
 if __name__ == "__main__":
