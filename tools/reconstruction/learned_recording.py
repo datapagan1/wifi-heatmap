@@ -25,6 +25,7 @@ from tools.reconstruction.observed_walls import observed_walls
 from tools.reconstruction.recording import (
     capture_reasons,
     observed_route_edges,
+    refuse_tilt,
     tracked_stretches,
 )
 
@@ -260,10 +261,11 @@ def reconstruct(source, output, network, *, clip, floor_y, window=LIMIT, overlap
     segment, more_clips, size = clip_segment(source, clip)
     files = network_files(network, size)
     identity = source_identity(source, segment, ["video"])
+    summary = read_capture(source)
+    refuse_tilt(source, segment, summary)
     with tempfile.TemporaryDirectory() as folder:
         report = decode_rgb(source, clip, Path(folder) / "pictures", by_movement())
         header, entries, prepared = pictures(Path(folder) / "pictures")
-    summary = read_capture(source)
     unbroken = tracked_stretches(source, segment, summary)
     number = {pose: i for i, stretch in enumerate(unbroken) for pose, _ in stretch}
     # A picture with an unusable pose time stands alone.
