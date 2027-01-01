@@ -192,6 +192,54 @@ class DepthGapRunTest {
     }
 
     @Test
+    fun recoveryOfBothImageClocksCanPrecedeStrictAdmission() {
+        val run = DepthGapRun(false)
+        for (t in 0L..5_000L step 100) assertFalse(run.missing(t, t / 4_000.0))
+        run.probes.beginSample()
+        run.probes.rawStamp(100)
+        val raw = run.probes.pair(GapImageStamp(100, 160, 120), GapImageStamp(110, 160, 120), 120)
+        run.probes.smoothedStamp(110)
+        assertFalse(run.observe(5_100, pose(1.275), raw, GapDepth.FRESH))
+        val report = run.report("test")
+        assertTrue(report, report.contains("Both image stamps advanced after mark: 0.100 s"))
+        assertTrue(report, report.contains("Both sources fresh after mark: Not observed"))
+        assertTrue(
+            report,
+            report.contains("Longest span with neither timestamp advancing: 5.000 s"),
+        )
+        run.probes.beginSample()
+        run.probes.rawStamp(130)
+        run.probes.smoothedStamp(130)
+        run.observe(5_500, pose(1.3), GapDepth.FRESH, GapDepth.FRESH)
+        assertTrue(run.report("test").contains("Both sources fresh after mark: 0.500 s"))
+    }
+
+    @Test
+    fun staleMissingAndInterruptedSamplesCannotBorrowEarlierAdvances() {
+        val run = DepthGapRun(false)
+        run.probes.beginSample()
+        run.probes.rawStamp(100)
+        run.observe(0, pose(0.0), GapDepth.CONFIDENCE_MISSING, GapDepth.UNAVAILABLE)
+        run.probes.beginSample()
+        run.probes.smoothedStamp(110)
+        run.observe(100, pose(0.1), GapDepth.RESOURCE_EXHAUSTED, GapDepth.FRESH)
+        run.probes.beginSample()
+        run.probes.rawStamp(90)
+        run.probes.smoothedStamp(110)
+        run.observe(500, pose(0.2), GapDepth.CONFIDENCE_MISSING, GapDepth.OLD)
+        run.missing(600, 0.3)
+        run.interruption()
+        run.missing(900, 0.4)
+        run.missing(1_600, 0.5)
+        val report = run.report("test")
+        assertTrue(report, report.contains("NEITHER: 4 · RAW_ONLY: 1 · SMOOTHED_ONLY: 1 · BOTH: 0"))
+        assertTrue(
+            report,
+            report.contains("Longest span with neither timestamp advancing: 0.100 s"),
+        )
+    }
+
+    @Test
     fun stampsAndThrottleStaySeparatePerSource() {
         val stamps = GapTimestamps()
         assertTrue(stamps.due(0))

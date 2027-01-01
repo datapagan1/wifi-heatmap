@@ -108,6 +108,18 @@ exception classes by stage (never messages or images). It does not relax the
 pairing rule or restart after raw-only failure. The matched joint
 `NotYetAvailable` trigger is unchanged.
 
+The updated report counts which image timestamps advanced on each sampled
+tracked callback, independently of confidence checks. Each timestamp must
+exceed the largest positive value already seen for that source. The four
+counts cover both, raw only, smoothed only and neither. The report also shows
+the longest span with no observed advance. This can include failed reads and
+repeated timestamps. A joint unavailable span requires two explicit refusals.
+
+After the marked gap, compare the first callback where both timestamps
+advance with the first where both streams pass the trial’s strict admission
+checks. Confidence timing can delay the latter. Timestamp agreement alone
+cannot establish pixel alignment.
+
 This isolated diagnostic compares a control walk with an experimental depth-mode
 toggle after at least five seconds of simultaneous raw and smoothed
 `NotYetAvailable` and at least one metre of estimated horizontal displacement

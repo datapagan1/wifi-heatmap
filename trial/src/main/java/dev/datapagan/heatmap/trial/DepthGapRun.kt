@@ -39,6 +39,13 @@ internal enum class GapProbeStage {
     SMOOTHED_METADATA_OR_CLOSE,
 }
 
+internal enum class StampAdvance {
+    NEITHER,
+    RAW_ONLY,
+    SMOOTHED_ONLY,
+    BOTH,
+}
+
 internal data class GapImageStamp(val timestamp: Long, val width: Int, val height: Int)
 
 /** Only numerical metadata; no pixels, exception messages or poses are retained here. */
@@ -56,6 +63,9 @@ internal class GapProbeDiagnostics {
     private var confidenceMatchesPriorRaw = 0L
     private var mismatchWithSmoothStamp = 0L
     private var confidenceMatchesSmooth = 0L
+    private var smoothNewest = 0L
+    private var rawImageNew = false
+    private var smoothImageNew = false
     private val recentRaw = ArrayDeque<Long>()
     private var pendingMismatch: Long? = null
     private var deltaMin = Double.POSITIVE_INFINITY
@@ -65,6 +75,8 @@ internal class GapProbeDiagnostics {
 
     fun beginSample() {
         pendingMismatch = null
+        rawImageNew = false
+        smoothImageNew = false
     }
 
     fun rawAcquired() {
@@ -73,6 +85,7 @@ internal class GapProbeDiagnostics {
 
     fun rawStamp(timestamp: Long) {
         rawMetadata++
+        rawImageNew = timestamp > rawNewest
         if (timestamp > 0 && timestamp !in recentRaw) {
             if (recentRaw.size == RECENT_RAW_STAMPS) recentRaw.removeFirst()
             recentRaw.addLast(timestamp)
@@ -115,12 +128,27 @@ internal class GapProbeDiagnostics {
     }
 
     fun smoothedStamp(timestamp: Long) {
+        smoothImageNew = timestamp > smoothNewest
+        if (smoothImageNew) smoothNewest = timestamp
         pendingMismatch?.let { confidence ->
             mismatchWithSmoothStamp++
             if (confidence == timestamp) confidenceMatchesSmooth++
         }
         // Exactly one comparison per sampled callback, never a previous callback.
         pendingMismatch = null
+    }
+
+    fun finishSample(): StampAdvance {
+        val advance =
+            when {
+                rawImageNew && smoothImageNew -> StampAdvance.BOTH
+                rawImageNew -> StampAdvance.RAW_ONLY
+                smoothImageNew -> StampAdvance.SMOOTHED_ONLY
+                else -> StampAdvance.NEITHER
+            }
+        rawImageNew = false
+        smoothImageNew = false
+        return advance
     }
 
     fun failure(stage: GapProbeStage, error: Exception) {
@@ -229,6 +257,7 @@ private data class GapSample(
     val pose: GapPose,
     val raw: GapDepth,
     val smooth: GapDepth,
+    val advance: StampAdvance,
 ) {
     val jointMissing
         get() = raw == GapDepth.UNAVAILABLE && smooth == GapDepth.UNAVAILABLE
@@ -260,7 +289,10 @@ internal class DepthGapRun(val restartEnabled: Boolean) {
     private var previous: GapSample? = null
     private var firstMissing: GapSample? = null
     private var firstNoFresh: Long? = null
+    private var noAdvanceStart: Long? = null
     private var longestNoFresh = 0L
+    private var longestNoAdvance = 0L
+    private val advances = LongArray(StampAdvance.entries.size)
     private var longestJointMissing = 0L
     private var rawWithoutFresh = 0L
     private var smoothWithoutFresh = 0L
@@ -276,6 +308,7 @@ internal class DepthGapRun(val restartEnabled: Boolean) {
     private var outcome = "Qualifying gap not observed"
     private var after: GapSample? = null
     private var restoredDepthAt: Long? = null
+    private var bothAdvancedAt: Long? = null
     private var errors = 0
     val timestamps = GapTimestamps()
     val probes = GapProbeDiagnostics()
@@ -300,6 +333,7 @@ internal class DepthGapRun(val restartEnabled: Boolean) {
         previous = null
         firstMissing = null
         firstNoFresh = null
+        noAdvanceStart = null
     }
 
     fun failure() {
@@ -316,7 +350,8 @@ internal class DepthGapRun(val restartEnabled: Boolean) {
         trackingLost = false
         seenTracking = true
         if (raw == GapDepth.FRESH || smooth == GapDepth.FRESH) timestamps.admittedAt = time
-        val sample = GapSample(time, pose, raw, smooth)
+        val sample = GapSample(time, pose, raw, smooth, probes.finishSample())
+        advances[sample.advance.ordinal]++
         record(sample)
         recordAfterMark(sample)
         return shouldRestart(sample)
@@ -334,6 +369,7 @@ internal class DepthGapRun(val restartEnabled: Boolean) {
             } else {
                 firstMissing = null
                 firstNoFresh = null
+                noAdvanceStart = null
             }
         }
         previous = sample
@@ -341,11 +377,17 @@ internal class DepthGapRun(val restartEnabled: Boolean) {
             val first = firstNoFresh ?: sample.time.also { firstNoFresh = it }
             longestNoFresh = maxOf(longestNoFresh, sample.time - first)
         } else firstNoFresh = null
+        if (sample.advance == StampAdvance.NEITHER) {
+            val first = noAdvanceStart ?: sample.time.also { noAdvanceStart = it }
+            longestNoAdvance = maxOf(longestNoAdvance, sample.time - first)
+        } else noAdvanceStart = null
     }
 
     private fun recordAfterMark(sample: GapSample) {
         val started = mark ?: return
         if (sample.time <= started.time) return
+        if (sample.advance == StampAdvance.BOTH && bothAdvancedAt == null)
+            bothAdvancedAt = sample.time
         if (after == null) after = sample
         if (
             restoredDepthAt == null &&
@@ -407,6 +449,11 @@ internal class DepthGapRun(val restartEnabled: Boolean) {
                 "joint unavailable: ${seconds(longestJointMissing)}"
         )
         appendLine(
+            "Advancing image timestamps before confidence checks: " +
+                StampAdvance.entries.joinToString(" · ") { "${it.name}: ${advances[it.ordinal]}" }
+        )
+        appendLine("Longest span with neither timestamp advancing: ${seconds(longestNoAdvance)}")
+        appendLine(
             "ARCore relative light intensity mean: " +
                 if (lightSamples == 0L) "Unavailable"
                 else "%.3f".format(Locale.ROOT, lightSum / lightSamples)
@@ -432,6 +479,10 @@ internal class DepthGapRun(val restartEnabled: Boolean) {
                 appendLine(
                     "Both sources fresh after mark: " +
                         (restoredDepthAt?.let { seconds(it - before.time) } ?: "Not observed")
+                )
+                appendLine(
+                    "Both image stamps advanced after mark: " +
+                        (bothAdvancedAt?.let { seconds(it - before.time) } ?: "Not observed")
                 )
                 if (next != null) {
                     appendLine(
