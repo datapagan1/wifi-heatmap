@@ -1,7 +1,8 @@
 """Walls and doorways before and after revisit correction in rendered homes (#239).
 
 Each home gets ten copies of its true path with drift as measured once on the TUM
-development recording. `predict` lets recognizer and graph see only pictures, measured
+development recording. `lock` checks the rendered homes and writes one hash for each. `predict`
+takes that file by its published hash and lets recognizer and graph see only pictures, measured
 depth and the drifted path, and writes everything they return. `score` takes that file by
 its published hash and only then compares it with the truth.
 """
@@ -72,7 +73,7 @@ def drift(truth, seed):
     return [pose.tolist() for pose in path]
 
 
-def read_home(directory, stress):
+def read_home(directory, stress, locked=None):
     """Manifest, gray pictures, measured depth in metres and one hash over all of them."""
     import cv2
     import numpy as np
@@ -86,31 +87,43 @@ def read_home(directory, stress):
 
     home = json.loads(load("fixture.json"))
     expected = RENDERED | dict(
-        layout=directory.name, camera_profile="walking" if stress else "walking-revisit"
+        layout=directory.name,
+        camera_profile="walking" if stress else "walking-revisit",
+        partition_thickness_m=fixture.thickness_for(directory.name, None),
     )
     if any(home[key] != value for key, value in expected.items()):
         raise ValueError("Home differs from the roster or the agreed rendering")
-    if [row["elapsed_ns"] for row in home["frames"]] != [
-        n * GAP_NS for n in range(len(home["frames"]))
-    ]:
-        raise ValueError("Expected one picture per second")
+    fixture.validate_geometry(home)  # also every pose, time and camera
     pictures = []
-    for row in home["frames"]:
+    for n, row in enumerate(home["frames"]):
+        if [row["files"][kind] for kind in ("rgb", "sparse")] != [
+            f"frame-{n:03d}.ppm",
+            f"frame-{n:03d}.sparse",
+        ]:
+            raise ValueError("Unexpected picture names")
         gray = cv2.imdecode(np.frombuffer(load(row["files"]["rgb"]), np.uint8), 0)
+        if gray is None or gray.shape != (home["height"], home["width"]):
+            raise ValueError("Unexpected picture size")
         depth = np.frombuffer(load(row["files"]["sparse"]), "<u2").reshape(gray.shape) / 1000
         pictures.append((gray, depth, row["intrinsics"]))
+    if locked not in (None, digest.hexdigest()):
+        raise ValueError("Home differs from the locked one")
     world = [rigid(row["camera_to_anchor"]) for row in home["frames"]]
     times = [GAP_NS * (n + 1) for n in range(len(world))]
     return home, pictures, world, times, digest.hexdigest()
 
 
-def predict_home(root, item):
+def lock_home(root, item):
+    return read_home(root / item[0], item[1])[-1]
+
+
+def predict_home(root, inputs, item):
     """What recognizer and graph return for every drift seed of one home."""
     import cv2
 
     cv2.setNumThreads(1)
     layout, stress = item
-    home, pictures, world, times, digest = read_home(root / layout, stress)
+    home, pictures, world, times, digest = read_home(root / layout, stress, inputs[layout])
     frames = [
         revisit.frame(g, z, [[c["fx"], 0, c["cx"]], [0, c["fy"], c["cy"]], [0, 0, 1]])
         for g, z, c in pictures
@@ -157,9 +170,9 @@ def limits(score, walls):
     return result
 
 
-def score_home(root, rows, item):
+def score_home(root, inputs, rows, item):
     layout, stress = item
-    home, pictures, world, times, digest = read_home(root / layout, stress)
+    home, pictures, world, times, digest = read_home(root / layout, stress, inputs[layout])
     keys, truth = [dict(target_ns=t, rgb_ns=t) for t in times], dict(zip(times, world))
     result = []
     for row in (r for r in rows if r["layout"] == layout):
@@ -284,40 +297,51 @@ def provenance(*extra):
 
 
 def main():
-    run(__doc__, predict_home, score_home, summary)
+    run(__doc__, lock_home, predict_home, score_home, summary)
 
 
-def run(about, predict_home, score_home, summary, seeds=SEEDS, modules=()):
-    """Two commands, so that predictions are published before anything is scored."""
+def run(about, lock_home, predict_home, score_home, summary, seeds=SEEDS, modules=()):
+    """Three commands. The output hash of each is published before the next one starts."""
     parser = argparse.ArgumentParser(description=about)
-    parser.add_argument("step", choices=("predict", "score"))
-    parser.add_argument("homes", type=Path, help="Directory with one rendered home per layout")
+    parser.add_argument("step", choices=("lock", "predict", "score"))
+    parser.add_argument("homes", type=Path, help="Directory with one home per layout")
     parser.add_argument("output", type=Path, help="New JSON file")
     parser.add_argument("--split", choices=("development", "heldout"), default="development")
-    parser.add_argument("--predictions", type=Path)
-    parser.add_argument("--predictions-sha256")
+    parser.add_argument("--previous", type=Path, help="Output of the step before")
+    parser.add_argument("--previous-sha256", help="Its published hash")
     parser.add_argument("--workers", type=int, default=1)
     args = parser.parse_args()
-    if (args.step == "score") != bool(args.predictions and args.predictions_sha256):
-        parser.error("score needs --predictions and --predictions-sha256, predict neither")
-    result = provenance(*modules) | dict(split=args.split)
-    if args.step == "predict":
-        work = partial(predict_home, args.homes)
+    if (args.step != "lock") != bool(args.previous and args.previous_sha256):
+        parser.error("predict and score need --previous and --previous-sha256, lock neither")
+    result, homes = provenance(*modules) | dict(split=args.split), roster(args.split)
+    if args.step == "lock":
+        work = partial(lock_home, args.homes)
     else:
-        saved = json.loads(revisit.checked_bytes(args.predictions, args.predictions_sha256))
+        saved = json.loads(revisit.checked_bytes(args.previous, args.previous_sha256))
         if any(saved[key] != result[key] for key in result):
-            raise ValueError("Predictions come from another split, tool or library version")
-        check_roster(saved["walks"], args.split, seeds)
-        result["predictions_sha256"] = args.predictions_sha256
-        work = partial(score_home, args.homes, saved["walks"])
+            raise ValueError("Step before used another split, tool or library version")
+        if saved["step"] != {"predict": "lock", "score": "predict"}[args.step]:
+            raise ValueError("Steps are out of order")
+        if list(saved["inputs"]) != list(homes):
+            raise ValueError("Homes are missing or not in the agreed order")
+        result |= dict(previous_sha256=args.previous_sha256, inputs=saved["inputs"])
+        work = partial(predict_home, args.homes, saved["inputs"])
+        if args.step == "score":
+            check_roster(saved["walks"], args.split, seeds)
+            work = partial(score_home, args.homes, saved["inputs"], saved["walks"])
+    result["step"] = args.step
     with args.output.open("x", encoding="utf-8") as stream:
         with ProcessPoolExecutor(args.workers) as pool:
-            walks = [row for home in pool.map(work, roster(args.split).items()) for row in home]
-        check_roster(walks, args.split, seeds)
+            done = list(pool.map(work, homes.items()))
+        if args.step == "lock":
+            result["inputs"] = dict(zip(homes, done, strict=True))
+        else:
+            result["walks"] = [row for home in done for row in home]
+            check_roster(result["walks"], args.split, seeds)
         if args.step == "score":
-            result["summary"] = summary(walks, args.split)
+            result["summary"] = summary(result["walks"], args.split)
             print(json.dumps(result["summary"], indent=2))
-        json.dump(result | dict(walks=walks), stream, allow_nan=False)
+        json.dump(result, stream, allow_nan=False)
         stream.write("\n")
     print(rgbd_export.digest(args.output))
 

@@ -3,8 +3,10 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from tools.evaluation import revisit_homes as homes
+from tools.evaluation.fixture import write_fixture
 from tools.reconstruction import revisit_graph
 
 NONE = dict(correct=0, imprecise=0, false=0, unscored=0)
@@ -95,18 +97,44 @@ class RevisitHomesTest(unittest.TestCase):
             import cv2  # noqa: F401
         except ImportError:
             self.skipTest("OpenCV required")
-        with tempfile.TemporaryDirectory() as temp:
+        small = patch.dict(homes.RENDERED, width=8, height=8)
+        with tempfile.TemporaryDirectory() as temp, small:
             home = Path(temp) / "random-11000"
-            home.mkdir()
-            good = homes.RENDERED | dict(
-                layout="random-11000", camera_profile="walking-revisit", frames=[]
+            good = write_fixture(
+                home,
+                8,
+                8,
+                textured=True,
+                layout="random-11000",
+                camera="walking-revisit",
+                texture="material",
             )
-            for change, stress in (({}, True), ({"layout": "random-11001"}, False)):
+
+            def read(stress=False, locked=None, **change):
                 (home / "fixture.json").write_text(json.dumps(good | change))
-                with self.assertRaisesRegex(ValueError, "roster"):
-                    homes.read_home(home, stress)
-            (home / "fixture.json").write_text(json.dumps(good))
-            self.assertEqual(homes.read_home(home, False)[1], [])
+                return homes.read_home(home, stress, locked)
+
+            digest = read()[-1]
+            self.assertEqual(read(locked=digest)[-1], digest)
+            moved, renamed = copy.deepcopy(good["frames"]), copy.deepcopy(good["frames"])
+            moved[1]["camera_to_anchor"][0][3] += 0.01
+            renamed[1]["files"]["rgb"] = "frame-000.ppm"
+            for change in (
+                dict(stress=True),
+                dict(locked="0" * 64),
+                dict(layout="random-11001"),
+                dict(partition_thickness_m=0),
+                dict(geometry_seed=11001),
+                dict(walls_xz_m=good["walls_xz_m"][1:]),
+                dict(frames=[]),
+                dict(frames=moved),
+                dict(frames=renamed),
+            ):
+                with self.assertRaises(ValueError, msg=change):
+                    read(**change)
+            (home / "frame-001.ppm").write_bytes((home / "frame-000.ppm").read_bytes())
+            with self.assertRaisesRegex(ValueError, "locked"):
+                read(locked=digest)
 
     def test_each_strict_limit_counts(self):
         piece = dict(rms_harm=0.0, max_piece_harm=0.0)
