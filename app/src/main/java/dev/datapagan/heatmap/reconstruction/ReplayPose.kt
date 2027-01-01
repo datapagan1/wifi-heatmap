@@ -76,14 +76,19 @@ internal class ReplayPose(values: DoubleArray) {
      * World horizontal plane can be represented as a constant anchor Y only if upright. Caller
      * still has to establish a trustworthy floor datum; this does not estimate it.
      */
-    fun horizontalPlaneY(worldY: Double): Double {
-        require(worldY.isFinite()) { "No recorded floor datum" }
+    fun requireUpright(): DoubleArray {
         val normal = rotate(doubleArrayOf(0.0, 1.0, 0.0), inverse = true)
         require(
             abs(normal[0]) <= UPRIGHT_EPSILON && abs(normal[2]) <= UPRIGHT_EPSILON && normal[1] > 0
         ) {
             "Tilted anchor: explicit gravity-aligned reconstruction basis required"
         }
+        return normal
+    }
+
+    fun horizontalPlaneY(worldY: Double): Double {
+        require(worldY.isFinite()) { "No recorded floor datum" }
+        val normal = requireUpright()
         return ((worldY - translation[1]) / normal[1]).also {
             require(abs(it) < MAX_COORDINATE_M) { "Floor out of range" }
         }

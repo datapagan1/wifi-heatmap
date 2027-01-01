@@ -48,6 +48,8 @@ private val InputFiles =
         "planes" to setOf("planes.csv", "planes.bin"),
     )
 
+internal val CandidateInputNames = InputFiles.keys
+
 internal val CandidateSourceNames =
     InputFiles.values.flatten().toSet() +
         setOf("manifest.json", "complete.json", "wifi.csv") +

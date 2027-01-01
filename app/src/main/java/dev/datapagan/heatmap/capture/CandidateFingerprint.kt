@@ -12,7 +12,7 @@ private const val BYTE_MASK = 0xff
 private fun attributes(file: File) =
     Files.readAttributes(file.toPath(), BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
 
-private fun fileDigest(file: File, checkpoint: () -> Unit): CandidateDigest {
+internal fun fileDigest(file: File, checkpoint: () -> Unit): CandidateDigest {
     val before = attributes(file)
     require(before.isRegularFile) { "Not a regular local file" }
     val digest = MessageDigest.getInstance("SHA-256")
