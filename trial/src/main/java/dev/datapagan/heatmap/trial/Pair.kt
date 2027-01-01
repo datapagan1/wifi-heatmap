@@ -163,7 +163,7 @@ private fun measured(ids: List<String>, heard: Heard): List<String> {
         lensText(lens, heard.images.getValue(lens), heard.captures.mapNotNull { it[lens] })
     }
     return lenses +
-        captureText(ids[0], ids[1], heard.captures) +
+        captureText(ids[0], ids[1], heard.captures, heard.images) +
         "Failed captures: ${heard.failed}. Lost pictures: ${heard.lost}"
 }
 

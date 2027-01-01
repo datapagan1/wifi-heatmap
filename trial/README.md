@@ -54,7 +54,9 @@ frame rate and gaps, how far apart in time the two exposures of one capture star
 and have their midpoint, the capture values (exposure, focus, stabiliser shift,
 lens values, crop, distortion correction), missing, failed and lost captures, and
 the gyroscope rate, fastest turn and drift. Times are differences, never clock
-readings. Run it with the stabiliser on and off, turning the phone gently,
+readings. Android can report a capture whose picture never arrives, so captures with
+exactly one picture from each lens are counted and timed apart: only they show that
+the lenses deliver pairs. Run it with the stabiliser on and off, turning the phone gently,
 and tap **Copy result** after each. A request to switch the stabiliser or fix the
 focus is not proof that the phone did so; the reported values are. One run on one
 phone does not show how other phones behave. See

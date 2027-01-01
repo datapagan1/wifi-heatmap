@@ -2,6 +2,7 @@ package dev.datapagan.heatmap.trial
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.hardware.camera2.CameraMetadata
 import android.util.Size
 import android.view.View
 import android.view.ViewGroup
@@ -32,13 +33,20 @@ class PairTest {
     private fun shot(time: Long, exposure: Double? = 10.0) =
         Shot(time, mapOf(EXPOSURE to exposure, "Focus dioptre" to null), 1)
 
+    /** With exactly one picture for every result, unless said otherwise. */
+    private fun text(
+        all: List<Map<String, Shot>>,
+        images: Map<String, List<Long>> =
+            listOf("2", "5").associateWith { id -> all.mapNotNull { it[id]?.time } },
+    ) = captureText("2", "5", all, images)
+
     private fun captures(offset: (Int) -> Long) = times.mapIndexed { i, t ->
         mapOf("2" to shot(t), "5" to shot(t + offset(i)))
     }
 
     @Test
     fun `an offset near a whole frame is not folded to the next frame`() {
-        val lines = captureText("2", "5", captures { 31_000_000 })
+        val lines = text(captures { 31_000_000 })
         assertTrue("With both results: 100. Missing one lens: 0. Missing both: 0" in lines[0])
         assertTrue("(100 captures): median 31.000 ms, 5 to 95% 31.000 to 31.000 ms" in lines[1])
         assertTrue("largest jump between captures 0.000 ms" in lines[1])
@@ -46,7 +54,7 @@ class PairTest {
 
     @Test
     fun `jitter shows as a range and a distance from the median`() {
-        val lines = captureText("2", "5", captures { (it % 5 - 2) * 1_000_000L })
+        val lines = text(captures { (it % 5 - 2) * 1_000_000L })
         assertTrue("median 0.000 ms, 5 to 95% -2.000 to 2.000 ms" in lines[1])
         assertTrue("largest jump between captures 4.000 ms" in lines[1])
         assertEquals(
@@ -58,7 +66,7 @@ class PairTest {
     @Test
     fun `a capture without one lens's result is counted and not compared`() {
         val all = captures { 2_000_000 }.mapIndexed { i, c -> if (i % 10 == 3) c - "5" else c }
-        val lines = captureText("2", "5", all + emptyMap())
+        val lines = text(all + emptyMap())
         assertTrue("101. With both results: 90. Missing one lens: 10. Missing both: 1" in lines[0])
         assertTrue("(90 captures): median 2.000 ms" in lines[1])
     }
@@ -66,31 +74,63 @@ class PairTest {
     @Test
     fun `unequal exposures move the midpoint and not the start`() {
         val all = times.map { mapOf("2" to shot(it), "5" to shot(it, 30.0)) }
-        val lines = captureText("2", "5", all)
-        assertTrue(lines[1].startsWith("Exposure starts") && "median 0.000 ms" in lines[1])
-        assertTrue(lines[3].startsWith("Exposure midpoints") && "median 10.000 ms" in lines[3])
-        val unknown = captureText("2", "5", listOf(mapOf("2" to shot(0), "5" to shot(0, null))))
-        assertEquals("Exposure midpoints, second minus first: missing", unknown.last())
+        val lines = text(all)
+        assertTrue(
+            lines[1].startsWith("Results only, exposure starts") && "median 0.000 ms" in lines[1]
+        )
+        assertTrue(
+            lines[3].startsWith("Results only, exposure midpoints") &&
+                "median 10.000 ms" in lines[3]
+        )
+        val unknown = text(listOf(mapOf("2" to shot(0), "5" to shot(0, null))))
+        assertEquals(
+            "Both pictures, exposure midpoints, second minus first: missing",
+            unknown.last(),
+        )
     }
 
     @Test
     fun `missing and duplicate picture times are counted`() {
         val images = times.drop(2) + times.last()
         val lines = lensText("5", images, times.map { shot(it) })
-        assertTrue("with a result of exactly their time: 99, without: 0" in lines[1])
+        assertTrue("exactly its time: 97. Pictures without a result: 0" in lines[1])
         assertTrue("Results without a picture: 2. Duplicate picture times: 1" in lines[1])
         val stray = lensText("5", listOf(1L), listOf(shot(0)))
-        assertTrue("time: 0, without: 1. Results without a picture: 1" in stray[1])
+        assertTrue(
+            "time: 0. Pictures without a result: 1. Results without a picture: 1" in stray[1]
+        )
+    }
+
+    @Test
+    fun `a pair counts as proven only with one picture and one result from each lens`() {
+        val all = captures { 2_000_000 }
+        val one = times
+        val two = times.map { it + 2_000_000 }
+        fun proven(a: List<Long>, b: List<Long>, of: List<Map<String, Shot>> = all) =
+            text(of, mapOf("2" to a, "5" to b)).takeLast(3)
+        assertTrue(proven(one, two)[0].endsWith("lens: 100 of 100"))
+        assertTrue("(100 captures): median 2.000 ms" in proven(one, two)[1])
+        val lost = text(all, mapOf("2" to one, "5" to two.drop(1)))
+        assertTrue("With both results: 100" in lost[0])
+        assertTrue(lost.any { it.endsWith("lens: 99 of 100") })
+        assertTrue(proven(one + one[7], two)[0].endsWith("lens: 99 of 100"))
+        // Two captures with the same result time: neither picture is clearly theirs.
+        assertTrue(proven(one, two, all + all[7])[0].endsWith("lens: 99 of 101"))
+        val twice = lensText("2", one, (all + all[7]).map { it.getValue("2") })
+        assertTrue("its time: 99." in twice[1] && twice[1].endsWith("Duplicate result times: 1"))
+        assertTrue(text(all, emptyMap()).last().endsWith("missing"))
     }
 
     @Test
     fun `no captures give no made-up numbers`() {
         assertEquals(
             listOf(
-                "Exposure starts, second minus first: missing",
-                "Exposure midpoints, second minus first: missing",
+                "Results only, exposure starts, second minus first: missing",
+                "Results only, exposure midpoints, second minus first: missing",
+                "Captures with exactly one picture from each lens: 0 of 0",
+                "Both pictures, exposure midpoints, second minus first: missing",
             ),
-            captureText("2", "5", emptyList()).drop(1),
+            text(emptyList()).drop(1),
         )
         val lines = lensText("2", emptyList(), emptyList())
         assertTrue("0 pictures, unknown per second, frame gap unknown" in lines[0])
@@ -193,6 +233,8 @@ class PairTest {
         assertEquals("a position is not three finite numbers", said(broken, b, 0, 0))
         assertEquals("a position reference is missing", said(a, b, null, null))
         assertEquals("the position references differ", said(a, b, 0, 1))
+        val undefined = CameraMetadata.LENS_POSE_REFERENCE_UNDEFINED
+        assertEquals("the position reference is undefined", said(a, b, undefined, undefined))
     }
 
     private val screen = Robolectric.buildActivity(PairActivity::class.java).setup().get()

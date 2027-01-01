@@ -1,5 +1,6 @@
 package dev.datapagan.heatmap.trial
 
+import android.hardware.camera2.CameraMetadata
 import android.util.Size
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
@@ -127,27 +128,45 @@ private fun differenceText(name: String, found: List<Long>): List<String> {
     )
 }
 
-/** The two lenses are compared only within one capture, which holds the results by lens. */
+/** Times that belong to exactly one picture and exactly one result of a lens. */
+private fun matched(images: List<Long>, shots: List<Shot>) =
+    listOf(images, shots.mapNotNull { it.time })
+        .map { times -> times.groupingBy { it }.eachCount().filterValues { it == 1 }.keys }
+        .let { (pictures, results) -> pictures intersect results }
+
+/**
+ * The two lenses are compared only within one capture, which holds the results by lens. Results
+ * alone do not prove that pictures came, so captures with both pictures are also listed apart.
+ */
 internal fun captureText(
     first: String,
     second: String,
     captures: List<Map<String, Shot>>,
+    images: Map<String, List<Long>>,
 ): List<String> {
     val found = captures.map { listOfNotNull(it[first], it[second]).size }
-    val starts = captures.mapNotNull {
-        val a = it[first]?.time
-        val b = it[second]?.time
-        if (a == null || b == null) null else b - a
-    }
-    val middles = captures.mapNotNull {
-        val a = it[first]?.middle
-        val b = it[second]?.middle
-        if (a == null || b == null) null else b - a
-    }
+    val (a, b) =
+        listOf(first, second).map { id ->
+            matched(images[id].orEmpty(), captures.mapNotNull { it[id] })
+        }
+    val proven = captures.filter { it[first]?.time in a && it[second]?.time in b }
+    fun difference(name: String, of: List<Map<String, Shot>>, time: (Shot) -> Long?) =
+        differenceText(
+            name,
+            of.mapNotNull {
+                val from = it[first]?.let(time)
+                val to = it[second]?.let(time)
+                if (from == null || to == null) null else to - from
+            },
+        )
     return listOf(
         "Captures: ${captures.size}. With both results: ${found.count { it == 2 }}. " +
             "Missing one lens: ${found.count { it == 1 }}. Missing both: ${found.count { it == 0 }}"
-    ) + differenceText("Exposure starts", starts) + differenceText("Exposure midpoints", middles)
+    ) +
+        difference("Results only, exposure starts", captures) { it.time } +
+        difference("Results only, exposure midpoints", captures) { it.middle } +
+        "Captures with exactly one picture from each lens: ${proven.size} of ${captures.size}" +
+        difference("Both pictures, exposure midpoints", proven) { it.middle }
 }
 
 private fun spread(name: String, values: List<Double>, results: Int): String {
@@ -166,17 +185,18 @@ internal fun lensText(id: String, images: List<Long>, shots: List<Shot>): List<S
     val gapText =
         if (gap.isEmpty()) "unknown"
         else "median ${ms(at(gap, HALF))} ms, largest ${ms(gap.max())} ms"
-    val times = shots.mapNotNull { it.time }.toSet()
+    val results = shots.mapNotNull { it.time }
+    val times = results.toSet()
     val pictures = images.toSet()
-    val timed = images.count { it in times }
     val names = shots.flatMap { it.values.keys }.distinct()
     val modes = shots.groupingBy { it.ois?.let { mode -> if (mode == 0) "off" else "on" } }
     return listOf(
         "Lens $id: ${images.size} pictures, $rate per second, frame gap $gapText",
-        "  Capture results: ${shots.size}. Pictures with a result of exactly their time: $timed, " +
-            "without: ${images.size - timed}. Results without a picture: " +
-            "${shots.count { it.time !in pictures }}. " +
-            "Duplicate picture times: ${images.size - pictures.size}",
+        "  Capture results: ${shots.size}. One picture with one result of exactly its time: " +
+            "${matched(images, shots).size}. Pictures without a result: " +
+            "${images.count { it !in times }}. Results without a picture: " +
+            "${shots.count { it.time !in pictures }}. Duplicate picture times: " +
+            "${images.size - pictures.size}. Duplicate result times: ${results.size - times.size}",
         "  Stabiliser mode reported: " +
             modes.eachCount().entries.joinToString { "${it.key ?: "missing"} ${it.value} times" },
     ) + names.map { name -> spread(name, shots.mapNotNull { it.values[name] }, shots.size) }
@@ -213,6 +233,8 @@ internal fun distanceText(a: FloatArray?, b: FloatArray?, from: Int?, other: Int
                 "a position is not three finite numbers"
             from == null || other == null -> "a position reference is missing"
             from != other -> "the position references differ"
+            from == CameraMetadata.LENS_POSE_REFERENCE_UNDEFINED ->
+                "the position reference is undefined"
             else -> null
         }
     val mm =
