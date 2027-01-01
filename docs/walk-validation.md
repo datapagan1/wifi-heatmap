@@ -137,7 +137,8 @@ includes elapsed time so far. These are observed app states, not proof of unseen
   are separate maxima in milliseconds. Failed batches count uncaught worker failures.
   Per-image integration exceptions are recorded as invalid images.
 
-  The detailed bins follow the timing summary. Read each wall bin as
+  The detailed bins follow the timing summary. Live snapshots can include a frame still
+  in flight. Compare totals only once the worker has drained. Read each wall bin as
   **admitted / eligible / attempts / contributing images / new cells**.
   An image contributes if it marks at least one hit or free cell, even on a revisit.
   Newly retained cells measure growth after that frame's floor update. A floor restart

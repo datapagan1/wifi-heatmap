@@ -51,8 +51,10 @@ internal class EvidenceFrame(
 /**
  * One kind of depth image, with its own evidence. The images of a frame are tried independently.
  */
-internal class DepthSource(private val name: String) {
-    val evidence = DepthEvidence()
+internal class DepthSource(
+    private val name: String,
+    val evidence: DepthEvidence = DepthEvidence(),
+) {
     val acquisition = DepthAcquisitionStats()
     private var last = 0L
     @Volatile private var attempts = 0L
@@ -150,7 +152,8 @@ internal class RawDepthInput {
 
     val details
         get() =
-            "Raw · ${raw.acquisition.binsReport()}\nSmoothed · ${smoothed.acquisition.binsReport()}"
+            "Depth snapshot · integration may still be in flight\n" +
+                "Raw · ${raw.acquisition.binsReport()}\nSmoothed · ${smoothed.acquisition.binsReport()}"
 
     fun gap(resetThrottle: Boolean = false) {
         depthAgeMs = null

@@ -118,10 +118,11 @@ class DepthPixelsTest {
     }
 
     @Test
-    fun repeatedRaysAddCoverageOnlyOnce() {
-        val raw = DepthSource("Raw")
+    fun saturatedRevisitsAndFloorRestartsCreditTheOriginalBinsAfterDrain() {
+        val raw = DepthSource("Raw", DepthEvidence(limit = 1))
         repeat(3) { raw.evidence.updateFloor(0f) }
-        for (now in listOf(1000L, 1400L)) {
+        val worker = EvidenceWorker()
+        fun submit(now: Long, floor: Float) {
             raw.acquisition.observe(now, 0f, 0f)
             raw.attempt()
             val frame =
@@ -132,12 +133,26 @@ class DepthPixelsTest {
                     0,
                     bins = raw.acquisition.bins,
                 )
-            listOf(raw).integrate(0f, listOf(raw to frame))
+            assertTrue(worker.offer { listOf(raw).integrate(floor, listOf(raw to frame)) })
             raw.used(now, now, now)
+            worker.awaitIdle()
         }
-        val count = raw.evidence.cellCount
-        assertTrue(count > 0)
-        val bins = raw.acquisition.binsReport()
-        assertTrue(bins, bins.contains("0m:2/2/2/2/$count"))
+        try {
+            submit(0, 0f)
+            assertTrue(raw.evidence.report.contains("memory budget reached"))
+            // The same hit contributes even when the grid can no longer grow.
+            submit(30_000, -.5f)
+            submit(30_400, -.5f)
+            // Third observation confirms the lower floor and clears the previous grid.
+            submit(60_000, -.5f)
+            assertTrue(raw.evidence.report.contains("1 floor restarts"))
+            assertEquals(1, raw.evidence.cellCount)
+            val bins = raw.acquisition.binsReport()
+            assertTrue(bins, bins.contains("0s:1/1/1/1/1 30s:2/2/2/2/0 60s:1/1/1/1/1"))
+            assertTrue(bins, bins.contains("0m:4/4/4/4/2"))
+            assertTrue(worker.report, worker.report.contains("4/0/4/0"))
+        } finally {
+            worker.release()
+        }
     }
 }
