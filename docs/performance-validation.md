@@ -38,6 +38,11 @@ are `null`. One sample cannot establish a change. A powered sample, unknown powe
 missing battery value invalidates the battery comparison. A missing counter, observed reset
 or inconsistent frame count invalidates both frame deltas.
 
+The collector leaves battery fields blank when Android reports `UPDATES STOPPED`.
+It records unplugged only when AC, USB and wireless power are all explicitly off and
+any additional reported source, such as a dock, is also off. Older CSVs lack the
+source details needed to check this. Repeat uncertain battery runs with the updated collector.
+
 Check sample times against the planned interval. The summary accepts long gaps between rows.
 Power is observed only at sample times, so a brief connection to a charger can go unnoticed.
 Frame deltas assume the same app process throughout. A restarted process can exceed the

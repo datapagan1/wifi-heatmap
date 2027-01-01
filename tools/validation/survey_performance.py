@@ -46,19 +46,23 @@ def number(text, pattern):
 
 
 def battery(text):
+    if "UPDATES STOPPED" in text.upper():
+        text = ""  # Android is reporting simulated battery state.
     level = number(text, r"^\s*level:\s*(\d+)\s*$")
     scale = number(text, r"^\s*scale:\s*(\d+)\s*$")
     temp = number(text, r"^\s*temperature:\s*(-?\d+)\s*$")
-    powered = re.findall(
-        r"^\s*(?:AC|USB|Wireless|Dock) powered:\s*(true|false)\s*$",
-        text,
-        re.MULTILINE | re.IGNORECASE,
-    )
+    sources = re.findall(r"^\s*(\w+) powered:(.*)$", text.lower(), re.MULTILINE)
+    states = {value.strip() for _, value in sources}
+    powered = None
+    if "true" in states:
+        powered = True
+    elif states == {"false"} and {"ac", "usb", "wireless"} <= {name for name, _ in sources}:
+        powered = False  # Older Android versions omit Dock.
     return {
         "battery_pct": round(level * 100 / scale, 2) if level is not None and scale else None,
         "battery_temp_c": temp / 10 if temp is not None else None,
         "charge_counter_uah": number(text, r"^\s*Charge counter:\s*(\d+)\s*$"),
-        "powered": any(v.lower() == "true" for v in powered) if powered else None,
+        "powered": powered,
     }
 
 
