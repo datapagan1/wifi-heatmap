@@ -3,6 +3,7 @@ package dev.datapagan.heatmap.evidence
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -186,5 +187,41 @@ class DepthEvidenceTest {
         path.add(2f, 0f, 300)
         assertArrayEquals(floatArrayOf(0f, -1f, 0f, 1f, 1f, 0f), path.snapshot(), 0f)
         assertTrue(path.saturated)
+    }
+
+    @Test
+    fun seenSquaresFollowHitsAndFreeSpaceUntilARestart() {
+        val grid = DepthEvidence()
+        val origin = EvidencePoint(-.01f, 1f, -.01f)
+        grid.add(origin, EvidencePoint(-2.01f, 1f, -.01f), 255)
+        grid.finishFrame()
+        assertTrue("no floor yet", grid.seen.isEmpty())
+        repeat(3) { grid.updateFloor(0f) }
+        grid.add(origin, EvidencePoint(-2.01f, 1f, -.01f), 255)
+        assertTrue("only finished images", grid.seen.isEmpty())
+        grid.finishFrame()
+        val seen = grid.seen
+        // One ray marks every square from the phone to the surface at -2.01 m, which is square -9.
+        assertEquals((-9..-1).map { square(it, -1) }.toSet(), seen)
+        grid.add(origin, EvidencePoint(4f, 1f, 0f), 255)
+        grid.finishFrame()
+        assertSame("nothing new, nothing copied", seen, grid.seen)
+        repeat(3) { grid.updateFloor(-.5f) }
+        assertTrue("a floor restart discards the evidence", grid.seen.isEmpty())
+    }
+
+    @Test
+    fun cellsOverTheLimitAreNotShown() {
+        val grid = DepthEvidence(limit = 1)
+        repeat(3) { grid.updateFloor(0f) }
+        val origin = EvidencePoint(0f, 1f, 0f)
+        grid.add(origin, EvidencePoint(.26f, 1f, 0f), 255)
+        grid.finishFrame()
+        val seen = grid.seen
+        assertEquals(1, seen.size)
+        grid.add(origin, EvidencePoint(-2f, 1f, 0f), 255)
+        grid.finishFrame()
+        assertTrue(grid.report, grid.report.contains("memory budget reached"))
+        assertEquals(seen, grid.seen)
     }
 }

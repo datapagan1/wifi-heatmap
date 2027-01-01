@@ -18,9 +18,11 @@ import dev.datapagan.heatmap.Maps
 import dev.datapagan.heatmap.Point3
 import dev.datapagan.heatmap.Prefs
 import dev.datapagan.heatmap.Pt
+import dev.datapagan.heatmap.Wall
 import dev.datapagan.heatmap.disableTestArCoreService
 import dev.datapagan.heatmap.network.Diagnostics
 import dev.datapagan.heatmap.tracking.Tracking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -110,30 +112,67 @@ class WalkLayoutTest {
                 (0 until group.childCount).firstNotNullOfOrNull { group.getChildAt(it).walk() }
             }
 
-    @Test
-    fun guideInterruptsTheWalk() {
+    private fun openWalk(landmarks: Wall?): Walk {
         ui.runOnUiThread {
             val vm = ViewModelProvider(ui.activity)[Maps::class.java]
             val diag = Diagnostics(ui.activity.application)
             ui.activity.setContent {
-                WalkScreen(vm, Floor("Home", "Attic"), Prefs(), diag, null, {}, {})
+                WalkScreen(vm, Floor("Home", "Attic"), Prefs(), diag, landmarks, {}, {})
             }
         }
+        return ui.runOnIdle { requireNotNull(ui.activity.window.decorView.walk()) }
+    }
+
+    /** What only the camera may set, and there is none here. */
+    private fun Walk.track(depthAgeMs: Long? = null) = ui.runOnIdle {
+        fun Any.set(name: String, value: Any?) =
+            javaClass.getDeclaredField(name).run {
+                isAccessible = true
+                set(this@set, value)
+            }
+        val now = SystemClock.elapsedRealtime()
+        val tracked = Tracking("Tracking", Point3(Pt(0f, 0f), 1.5f), observedAtMs = now)
+        set("latestTracking", tracked)
+        rawDepthInput.set("depthAgeMs", depthAgeMs)
+        notify(tracked)
+    }
+
+    @Test
+    fun depthHintOnlyWhileMapping() {
+        fun hints() =
+            ui.onAllNodesWithText("No new depth used", substring = true).fetchSemanticsNodes().size
+        val walk = openWalk(landmarks = null)
         await("Start mapping")
-        val walk = requireNotNull(ui.activity.window.decorView.walk())
+        walk.track(depthAgeMs = 6000)
+        assertEquals("guide open", 0, hints())
+        ui.onNodeWithText("Start mapping").performClick()
+        // Starting ends the depth segment on the camera's thread, which may come later.
+        ui.waitUntil {
+            walk.track(depthAgeMs = 6000)
+            hints() == 1
+        }
+        walk.track(depthAgeMs = null)
+        assertEquals("tracking lost", 0, hints())
+        ui.onNodeWithText("Pause").performScrollTo().performClick()
+        walk.track(depthAgeMs = 6000)
+        assertEquals("paused", 0, hints())
+    }
+
+    @Test
+    fun noDepthHintBeforeAlignment() {
+        openWalk(landmarks = Wall(Pt(0f, 0f), Pt(2f, 0f))).track(depthAgeMs = 6000)
+        ui.onNodeWithText("No new depth used", substring = true).assertDoesNotExist()
+        ui.onNodeWithText("Mark position").assertExists()
+    }
+
+    @Test
+    fun guideInterruptsTheWalk() {
+        val walk = openWalk(landmarks = null)
+        await("Start mapping")
         ui.runOnIdle { assertFalse(walk.collecting) }
         ui.onNodeWithText("Start mapping").performClick()
-        ui.runOnIdle {
-            assertTrue(walk.collecting)
-            val now = SystemClock.elapsedRealtime()
-            val tracked = Tracking("Tracking", Point3(Pt(0f, 0f), 1.5f), observedAtMs = now)
-            // Only the camera may set it, and there is none here.
-            Walk::class.java.getDeclaredField("latestTracking").run {
-                isAccessible = true
-                set(walk, tracked)
-            }
-            walk.notify(tracked)
-        }
+        ui.runOnIdle { assertTrue(walk.collecting) }
+        walk.track()
         ui.onNodeWithText("Mark loop start").performScrollTo().performClick()
         ui.onNodeWithText("Mark loop return").assertExists()
 

@@ -345,6 +345,7 @@ fun WalkScreen(
                     if (paused) "Paused" else state.message,
                     style = MaterialTheme.typography.titleLarge,
                 )
+                if (ready) depthHint(walk.rawDepthInput.depthAgeMs)?.let { Text(it) }
                 Text("$signal  ·  ${samples.size} readings")
                 Text(state.health.summary(), style = MaterialTheme.typography.bodySmall)
                 TextButton(
@@ -470,6 +471,7 @@ fun WalkScreen(
                         val k = size.height / 7
                         fun point(p: Pt) = center + Offset((p.x - pos.x) * k, (p.y - pos.y) * k)
                         clipRect {
+                            drawSeen(pos, k, walk.rawDepthInput.seen, endInk)
                             walls.forEach { drawLine(ink, point(it.a), point(it.b), 4f) }
                             path.zipWithNext { a, b ->
                                 drawLine(ink.copy(.5f), point(a), point(b), 2f)
@@ -494,6 +496,11 @@ fun WalkScreen(
                             drawCircle(ink, 8f, center)
                         }
                     }
+                    if (landmarks == null && state.depth)
+                        Text(
+                            "Shaded: depth evidence kept, paler if only smoothed. Blank: unknown.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
                     if (landmarks == null && !walk.light)
                         Text(
                             if (ends.isNotEmpty())

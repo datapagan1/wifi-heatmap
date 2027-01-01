@@ -130,6 +130,10 @@ internal class RawDepthInput {
     var depthAgeMs: Long? = null
         private set
 
+    /** What the exact and the smoothed depth have reached so far, apart. */
+    val seen
+        get() = raw.evidence.seen to smoothed.evidence.seen
+
     val report
         get() =
             "$raw\n$smoothed\nDepth worker: $busySkips busy skips · $intervalSkips interval skips"
