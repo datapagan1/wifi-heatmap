@@ -268,7 +268,6 @@ class Walk(
     fun start() {
         if (running) return
         generation++
-        if (!light) planeStats.gap()
         health.resume(SystemClock.elapsedRealtime())
         timing.resume()
         cameraStates.resume()
@@ -425,10 +424,10 @@ class Walk(
             returned = SystemClock.elapsedRealtimeNanos()
             timestamp = frame.timestamp
             if (timestamp == 0L) {
-                if (!light) planeStats.gap()
                 evidencePath.gap()
                 rawDepthInput.gap()
                 floorOverlay.invalidate()
+                if (!light) planeStats.gap()
                 if (latestTracking.position != null) {
                     health.observe("INTERRUPTED", "NO_CAMERA_FRAME", SystemClock.elapsedRealtime())
                     postTracking(epoch, unavailable("Waiting for a new camera frame"))
@@ -448,13 +447,13 @@ class Walk(
             if (
                 tracking == TrackingState.TRACKING && now - lastCameraArrival > MAX_TRACKING_AGE_MS
             ) {
-                if (!light) planeStats.gap()
                 if (health.observe("INTERRUPTED", "FROZEN_FRAME", SystemClock.elapsedRealtime())) {
                     postTracking(epoch, unavailable("Waiting for a new camera frame"))
                 }
                 evidencePath.gap()
                 rawDepthInput.gap()
                 floorOverlay.invalidate()
+                if (!light) planeStats.gap()
                 return
             }
             cameraPaused = tracking != TrackingState.TRACKING
