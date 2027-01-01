@@ -300,7 +300,9 @@ class DocsImagesTest {
     @Config(qualifiers = "en-rUS-w592dp-h480dp-xhdpi")
     fun scanGuide() {
         ui.mainClock.autoAdvance = false // or the movement would not run
-        ui.runOnUiThread { ui.activity.setContent { HeatTheme(Prefs()) { ScanGuide {} } } }
+        ui.runOnUiThread {
+            ui.activity.setContent { HeatTheme(Prefs()) { ScanGuide(started = false) {} } }
+        }
         ui.mainClock.advanceTimeBy(3000)
         capture("scan-guide")
     }

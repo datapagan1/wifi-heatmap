@@ -1,5 +1,8 @@
 package dev.datapagan.heatmap.walk
 
+import android.os.SystemClock
+import android.view.View
+import android.view.ViewGroup
 import androidx.activity.compose.setContent
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -12,10 +15,14 @@ import androidx.lifecycle.ViewModelProvider
 import dev.datapagan.heatmap.Floor
 import dev.datapagan.heatmap.MainActivity
 import dev.datapagan.heatmap.Maps
+import dev.datapagan.heatmap.Point3
 import dev.datapagan.heatmap.Prefs
+import dev.datapagan.heatmap.Pt
 import dev.datapagan.heatmap.disableTestArCoreService
 import dev.datapagan.heatmap.network.Diagnostics
+import dev.datapagan.heatmap.tracking.Tracking
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.ExternalResource
@@ -95,5 +102,52 @@ class WalkLayoutTest {
         for (button in listOf("Manual", "Pause", "Finish")) {
             ui.onNodeWithText(button).assertIsDisplayed()
         }
+    }
+
+    private fun View.walk(): Walk? =
+        this as? Walk
+            ?: (this as? ViewGroup)?.let { group ->
+                (0 until group.childCount).firstNotNullOfOrNull { group.getChildAt(it).walk() }
+            }
+
+    @Test
+    fun guideInterruptsTheWalk() {
+        ui.runOnUiThread {
+            val vm = ViewModelProvider(ui.activity)[Maps::class.java]
+            val diag = Diagnostics(ui.activity.application)
+            ui.activity.setContent {
+                WalkScreen(vm, Floor("Home", "Attic"), Prefs(), diag, null, {}, {})
+            }
+        }
+        await("Start mapping")
+        val walk = requireNotNull(ui.activity.window.decorView.walk())
+        ui.runOnIdle { assertFalse(walk.collecting) }
+        ui.onNodeWithText("Start mapping").performClick()
+        ui.runOnIdle {
+            assertTrue(walk.collecting)
+            val now = SystemClock.elapsedRealtime()
+            val tracked = Tracking("Tracking", Point3(Pt(0f, 0f), 1.5f), observedAtMs = now)
+            // Only the camera may set it, and there is none here.
+            Walk::class.java.getDeclaredField("latestTracking").run {
+                isAccessible = true
+                set(walk, tracked)
+            }
+            walk.notify(tracked)
+        }
+        ui.onNodeWithText("Mark loop start").performScrollTo().performClick()
+        ui.onNodeWithText("Mark loop return").assertExists()
+
+        ui.onNodeWithText("How to scan").performScrollTo().performClick()
+        ui.runOnIdle { assertFalse(walk.collecting) }
+        ui.onNodeWithText("Done").performClick()
+        ui.runOnIdle { assertTrue(walk.collecting) }
+        ui.onNodeWithText("Loop check canceled: scan guide opened.").assertExists()
+        ui.onNodeWithText("Mark loop start").assertExists()
+
+        ui.onNodeWithText("Pause").performScrollTo().performClick()
+        ui.onNodeWithText("How to scan").performScrollTo().performClick()
+        ui.onNodeWithText("Done").performClick()
+        ui.onNodeWithText("Resume").assertExists()
+        ui.runOnIdle { assertFalse(walk.collecting) }
     }
 }

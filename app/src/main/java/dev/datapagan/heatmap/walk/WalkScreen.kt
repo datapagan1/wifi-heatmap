@@ -143,6 +143,11 @@ fun WalkScreen(
             lastCheckpoint = now
         }
     }
+    fun interrupt(reason: String) {
+        if (paused) return
+        checkpoint(force = true)
+        loopCheck = loopCheck.cancel(reason)
+    }
     DisposableEffect(owner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
@@ -312,7 +317,7 @@ fun WalkScreen(
         if (path.isEmpty() && samples.isEmpty()) exit() else confirm = true
     }
     BackHandler { if (!saving) leave() }
-    if (guide) ScanGuide { guide = false }
+    if (guide) ScanGuide(started = paused || path.isNotEmpty()) { guide = false }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // Side by side when wide, else half the height each, so the panels never overlap.
         val wide = maxWidth > maxHeight
@@ -351,7 +356,15 @@ fun WalkScreen(
                     Text("Tracking report")
                 }
                 if (!walk.light)
-                    TextButton({ guide = true }, enabled = !saving) { Text("How to scan") }
+                    TextButton(
+                        {
+                            interrupt("scan guide opened")
+                            guide = true
+                        },
+                        enabled = !saving,
+                    ) {
+                        Text("How to scan")
+                    }
                 LoopCheckControls(
                     loopCheck,
                     walk,
@@ -514,10 +527,7 @@ fun WalkScreen(
                             )
                         FilledTonalButton(
                             {
-                                if (!paused) {
-                                    checkpoint(force = true)
-                                    loopCheck = loopCheck.cancel("walk paused")
-                                }
+                                interrupt("walk paused")
                                 paused = !paused
                             },
                             enabled = !saving,

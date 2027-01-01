@@ -42,10 +42,12 @@ private const val UP = -1.5708f
 /**
  * Shows how to move the phone while mapping. The pictures illustrate the movement only: they
  * promise neither an angle nor that a wall was seen.
+ *
+ * @param started the walk has begun, so closing only returns to it.
  */
 @Suppress("FunctionNaming")
 @Composable
-internal fun ScanGuide(close: () -> Unit) {
+internal fun ScanGuide(started: Boolean, close: () -> Unit) {
     val moved = sweep()
     AlertDialog(
         onDismissRequest = close,
@@ -55,9 +57,9 @@ internal fun ScanGuide(close: () -> Unit) {
                 Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                // Seen from above.
                 Step(
-                    "Face a wall and step slowly sideways. Turning on the spot gives little depth."
+                    "From above",
+                    "Face a wall and step slowly sideways. Turning on the spot gives little depth.",
                 ) {
                     val wall = at(x = 0f, y = .1f)
                     clipRect(top = wall.y) {
@@ -66,8 +68,10 @@ internal fun ScanGuide(close: () -> Unit) {
                     }
                     line(wall, at(x = 1f, y = .1f), it)
                 }
-                // Seen from the side.
-                Step("Tilt gently between the floor and the wall. Keep each view overlapping.") {
+                Step(
+                    "From the side",
+                    "Tilt gently between the floor and the wall. Keep each view overlapping.",
+                ) {
                     val corner = at(x = .9f, y = .9f)
                     clipRect(right = corner.x, bottom = corner.y) {
                         phone(at(x = .2f, y = .35f), angle = .8f, it.copy(VIEW_ALPHA / 2))
@@ -81,7 +85,7 @@ internal fun ScanGuide(close: () -> Unit) {
                 )
             }
         },
-        confirmButton = { TextButton(close) { Text("Start mapping") } },
+        confirmButton = { TextButton(close) { Text(if (started) "Done" else "Start mapping") } },
     )
 }
 
@@ -101,13 +105,16 @@ private fun sweep(): State<Float> =
 /** The text says all that the picture shows, so the picture needs no description. */
 @Suppress("FunctionNaming")
 @Composable
-private fun Step(text: String, draw: DrawScope.(Color) -> Unit) {
+private fun Step(view: String, text: String, draw: DrawScope.(Color) -> Unit) {
     val ink = MaterialTheme.colorScheme.primary
     Row(
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Canvas(Modifier.size(96.dp)) { draw(ink) }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Canvas(Modifier.size(96.dp)) { draw(ink) }
+            Text(view, style = MaterialTheme.typography.labelSmall)
+        }
         Text(text, Modifier.weight(1f))
     }
 }
