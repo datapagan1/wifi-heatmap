@@ -186,5 +186,5 @@ python -m tools.evaluation.wall_faces C-score.json > C-faces.json
 | B score | `5eabb734e108d45b349b27ab74e3240d606456dec025a52d2f8f240841097516` |
 | C score | `9594c622ddcf7431b30c0bb43f1553047607437b38af2185dd02a5b000cf913c` |
 
-The [per-walk numbers](https://github.com/datapagan1/wifi-heatmap/issues/239) with
+The [per-walk numbers](https://github.com/datapagan1/wifi-heatmap/issues/239#issuecomment-8273324018) with
 the output hashes are in the issue.
