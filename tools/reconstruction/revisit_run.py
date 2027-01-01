@@ -19,7 +19,7 @@ def verified_input(directory, manifest_sha, proposals_file, proposals_sha):
     native_sha = manifest["native_report_sha256"]
     native = json.loads(revisit.checked_bytes(directory / "native.json", native_sha))
     keys = manifest["keyframes"]
-    revisit.check_chain(native, keys)
+    revisit.check_chain(native, keys, manifest)
 
     proposals = json.loads(revisit.checked_bytes(proposals_file, proposals_sha))
     pictures = [

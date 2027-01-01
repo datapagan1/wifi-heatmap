@@ -153,6 +153,12 @@ def score_locked(args, revision, manifest_sha, native_sha, reference_sha):
         graph_status=graph["result"]["status"],
         graph_tools_commit=graph["tools_commit"],
     )
+    if "timing_policy" in manifest:
+        policy = manifest["timing_policy"]
+        result["timing_policy"] = {
+            k: v for k, v in policy.items() if k not in ("rgb_ns", "depth_ns")
+        }
+        result["original_v2_source_eligibility"] = "ineligible_fixed_first_anchor"
     return result
 
 

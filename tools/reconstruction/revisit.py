@@ -223,12 +223,24 @@ def checked_bytes(path, expected):
     return payload
 
 
-def check_chain(native, keyframes):
+def check_chain(native, keyframes, manifest=None):
     """Rebuild schedule, pairing and both chain levels; refuse whatever differs."""
     import numpy as np
 
     # Every nearest depth picture is used by some native row, so these times suffice.
     times = [[row[key] for row in native if row[key]] for key in ("rgb_ns", "depth_ns")]
+    gap_ns = rgbd_chain.GAP_NS
+    if manifest is not None and "timing_policy" in manifest:
+        policy = manifest["timing_policy"]
+        if not re.fullmatch(r"[a-f0-9]{64}", manifest.get("source_lock_sha256", "")):
+            raise ValueError("V3 timing policy requires a pinned source lock")
+        expected_policy = rgbd_chain.v3_a_timing(
+            manifest["sequence"], policy["rgb_ns"], policy["depth_ns"]
+        )
+        if policy != expected_policy:
+            raise ValueError("V3 timing provenance differs from audited schedule")
+        times = [policy["rgb_ns"][policy["prefix_rgb_rows"] :], policy["depth_ns"]]
+        gap_ns = policy["max_native_gap_ns"]
     for rows, scheduled in ((native, False), (keyframes, True)):
         expected = rgbd_chain.pairs(*times, keyframes=scheduled)
         if [{key: row[key] for key in expected[0]} for row in rows] != expected:
@@ -250,7 +262,7 @@ def check_chain(native, keyframes):
     def step(_, row):
         return None if steps[row["rgb_ns"]] is None else np.array(steps[row["rgb_ns"]])
 
-    for old, new in zip(native, rgbd_chain.compose_chain(native, step), strict=True):
+    for old, new in zip(native, rgbd_chain.compose_chain(native, step, gap_ns=gap_ns), strict=True):
         a, b = old["camera_to_anchor"], new["camera_to_anchor"]
         same = a == b if a is None or b is None else np.allclose(a, b, rtol=0, atol=1e-9)
         if not same or any(old[key] != new[key] for key in ("factor", "segment")):
@@ -271,7 +283,7 @@ def read_export(directory, manifest_sha256):
         raise ValueError("Unknown calibration")
     native = json.loads(checked_bytes(directory / "native.json", manifest["native_report_sha256"]))
     rows = manifest["keyframes"]
-    check_chain(native, rows)
+    check_chain(native, rows, manifest)
     fx, fy, cx, cy = calibration["intrinsics_fx_fy_cx_cy"]
     k = [[fx, 0, cx], [0, fy, cy], [0, 0, 1]]
     distortion = np.array(calibration["distortion_k1_k2_p1_p2_k3"])
