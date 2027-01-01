@@ -35,6 +35,18 @@ private const val PERCENT = 100L
 private const val CM_PER_METRE = 100f
 private const val AREA_DECIMAL_SCALE = 100f
 
+internal const val SQUARE = .25f
+private const val CELLS_PER_SQUARE = 5
+
+/** The square of [DepthEvidence.seen] at these indices, each [SQUARE] metres wide. */
+internal fun square(x: Int, z: Int) = key(x, z)
+
+private fun squareOf(cell: Long) =
+    square(
+        (cell shr Int.SIZE_BITS).toInt().floorDiv(CELLS_PER_SQUARE),
+        cell.toInt().floorDiv(CELLS_PER_SQUARE),
+    )
+
 /** AR X/Z plus height Y, in metres. Only used while integrating a fresh depth image. */
 internal data class EvidencePoint(val x: Float, val y: Float, val z: Float) {
     fun inBounds() =
@@ -105,6 +117,11 @@ internal class DepthEvidence(private val limit: Int = MAX_CELLS) {
     var report = "depth evidence: no fresh images"
         private set
 
+    /** Every [square] with at least one hit or free cell. Marks for a map, not an area. */
+    @Volatile
+    var seen: Set<Long> = emptySet()
+        private set
+
     val usable
         get() = cells.isNotEmpty()
 
@@ -129,6 +146,7 @@ internal class DepthEvidence(private val limit: Int = MAX_CELLS) {
             if (old != null && old - y >= FLOOR_RESTART_DROP) {
                 // A much lower sustained plane may be the true floor under a mistaken table.
                 cells.clear()
+                seen = emptySet()
                 frame.clear()
                 saturated = false
                 floorRestarts++
@@ -222,6 +240,8 @@ internal class DepthEvidence(private val limit: Int = MAX_CELLS) {
             val total = cells.getOrPut(key) { FloatArray(WEIGHTS) }
             for (i in weights.indices) total[i] += weights[i]
         }
+        val squares = frame.keys.filter { it in cells }.mapTo(HashSet(), ::squareOf)
+        if (!seen.containsAll(squares)) seen = seen + squares // A new set, as the map reads the old
         clearFrame()
         updateReport()
     }
