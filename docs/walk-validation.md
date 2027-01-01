@@ -138,6 +138,16 @@ includes elapsed time so far. These are observed app states, not proof of unseen
   are separate maxima in milliseconds. Failed batches count uncaught worker failures.
   Per-image integration exceptions are recorded as invalid images.
 
+  The longest simultaneous wall miss spans the first through last eligible callback
+  without either admission, including interval and busy skips. Recovery time includes
+  the next successful callback. A tracking, camera, collection, session or callback
+  break ends the span. SILENCE means the eligible callback gap exceeded the tracking
+  age limit or time regressed. Several break labels may precede the same span.
+  Both unavailable counts paired depth-image refusals only. CONFIDENCE means the raw
+  image arrived but its confidence did not. EXHAUSTED is a resource exception, not
+  proof of a leaked image. Cloud counts here cover coincident wall attempts only,
+  with ADMITTED indicating a fresh cloud image. None of these establish causation.
+
   The detailed bins follow the timing summary. Live snapshots can include a frame still
   in flight. Compare totals only once the worker has drained. Read each wall bin as
   **admitted / eligible / attempts / contributing images / new cells**.

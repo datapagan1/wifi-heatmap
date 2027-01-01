@@ -1,6 +1,7 @@
 package dev.datapagan.heatmap.walk
 
 import dev.datapagan.heatmap.evidence.DepthAcquisitionStats
+import dev.datapagan.heatmap.evidence.DepthResult
 
 internal enum class CameraCallbackKind {
     ZERO,
@@ -51,12 +52,15 @@ internal class WalkSurveyStats {
     }
 
     @Synchronized
-    fun consumed(timestamp: Long, now: Long) {
+    fun consumed(timestamp: Long, now: Long): DepthResult {
         if (timestamp > lastDepthTimestamp) {
             lastDepthTimestamp = timestamp
             fresh++
             depth.accepted(now)
-        } else stale++
+            return DepthResult.ADMITTED
+        }
+        stale++
+        return DepthResult.STALE
     }
 
     val report: String

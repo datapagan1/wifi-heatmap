@@ -14,12 +14,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.google.ar.core.*
 import com.google.ar.core.exceptions.NotYetAvailableException
+import com.google.ar.core.exceptions.ResourceExhaustedException
 import dev.datapagan.heatmap.Point3
 import dev.datapagan.heatmap.Pt
 import dev.datapagan.heatmap.Wall
 import dev.datapagan.heatmap.capture.ArFeed
 import dev.datapagan.heatmap.capture.CODED_UV
 import dev.datapagan.heatmap.capture.depthIntrinsics
+import dev.datapagan.heatmap.evidence.DepthBreak
+import dev.datapagan.heatmap.evidence.DepthResult
 import dev.datapagan.heatmap.evidence.EvidencePath
 import dev.datapagan.heatmap.evidence.RawDepthInput
 import dev.datapagan.heatmap.evidence.plausibleEvidenceFloor
@@ -249,7 +252,7 @@ class Walk(
             field = value
             if (changed) {
                 evidencePath.gap()
-                queueEvent { depthGap() }
+                queueEvent { depthGap(DepthBreak.COLLECTION) }
                 floorOverlay.invalidate()
             }
         }
@@ -267,7 +270,7 @@ class Walk(
         health.resume(SystemClock.elapsedRealtime())
         timing.resume()
         cameraStates.resume()
-        depthGap(resetThrottle = true)
+        depthGap(if (session == null) DepthBreak.START else DepthBreak.RESUME, resetThrottle = true)
         evidencePath.gap()
         if (thermalAtStart == null) thermalAtStart = thermalStatus(activity)
         lastCameraTimestamp = 0L
@@ -346,7 +349,7 @@ class Walk(
         } finally {
             imu.stop()
             evidencePath.gap()
-            depthGap()
+            depthGap(DepthBreak.COLLECTION)
         }
     }
 
@@ -421,7 +424,7 @@ class Walk(
             if (timestamp == 0L) {
                 cloudDepth.callback(CameraCallbackKind.ZERO)
                 evidencePath.gap()
-                depthGap()
+                depthGap(DepthBreak.CAMERA)
                 floorOverlay.invalidate()
                 if (latestTracking.position != null) {
                     health.observe("INTERRUPTED", "NO_CAMERA_FRAME", SystemClock.elapsedRealtime())
@@ -449,7 +452,7 @@ class Walk(
                     postTracking(epoch, unavailable("Waiting for a new camera frame"))
                 }
                 evidencePath.gap()
-                depthGap()
+                depthGap(DepthBreak.CAMERA)
                 floorOverlay.invalidate()
                 return
             }
@@ -457,7 +460,7 @@ class Walk(
             if (cameraPaused) cloudDepth.callback(CameraCallbackKind.NONTRACKING)
             if (cameraPaused || !collecting) {
                 evidencePath.gap()
-                depthGap()
+                depthGap(if (cameraPaused) DepthBreak.TRACKING else DepthBreak.COLLECTION)
             }
             if (cameraPaused && health.observe(tracking.name, reason, now)) {
                 postTracking(epoch, unavailable(health.message(tracking.name, reason)))
@@ -541,7 +544,7 @@ class Walk(
         } catch (_: Exception) {
             error = true
             evidencePath.gap()
-            depthGap()
+            depthGap(DepthBreak.ERROR)
             floorOverlay.invalidate()
             val reason = stage
             if (
@@ -572,30 +575,33 @@ class Walk(
         now: Long,
     ) {
         cloudDepth.attempt(evidenceAttempted)
-        var accounted = false
+        var result = DepthResult.ERROR
         try {
             val image =
                 try {
                     frame.acquireDepthImage16Bits()
                 } catch (_: NotYetAvailableException) {
                     cloudDepth.unavailable(evidenceAttempted)
-                    accounted = true
+                    result = DepthResult.UNAVAILABLE
                     return
                 }
             val stamp = image.use {
                 it.addToSurveyCloud(camera, pose, cloud)
                 it.timestamp
             }
-            cloudDepth.consumed(stamp, now)
-            accounted = true
+            result = cloudDepth.consumed(stamp, now)
+        } catch (error: ResourceExhaustedException) {
+            result = DepthResult.EXHAUSTED
+            throw error
         } finally {
-            if (!accounted) cloudDepth.error()
+            if (result == DepthResult.ERROR || result == DepthResult.EXHAUSTED) cloudDepth.error()
+            if (evidenceAttempted) rawDepthInput.outage.cloud(now, result)
         }
     }
 }
 
-private fun Walk.depthGap(resetThrottle: Boolean = false) {
-    rawDepthInput.gap(resetThrottle)
+private fun Walk.depthGap(reason: DepthBreak, resetThrottle: Boolean = false) {
+    rawDepthInput.gap(reason, resetThrottle)
     cloudDepth.gap()
 }
 

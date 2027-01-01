@@ -5,6 +5,7 @@ import com.google.ar.core.Camera
 import com.google.ar.core.Frame
 import com.google.ar.core.Pose
 import com.google.ar.core.exceptions.NotYetAvailableException
+import com.google.ar.core.exceptions.ResourceExhaustedException
 import dev.datapagan.heatmap.capture.depthIntrinsics
 import kotlin.math.atan2
 import kotlin.math.ceil
@@ -66,24 +67,53 @@ internal class DepthSource(
     @Volatile private var unavailable = 0L
     @Volatile private var lagNs = 0L
 
+    var result = DepthResult.UNAVAILABLE
+        private set
+
+    fun <T> acquire(read: () -> T): T? {
+        attempt()
+        return try {
+            read()
+        } catch (_: NotYetAvailableException) {
+            missing()
+            null
+        } catch (_: ResourceExhaustedException) {
+            readError(DepthResult.EXHAUSTED)
+        } catch (_: Exception) {
+            readError(DepthResult.ERROR)
+        }
+    }
+
     fun attempt() {
+        result = DepthResult.UNAVAILABLE
         attempts++
         acquisition.attempt()
     }
 
-    fun readError() {
+    private fun readError(reason: DepthResult): Nothing? {
+        result = reason
         readErrors++
+        evidence.discardFrame()
+        return null
     }
 
     fun declined() {
+        result = DepthResult.DECLINED
         declined++
     }
 
     fun missingConfidence() {
+        result = DepthResult.CONFIDENCE
         missingConfidence++
     }
 
-    fun fresh(timestamp: Long) = freshDepth(timestamp, last).also { if (!it) old++ }
+    fun fresh(timestamp: Long) =
+        freshDepth(timestamp, last).also {
+            if (!it) {
+                old++
+                result = DepthResult.STALE
+            }
+        }
 
     fun missing() {
         unavailable++
@@ -91,6 +121,7 @@ internal class DepthSource(
 
     /** Only now is the image used; until then it is tried again with the next frame. */
     fun used(timestamp: Long, frameTimestamp: Long, now: Long) {
+        result = DepthResult.ADMITTED
         acquisition.accepted(now)
         last = timestamp
         lagNs += frameTimestamp - timestamp
@@ -129,6 +160,7 @@ internal fun List<DepthSource>.integrate(
  * the camera callback.
  */
 internal class RawDepthInput {
+    val outage = DepthOutage()
     private val worker = EvidenceWorker()
     private val raw = DepthSource("Raw")
     private val smoothed = DepthSource("Smoothed")
@@ -152,10 +184,13 @@ internal class RawDepthInput {
 
     val details
         get() =
-            "Depth snapshot · integration may still be in flight\n" +
+            outage.report +
+                "\n" +
+                "Depth snapshot · integration may still be in flight\n" +
                 "Raw · ${raw.acquisition.binsReport()}\nSmoothed · ${smoothed.acquisition.binsReport()}"
 
-    fun gap(resetThrottle: Boolean = false) {
+    fun gap(reason: DepthBreak, resetThrottle: Boolean) {
+        outage.gap(reason)
         depthAgeMs = null
         raw.acquisition.gap()
         smoothed.acquisition.gap()
@@ -176,7 +211,10 @@ internal class RawDepthInput {
         smoothed.acquisition.observe(now, pose.tx(), pose.tz(), yaw)
         depthAgeMs =
             listOfNotNull(raw.acquisition.ageMs(), smoothed.acquisition.ageMs()).minOrNull()
-        if (!canCapture(now)) return false
+        skip(now)?.let {
+            outage.observe(now, it, it)
+            return false
+        }
         val inputs =
             listOfNotNull(
                 acquire(raw, frame::acquireRawDepthImage16Bits) { depth ->
@@ -194,6 +232,7 @@ internal class RawDepthInput {
                 },
             )
         if (inputs.isNotEmpty()) offer(inputs, frame.timestamp, now)
+        outage.observe(now, raw.result, smoothed.result)
         return true
     }
 
@@ -222,33 +261,24 @@ internal class RawDepthInput {
         image: () -> Image,
         read: (Image) -> EvidenceFrame,
     ): Triple<DepthSource, Long, EvidenceFrame>? {
-        source.attempt()
-        return try {
+        return source.acquire {
             image().use {
                 if (source.fresh(it.timestamp)) Triple(source, it.timestamp, read(it)) else null
             }
-        } catch (_: NotYetAvailableException) {
-            // Normal while initializing; no partial frame was integrated.
-            source.missing()
-            null
-        } catch (_: Exception) {
-            source.readError()
-            source.evidence.discardFrame()
-            null
         }
     }
 
-    private fun canCapture(now: Long): Boolean =
+    private fun skip(now: Long): DepthResult? =
         when {
             !wallDepthDue(now, lastCapture) -> {
                 intervalSkips++
-                false
+                DepthResult.INTERVAL
             }
             worker.busy -> {
                 busySkips++
-                false
+                DepthResult.BUSY
             }
-            else -> true
+            else -> null
         }
 
     /** Called off-main after the GL thread has stopped offering frames. */
