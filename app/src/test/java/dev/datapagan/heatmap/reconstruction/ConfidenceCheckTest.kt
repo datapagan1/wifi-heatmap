@@ -7,17 +7,16 @@ import org.junit.Test
 class ConfidenceCheckTest {
     /** Depth only from column [from] on, confidence only from column [sure] on. */
     private fun frame(from: Int, sure: Int = from, width: Int = 8) =
-        DepthFrame(
+        Triple(
             width,
-            2,
             ShortArray(2 * width) { if (it % width >= from) -1 else 0 },
             ByteArray(2 * width) { if (it % width >= sure) -1 else 0 },
-            FloatArray(4),
-            FloatArray(12),
         )
 
-    private fun check(vararg frames: DepthFrame) =
-        ConfidenceCheck().apply { frames.forEach(::add) }.let { it.same to it.previous }
+    private fun check(vararg frames: Triple<Int, ShortArray, ByteArray>) =
+        ConfidenceCheck()
+            .apply { for ((width, depth, confidence) in frames) add(width, depth, confidence) }
+            .let { it.same to it.previous }
 
     @Test
     fun matchingImagesDifferFromTheControl() {
@@ -46,7 +45,8 @@ class ConfidenceCheckTest {
     @Test
     fun onlyImagesOfOneSizeAreCompared() {
         assertEquals(ConfidenceCount(0, 0, 0), check(frame(2), frame(2, width = 4)).second)
-        val smoothed = DepthFrame(1, 1, ShortArray(1), null, FloatArray(4), FloatArray(12))
-        assertThrows(IllegalArgumentException::class.java) { check(smoothed) }
+        assertThrows(IllegalArgumentException::class.java) {
+            check(Triple(1, ShortArray(1), ByteArray(0)))
+        }
     }
 }

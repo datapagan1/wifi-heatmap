@@ -18,17 +18,17 @@ internal class ConfidenceCheck {
     var previous = ConfidenceCount(0, 0, 0)
         private set
 
-    private var last: DepthFrame? = null
+    private var lastWidth = 0
+    private var last = ByteArray(0)
 
-    /** Takes the distinct raw images of one segment in order. Keeps only the last one. */
-    fun add(frame: DepthFrame) {
-        val confidence = requireNotNull(frame.confidence) { "Raw depth without confidence" }
-        same += frame.millimetres against confidence
-        last
-            ?.takeIf { it.width == frame.width && it.height == frame.height }
-            ?.confidence
-            ?.let { previous += frame.millimetres against it }
-        last = frame
+    /** Takes the distinct raw images of one segment in order. Keeps only the last confidence. */
+    fun add(width: Int, millimetres: ShortArray, confidence: ByteArray) {
+        same += millimetres against confidence
+        if (width == lastWidth && confidence.size == last.size) {
+            previous += millimetres against last
+        }
+        lastWidth = width
+        last = confidence
     }
 
     private infix fun ShortArray.against(confidence: ByteArray): ConfidenceCount {
