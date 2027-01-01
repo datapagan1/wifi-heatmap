@@ -19,7 +19,8 @@ private const val FIRST_WALL_BAND = 3
 private const val MAX_OPEN_STEPS = 6 // 30 cm, the most that a wall from depth may bridge
 private const val MIN_PART = .5f
 private const val MIN_EXTENSION = .35f
-// The other face of a wall, furniture in front of it, or drift.
+// A guess, not evidence: what runs this close beside a better wall, compared at the middle of their
+// shared stretch, is more often its other face, furniture or drift than a second wall.
 private const val RIVAL_METERS = .4f
 private const val ROUTE_STRIDE = 3
 private const val ROUTE_CLEARANCE = .05f
@@ -91,13 +92,14 @@ internal fun wallCandidates(
     fun List<Wall>.adding(extra: List<Wall>, open: List<Wall> = emptyList(), reach: Float) =
         tidyWalls(this + extra.flatMap { it.beyond(this + open, reach) }.clear()).drop(size).clear()
     val sure = tidyWalls(fromRaw).clear()
-    // A surface's extent can span a doorway.
+    // A surface's extent can span a doorway, and smoothed depth can close one.
     val found = sure.adding(planes, doorways(sure), RIVAL_METERS)
+    val better = sure + found
     return WallCandidates(
         surfaces = WallCandidate(surfaces = tidyWalls(planes).clear()),
         depth = WallCandidate(sure, smoothed = sure.adding(fromBoth, reach = SAME_WALL_METERS)),
         combined =
-            WallCandidate(sure, found, (sure + found).adding(fromBoth, reach = RIVAL_METERS)),
+            WallCandidate(sure, found, better.adding(fromBoth, doorways(better), RIVAL_METERS)),
     )
 }
 

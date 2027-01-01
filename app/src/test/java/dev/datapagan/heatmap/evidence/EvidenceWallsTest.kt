@@ -169,18 +169,29 @@ class EvidenceWallsTest {
     }
 
     @Test
-    fun surfacesKeepDoorwaysBetweenRawWallsOpen() {
+    fun lesserSourcesKeepDoorwaysOpen() {
         val sides = listOf(wall(0f, 0f, 1.5f), wall(0f, 2.4f, 4f))
         for (bridge in
             listOf(
                 wall(.05f, 0f, 4f),
                 wall(.05f, 1f, 3f),
                 wall(.05f, 1.5f, 2.4f),
+                wall(.05f, 4f, 0f),
+                wall(.3f, 0f, 4f),
                 Wall(Pt(-.1f, 0f), Pt(.1f, 4f), estimated = true),
-            )) assertEquals(sides, combined(sides, listOf(bridge)).walls)
+            )) {
+            val one = listOf(bridge)
+            assertEquals(sides, combined(sides, one).walls)
+            assertEquals(sides, combined(sides, emptyList(), one).walls)
+            assertEquals(sides, combined(sides, one, one).walls)
+            // Between two surfaces, and between a raw wall and a surface.
+            assertEquals(sides, combined(emptyList(), sides, one).walls)
+            assertEquals(sides, combined(sides.take(1), sides.drop(1), one).walls)
+        }
         // Too wide for a doorway: the surface is the only evidence of the missing wall.
         val far = listOf(wall(0f, 0f, 1f), wall(0f, 4f, 5f))
         assertEquals(1, combined(far, listOf(wall(0f, 0f, 5f))).surfaces.size)
+        assertEquals(1, combined(far, emptyList(), listOf(wall(0f, 0f, 5f))).smoothed.size)
     }
 
     @Test
