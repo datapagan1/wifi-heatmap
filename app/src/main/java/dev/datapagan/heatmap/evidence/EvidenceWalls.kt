@@ -4,7 +4,9 @@ import dev.datapagan.heatmap.DepthWalls
 import dev.datapagan.heatmap.Pt
 import dev.datapagan.heatmap.Wall
 import dev.datapagan.heatmap.plan.length
+import dev.datapagan.heatmap.walk.SAME_WALL_METERS
 import dev.datapagan.heatmap.walk.Walk
+import dev.datapagan.heatmap.walk.doorways
 import dev.datapagan.heatmap.walk.runsAlong
 import dev.datapagan.heatmap.walk.tidyWalls
 import kotlin.math.ceil
@@ -17,58 +19,93 @@ private const val FIRST_WALL_BAND = 3
 private const val MAX_OPEN_STEPS = 6 // 30 cm, the most that a wall from depth may bridge
 private const val MIN_PART = .5f
 private const val MIN_EXTENSION = .35f
+// A guess, not evidence: what runs this close beside a better wall, compared at the middle of their
+// shared stretch, is more often its other face, furniture or drift than a second wall.
+private const val RIVAL_METERS = .4f
 private const val ROUTE_STRIDE = 3
 private const val ROUTE_CLEARANCE = .05f
 private const val MAX_ROUTE_STEP = 5f
 
-/**
- * The walls of a finished walk in AR metres, or none without [planes], the walls that ARCore's
- * surfaces gave. Those are rougher than walls from depth, but better than an empty plan. They must
- * not cross space that depth saw through.
- */
+/** One plan, by the source of its walls: exact depth, ARCore's surfaces, smoothed depth only. */
+internal class WallCandidate(
+    val raw: List<Wall> = emptyList(),
+    val surfaces: List<Wall> = emptyList(),
+    val smoothed: List<Wall> = emptyList(),
+) {
+    val walls = raw + surfaces + smoothed
+
+    override fun toString() =
+        "${raw.summary()} exact depth · ${surfaces.summary()} surfaces · " +
+            "${smoothed.summary()} smoothed depth only"
+}
+
+/** The estimated plans that the same evidence gives. None is known to be right. */
+internal class WallCandidates(
+    val surfaces: WallCandidate,
+    val depth: WallCandidate,
+    val combined: WallCandidate,
+)
+
+/** The walls to save, in AR metres. Surfaces are rougher than depth, but better than nothing. */
 internal fun Walk.estimatedWalls(planes: List<Wall>?): List<Wall> {
-    if (planes == null || evidencePath.saturated) return emptyList()
+    val plans = wallCandidates(planes) ?: return emptyList()
+    val useDepth = plans.depth.walls.isNotEmpty()
+    wallSummary =
+        "\nWalls on the small map: ${planes.orEmpty().summary()}" +
+            "\nWalls from depth: ${plans.depth}\nWalls from surfaces: ${plans.surfaces}" +
+            "\nWalls combined: ${plans.combined}\nSaved: ${if (useDepth) "depth" else "surfaces"}"
+    return (if (useDepth) plans.depth else plans.surfaces).walls
+}
+
+/**
+ * The plans of a finished walk in AR metres, from one snapshot. Null without [planes], the walls
+ * that ARCore's surfaces gave, and for a path too long to check walls against.
+ */
+internal fun Walk.wallCandidates(planes: List<Wall>?): WallCandidates? {
+    if (planes == null || evidencePath.saturated) return null
     val route = evidencePath.snapshot()
     val (raw, smoothed) = if (depth) rawDepthInput.snapshots() else FloatArray(0) to FloatArray(0)
     fun fit(cells: FloatArray) =
         if (cells.isEmpty()) emptyList() else DepthWalls.extract(cells, route)
-    val (sure, unsure) = depthWalls(fit(raw), fit(raw + smoothed), raw, route)
-    val fromPlanes =
-        if (sure.isEmpty() && unsure.isEmpty())
-            tidyWalls(planes).clearOfPath(route).clearOfSpace(raw)
-        else emptyList()
-    wallSummary =
-        "\nWalls: ${sure.summary()} from raw depth · " +
-            "${unsure.summary()} from smoothed depth only · ${fromPlanes.summary()} from surfaces"
-    return sure + unsure + fromPlanes
+    return wallCandidates(fit(raw), fit(raw + smoothed), planes, raw, route)
 }
 
 private fun List<Wall>.summary() = "$size (${sumOf { it.length().toDouble() }.roundToInt()} m)"
 
 /**
- * The walls that raw depth gives alone, and what smoothed depth adds to them.
- *
- * Smoothed depth can neither remove nor move the first: the empty space it sees only counts against
- * walls that need it. Space that raw depth saw through and the walked path count against all walls,
- * also after joining corners.
+ * The walls that raw depth gives alone come first, and no other source can remove or move them: the
+ * empty space that smoothed depth sees only counts against walls that need it. Combined, surfaces
+ * come before smoothed depth, which can invent walls. Space that raw depth saw through and the
+ * walked path count against all walls, also after joining corners.
  */
-internal fun depthWalls(
+internal fun wallCandidates(
     fromRaw: List<Wall>,
     fromBoth: List<Wall>,
+    planes: List<Wall>,
     raw: FloatArray,
     route: FloatArray,
-): Pair<List<Wall>, List<Wall>> {
+): WallCandidates {
+    // Space first, as it opens the doorways that the path went through.
     fun List<Wall>.clear() = clearOfSpace(raw).clearOfPath(route)
+    // Tidying keeps the number and the order. It may move walls to meet a corner, so only the new
+    // ones are taken from it.
+    fun List<Wall>.adding(extra: List<Wall>, open: List<Wall> = emptyList(), reach: Float) =
+        tidyWalls(this + extra.flatMap { it.beyond(this + open, reach) }.clear()).drop(size).clear()
     val sure = tidyWalls(fromRaw).clear()
-    // Tidying keeps the number and the order. It may move walls to meet a corner, so the raw ones
-    // are returned as they were.
-    val joined = tidyWalls(sure + fromBoth.flatMap { it.beyond(sure) }.clear())
-    return sure to joined.drop(sure.size).clear()
+    // A surface's extent can span a doorway, and smoothed depth can close one.
+    val found = sure.adding(planes, doorways(sure), RIVAL_METERS)
+    val better = sure + found
+    return WallCandidates(
+        surfaces = WallCandidate(surfaces = tidyWalls(planes).clear()),
+        depth = WallCandidate(sure, smoothed = sure.adding(fromBoth, reach = SAME_WALL_METERS)),
+        combined =
+            WallCandidate(sure, found, better.adding(fromBoth, doorways(better), RIVAL_METERS)),
+    )
 }
 
-/** The parts of a wall that run along none of [walls]. */
-private fun Wall.beyond(walls: List<Wall>): List<Wall> {
-    val same = walls.filter { it.runsAlong(this) }
+/** The parts of a wall that run along none of [walls], nor beside them within [reach]. */
+private fun Wall.beyond(walls: List<Wall>, reach: Float): List<Wall> {
+    val same = walls.filter { it.runsAlong(this, reach) }
     if (same.isEmpty()) return listOf(this)
     val steps = ceil(length() / EVIDENCE_CELL).toInt().coerceAtLeast(1)
     val points = (0..steps).map { a + (b - a) * (it / steps.toFloat()) }
