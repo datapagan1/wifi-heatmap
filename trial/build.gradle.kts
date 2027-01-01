@@ -12,8 +12,8 @@ android {
         applicationId = "dev.datapagan.heatmap.trial"
         minSdk = 29
         targetSdk = 37
-        versionCode = 6
-        versionName = "6"
+        versionCode = 7
+        versionName = "7"
         ndk.abiFilters += "arm64-v8a"
     }
     testOptions { unitTests.isIncludeAndroidResources = true }
@@ -28,6 +28,7 @@ androidComponents { beforeVariants(selector().withBuildType("release")) { it.ena
 // ./gradlew :trial:testDebugUnitTest -PtrialNetworks=/folder/with/both/files
 val networks = providers.gradleProperty("trialNetworks").orNull
 dependencies {
+    implementation(libs.arcore)
     implementation(libs.onnxruntime)
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)

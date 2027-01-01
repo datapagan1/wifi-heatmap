@@ -5,8 +5,8 @@ exported depth network, how long does it take, and how much memory and heat
 does it cost? See [#282](https://github.com/datapagan1/wifi-heatmap/issues/282).
 
 It is not part of WiFi Heatmap and has no release build. The only permission it
-asks for is the camera, and only for [Two lenses together](#two-lenses-together).
-It cannot reach the internet or your surveys.
+asks for is the camera, and only for [Two lenses together](#two-lenses-together)
+and [Taped depth](#taped-depth). It cannot reach the internet or your surveys.
 
 ## Use it
 
@@ -61,6 +61,41 @@ and tap **Copy result** after each. A request to switch the stabiliser or fix th
 focus is not proof that the phone did so; the reported values are. One run on one
 phone does not show how other phones behave. See
 [#331](https://github.com/datapagan1/wifi-heatmap/issues/331).
+
+## Taped depth
+
+**Taped depth** compares ARCore's raw and smoothed depth with a distance you
+taped, and its sideways travel with a length you taped. It needs Google Play
+Services for AR and a phone with ARCore depth. **No picture, depth image or list
+of positions is saved or sent**, only the numbers in the result. See
+[#239](https://github.com/datapagan1/wifi-heatmap/issues/239).
+
+Begin with one run at 2 m. The other distances are only worth it if that one is
+clear.
+
+1. Pick a flat, patterned wall or a closed door with a table in front of it. Lay
+   the phone on its long side with its back against a low box or book and the
+   camera above that, so that it stays upright. Box and phone slide together.
+   Mark two places on the table; about 1 m apart is better than a short slide.
+   Do not trust the table to be parallel to the wall: at **both** marks, tape the
+   distance from the lens to the wall and from the left and the right end of the
+   phone to the wall. Note all six values. The two ends show how far the phone
+   is turned.
+2. Choose 1, 2 or 3 m and enter the slide length, 20 to 200 cm. Keep the wall in
+   the yellow circle, the part that is measured. Move the phone a little until
+   the screen says **Tracking**, then tap **Start**.
+3. Rest the phone at the left mark, tap the large button and hold still until it
+   asks for the next tap. Slide to the right mark, rest and tap. Go on until the
+   seventh tap: out, back, out, back, out, back.
+4. Tap **Copy result**.
+
+A leg is `void` if tracking was lost or no camera picture came for more than
+200 ms, during it or at either of its marks; it gets no depth lines. A depth
+image counts for a leg only if it was taken while the phone was moving. `wide`
+counts the images whose points spread enough to fit a plane. That does not make
+the plane accurate; see `residual_mm`. The result gives no verdict; compare it
+with your tape measurements and their uncertainty afterwards. Leaving the screen
+stops the run.
 
 ## What it runs
 

@@ -5,7 +5,7 @@
     <!-- ONNX Runtime asks for both. This app must not reach any network. -->
     <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
-    <!-- Only for "Two lenses together", which reads picture times and keeps no picture. -->
+    <!-- Only for "Two lenses together" and "Taped depth", which keep no picture. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature
         android:name="android.hardware.camera.any"
@@ -15,6 +15,9 @@
         android:label="Depth trial"
         android:largeHeap="true"
         android:theme="@android:style/Theme.DeviceDefault.DayNight">
+        <meta-data
+            android:name="com.google.ar.core"
+            android:value="optional" />
         <activity
             android:name=".TrialActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode|keyboardHidden"
@@ -31,6 +34,10 @@
             android:process=":splat" />
         <activity
             android:name=".PairActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode|keyboardHidden"
+            android:exported="false" />
+        <activity
+            android:name=".TapeActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode|keyboardHidden"
             android:exported="false" />
     </application>
