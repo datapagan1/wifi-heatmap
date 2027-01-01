@@ -14,11 +14,11 @@ private const val MS_PER_SECOND = 1000L
 private const val EXACT_ALPHA = .4f
 private const val SMOOTHED_ALPHA = .18f
 
-/** What to do once no depth image was accepted for a while, or null. */
+/** What to do once no depth image was used for the walls for a while, or null. */
 internal fun depthHint(ageMs: Long?): String? =
     ageMs
         ?.takeIf { it >= HINT_AFTER_MS }
-        ?.let { "No new depth for ${it / MS_PER_SECOND} s. Step sideways, facing a wall." }
+        ?.let { "No new depth used for ${it / MS_PER_SECOND} s. Step sideways, facing a wall." }
 
 /**
  * Marks the squares with depth evidence, paler where only smoothed depth reached. A mark means that

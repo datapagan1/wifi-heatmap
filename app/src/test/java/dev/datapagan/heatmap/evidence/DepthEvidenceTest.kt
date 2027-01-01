@@ -209,4 +209,19 @@ class DepthEvidenceTest {
         repeat(3) { grid.updateFloor(-.5f) }
         assertTrue("a floor restart discards the evidence", grid.seen.isEmpty())
     }
+
+    @Test
+    fun cellsOverTheLimitAreNotShown() {
+        val grid = DepthEvidence(limit = 1)
+        repeat(3) { grid.updateFloor(0f) }
+        val origin = EvidencePoint(0f, 1f, 0f)
+        grid.add(origin, EvidencePoint(.26f, 1f, 0f), 255)
+        grid.finishFrame()
+        val seen = grid.seen
+        assertEquals(1, seen.size)
+        grid.add(origin, EvidencePoint(-2f, 1f, 0f), 255)
+        grid.finishFrame()
+        assertTrue(grid.report, grid.report.contains("memory budget reached"))
+        assertEquals(seen, grid.seen)
+    }
 }

@@ -498,7 +498,7 @@ fun WalkScreen(
                     }
                     if (landmarks == null && state.depth)
                         Text(
-                            "Shaded: depth seen, paler if only smoothed. Blank: none yet.",
+                            "Shaded: depth evidence kept, paler if only smoothed. Blank: unknown.",
                             style = MaterialTheme.typography.bodySmall,
                         )
                     if (landmarks == null && !walk.light)

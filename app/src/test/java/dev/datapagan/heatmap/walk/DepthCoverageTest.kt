@@ -26,8 +26,8 @@ class DepthCoverageTest {
         assertNull("paused, lost or no depth", depthHint(null))
         assertNull(depthHint(0))
         assertNull(depthHint(2999))
-        assertEquals("No new depth for 3 s. Step sideways, facing a wall.", depthHint(3000))
-        assertEquals("No new depth for 12 s. Step sideways, facing a wall.", depthHint(12_999))
+        assertEquals("No new depth used for 3 s. Step sideways, facing a wall.", depthHint(3000))
+        assertEquals("No new depth used for 12 s. Step sideways, facing a wall.", depthHint(12_999))
     }
 
     @Test

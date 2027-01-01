@@ -117,7 +117,10 @@ internal class DepthEvidence(private val limit: Int = MAX_CELLS) {
     var report = "depth evidence: no fresh images"
         private set
 
-    /** Every [square] with at least one hit or free cell. Marks for a map, not an area. */
+    /**
+     * Every [square] with at least one retained hit or free cell. Marks for a map, not an area. Any
+     * other square is unknown: depth may have been missing, rejected or over the cell limit.
+     */
     @Volatile
     var seen: Set<Long> = emptySet()
         private set
@@ -232,6 +235,7 @@ internal class DepthEvidence(private val limit: Int = MAX_CELLS) {
         invalidRange += frameInvalidRange
         outsideBand += frameOutsideBand
         freeOnly += frameFreeOnly
+        val added = HashSet<Long>()
         for ((key, weights) in frame) {
             if (key !in cells && cells.size >= limit) {
                 saturated = true
@@ -239,9 +243,9 @@ internal class DepthEvidence(private val limit: Int = MAX_CELLS) {
             }
             val total = cells.getOrPut(key) { FloatArray(WEIGHTS) }
             for (i in weights.indices) total[i] += weights[i]
+            squareOf(key).let { if (it !in seen) added.add(it) }
         }
-        val squares = frame.keys.filter { it in cells }.mapTo(HashSet(), ::squareOf)
-        if (!seen.containsAll(squares)) seen = seen + squares // A new set, as the map reads the old
+        if (added.isNotEmpty()) seen = seen + added // A new set, as the map reads the old one.
         clearFrame()
         updateReport()
     }
