@@ -11,8 +11,8 @@ from tools.reconstruction import revisit, revisit_graph, rgbd_chain, rgbd_export
 def verified_input(directory, manifest_sha, proposals_file, proposals_sha):
     directory = Path(directory)
     manifest = json.loads(revisit.checked_bytes(directory / "manifest.json", manifest_sha))
-    if manifest["schema_version"] != 1 or manifest["sequence"] != "freiburg1_room":
-        raise ValueError("Expected development export format")
+    if manifest["schema_version"] != 1:
+        raise ValueError("Expected locked RGB-D export format")
     calibration, digest = rgbd_chain.calibration(manifest["sequence"])
     if (manifest["calibration"], manifest["calibration_sha256"]) != (calibration, digest):
         raise ValueError("Unexpected calibration")

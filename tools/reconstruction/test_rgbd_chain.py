@@ -50,6 +50,15 @@ class PairingTest(unittest.TestCase):
         self.assertEqual(fr1["intrinsics_fx_fy_cx_cy"], [517.3, 516.5, 318.6, 255.3])
         self.assertEqual(fr1["depth_unit_m"], 1 / 5000)
         self.assertEqual(fr3["distortion_k1_k2_p1_p2_k3"], [0.0] * 5)
+        self.assertEqual(digest, "5506f63b9ab7a3645fcbf79b2ac7cd63753b16893ea01657fc0a1e02589f47c6")
+        self.assertEqual(other, "2dd8b93864b7d8fd2f7d62569961d06a9032ad2a2aad198b4a31033e6d6594e6")
+        for sequence in (
+            "freiburg3_nostructure_texture_near_withloop",
+            "freiburg3_nostructure_notexture_near_withloop",
+        ):
+            candidate, candidate_digest = calibration(sequence)
+            self.assertEqual(candidate, fr3 | {"sequence": sequence})
+            self.assertNotEqual(candidate_digest, other)
         with self.assertRaises(ValueError):
             calibration("unexpected")
 

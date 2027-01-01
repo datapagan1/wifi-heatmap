@@ -1,12 +1,17 @@
 import hashlib
 import io
+import json
 import tarfile
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from tools.reconstruction.rgbd_export import (
+    FR3_SEQUENCES,
     PREFIX,
+    checked_lock,
+    export_locked,
     extract_camera_members,
     frame_fields,
     index_rows,
@@ -85,3 +90,64 @@ class NativeReportTest(unittest.TestCase):
         self.assertIsNone(rows[2]["source_to_destination"])
         self.assertIsNotNone(rows[3]["source_to_destination"])
         self.assertIsNone(rows[3]["camera_to_anchor"])
+
+
+class Fr3LockTest(unittest.TestCase):
+    def test_explicit_fr3_camera_lock(self):
+        from tools.reconstruction import rgbd_chain
+
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp)
+            sequence = FR3_SEQUENCES[1]
+            indexes = {kind: f"1.0 {kind}/1.0.png\n".encode() for kind in ("rgb", "depth")}
+            archive = path / "camera.tgz"
+            with tarfile.open(archive, "w:gz") as t:
+                members = {f"{kind}.txt": data for kind, data in indexes.items()}
+                members.update({f"{kind}/1.0.png": PNG for kind in indexes})
+                members["groundtruth.txt"] = b"must never be extracted"
+                for name, payload in members.items():
+                    info = tarfile.TarInfo(f"rgbd_dataset_{sequence}/{name}")
+                    info.size = len(payload)
+                    t.addfile(info, io.BytesIO(payload))
+            lock = {
+                "sequence": sequence,
+                "archive_sha256": hashlib.sha256(archive.read_bytes()).hexdigest(),
+                "archive_bytes": archive.stat().st_size,
+                "index_sha256": {k: hashlib.sha256(v).hexdigest() for k, v in indexes.items()},
+                "index_counts": {"rgb": 1, "depth": 1},
+                "keyframe_count": 1,
+            }
+            lock_path = path / "lock.json"
+            lock_path.write_text(json.dumps(lock))
+            sha = hashlib.sha256(lock_path.read_bytes()).hexdigest()
+            self.assertEqual(checked_lock(lock_path, sha), lock)
+            with self.assertRaises(ValueError):
+                checked_lock(lock_path, "0" * 64)
+            for changes in (
+                {"sequence": "freiburg1_room"},
+                {"reference_sha256": "0" * 64},
+                {"archive_bytes": True},
+                {"index_counts": {"rgb": 1}},
+            ):
+                lock_path.write_text(json.dumps(lock | changes))
+                with self.assertRaises(ValueError):
+                    checked_lock(lock_path, hashlib.sha256(lock_path.read_bytes()).hexdigest())
+
+            try:
+                import cv2  # noqa: F401
+                import numpy  # noqa: F401
+            except ImportError:
+                self.skipTest("OpenCV and NumPy required")
+            out = path / "export"
+            # One paired camera row needs no image decode/motion estimate.
+            with patch("tools.reconstruction.rgbd_export.tools_revision", return_value="a" * 64):
+                with self.assertRaises(ValueError):
+                    export_locked(archive, out, lock)
+                manifest = export_locked(archive, out, lock, sha)
+            self.assertEqual(manifest["sequence"], sequence)
+            self.assertEqual(manifest["source_lock_sha256"], sha)
+            self.assertEqual(manifest["calibration"], rgbd_chain.calibration(sequence)[0])
+            self.assertEqual(len(manifest["keyframes"]), 1)
+            self.assertEqual(len(list(out.rglob("*.png"))), 2)
+            self.assertFalse(any(out.rglob("groundtruth.txt")))
+            self.assertEqual(manifest["index_sha256"], lock["index_sha256"])
