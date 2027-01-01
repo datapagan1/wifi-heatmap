@@ -278,6 +278,7 @@ class Maps @Inject constructor(val app: Application) : ViewModel() {
     internal val recordingExport = MutableStateFlow<RecordingExport?>(null)
     internal var recordingExportJob: Job? = null
     internal val candidateSavingRun = MutableStateFlow<String?>(null)
+    internal val comparisonRun = MutableStateFlow<String?>(null)
     internal var candidateSaveJob: Job? = null
     internal val recordingDeletions = MutableStateFlow(emptySet<String>())
     val prefs =

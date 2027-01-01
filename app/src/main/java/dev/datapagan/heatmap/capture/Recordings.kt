@@ -104,3 +104,11 @@ internal fun zipRecording(directory: File, out: OutputStream, copied: (Long) -> 
         }
     }
 }
+
+/** Derived packages live outside the capture directory, and are deleted with that source. */
+internal fun comparisonDirectory(privateRoot: File, run: File): File {
+    val root = File(privateRoot, "reconstruction-candidates")
+    val directory = File(root, run.name)
+    require(directory.canonicalFile == File(root.canonicalFile, run.name))
+    return directory
+}

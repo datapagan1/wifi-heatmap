@@ -30,7 +30,7 @@ private const val HALF_TURN_DEGREES = 180.0
 private const val LATE_GROUND_WINDOW_NS = 30_000_000_000L
 private const val ROUTE_GAP_NS = 250_000_000L
 private const val ROUTE_STEP_M = .5
-private const val MAX_STRETCH = 999 // Matches the current engine route range check.
+private const val MAX_EXACT_FLOAT_INTEGER = 16_777_216 // Preserve distinct route IDs in FloatArray.
 private val TransformFields = listOf("x", "y", "z", "qx", "qy", "qz", "qw")
 
 internal fun CandidateIndexRow.transform(prefix: String): ReplayPose? {
@@ -80,7 +80,7 @@ private class ReplayRoute {
                     }
                 ) <= ROUTE_STEP_M
         if (!continuous) stretch++
-        require(stretch < MAX_STRETCH) { "Too many route stretches for this engine" }
+        require(stretch <= MAX_EXACT_FLOAT_INTEGER) { "Too many distinguishable route stretches" }
         values.add(stretch.toFloat())
         values.add(position[0].toFloat())
         values.add(position[2].toFloat())
@@ -185,6 +185,9 @@ internal class MeasuredReplayIndex(
     val frameCount
         get() = descriptors.size
 
+    val frameWorkingBytes: Long
+        get() = descriptors.maxOf { it.payload.workingBytes }
+
     /** [floorY] must be explicitly validated by the runner for this exact level frame. */
     fun engineInput(floorY: Float, checkpoint: () -> Unit): EngineInput {
         require(floorY.isFinite()) { "No validated floor height" }
@@ -284,7 +287,7 @@ private class ReplayIndexBuilder(
 
     private fun budgetCheck() {
         require(poses.size.toLong() + depth.size < budget.maxIndexRecords) {
-            "Replay metadata exceeds working memory budget"
+            "Not enough working memory for this segment comparison; the recording is intact"
         }
     }
 

@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.*
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.datapagan.heatmap.Floor
 import dev.datapagan.heatmap.Layer
 import dev.datapagan.heatmap.Maps
@@ -71,6 +72,7 @@ fun WalkScreen(
 ) {
     val context = requireNotNull(LocalActivity.current)
     val owner = LocalLifecycleOwner.current
+    val comparing by vm.comparisonRun.collectAsStateWithLifecycle()
     var state by remember { mutableStateOf(Tracking("Starting camera…")) }
     var active by remember { mutableStateOf(false) }
     var paused by remember { mutableStateOf(false) }
@@ -395,7 +397,7 @@ fun WalkScreen(
             ) {
                 if (walk.light)
                     Text("Light walk · signal only", style = MaterialTheme.typography.bodySmall)
-                else RecordBar(walk, active && !saving) { choosing = true }
+                else RecordBar(walk, active && !saving && comparing == null) { choosing = true }
                 Text(
                     if (paused) "Paused" else state.message,
                     style = MaterialTheme.typography.titleLarge,
@@ -649,7 +651,7 @@ fun WalkScreen(
                 val mode = if (landmarks == null) CaptureMode.STANDALONE else CaptureMode.ALIGNED
                 // Read again: permission, location or the camera may have changed since.
                 val streams = sourceStates(context, prefs.recordingOff, walk.running, walk.depth)
-                if (active && !saving)
+                if (active && !saving && vm.comparisonRun.value == null)
                     walk.feed =
                         ArFeed(
                             startRecording(context.applicationContext, streams, mode) {
