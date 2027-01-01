@@ -5,8 +5,8 @@ exported depth network, how long does it take, and how much memory and heat
 does it cost? See [#282](https://github.com/datapagan1/wifi-heatmap/issues/282).
 
 It is not part of WiFi Heatmap and has no release build. The only permission it
-asks for is the camera, and only for [Two lenses together](#two-lenses-together)
-and [Taped depth](#taped-depth). It cannot reach the internet or your surveys.
+asks for is the camera, and only for [Two lenses together](#two-lenses-together),
+[Taped depth](#taped-depth), and [Depth gaps](#depth-gaps). It cannot reach the internet or your surveys.
 
 ## Use it
 
@@ -96,6 +96,28 @@ counts the images whose points spread enough to fit a plane. That does not make
 the plane accurate; see `residual_mm`. The result gives no verdict; compare it
 with your tape measurements and their uncertainty afterwards. Leaving the screen
 stops the run.
+
+## Depth gaps
+
+This isolated diagnostic compares a control walk with an experimental depth-mode
+toggle after at least five seconds of simultaneous raw and smoothed
+`NotYetAvailable` and at least one metre of estimated horizontal displacement
+during uninterrupted sampled tracking. Use a fresh screen/session for each mode.
+The same shared 350 ms interval after fresh admission is used in both modes;
+misses retry on the next new tracked camera frame. Old images, missing confidence,
+resource exhaustion and other errors are counted separately.
+
+The experimental run can try once: close both images, disable depth, call
+`Session.update()` once, and restore the original configuration even if the
+attempt fails. No old frame is reused after that update. If restoration fails,
+stop and reopen the trial. It reports numeric acquisition counts and gap times,
+relative light estimate, and elapsed time/translation/full quaternion angle to
+the first sampled tracked pose after the attempt. Both-fresh recovery means
+both images were fresh on the same sampled callback, not verified anchor
+continuity. Timing excludes unobserved intervals longer than 500 ms. A
+successful toggle or one control/restart pair does not establish a root cause;
+this is not a survey-app fix. No Wi-Fi readings, floor, recording, images or
+coordinates are saved or transferred.
 
 ## What it runs
 

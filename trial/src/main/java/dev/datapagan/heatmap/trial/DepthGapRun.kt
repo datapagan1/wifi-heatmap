@@ -1,0 +1,279 @@
+package dev.datapagan.heatmap.trial
+
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.acos
+import kotlin.math.hypot
+import kotlin.math.sqrt
+
+private const val RESTART_AFTER_MS = 5_000L
+private const val RESTART_DISPLACEMENT_M = 1.0
+private const val MAX_OBSERVED_INTERVAL_MS = 500L
+private const val QUATERNION_SIZE = 4
+private const val ADMISSION_INTERVAL_MS = 350L
+private const val MS_PER_SECOND = 1_000.0
+private const val TO_DEGREES = 180.0 / Math.PI
+
+internal enum class GapDepth {
+    FRESH,
+    OLD,
+    UNAVAILABLE,
+    CONFIDENCE_MISSING,
+    RESOURCE_EXHAUSTED,
+    ERROR,
+}
+
+internal enum class DepthToggle {
+    RESTORED,
+    DISABLE_FAILED,
+    RESTORE_FAILED,
+    BOTH_FAILED,
+}
+
+/** Restore the original mode even if configuring the disabled mode throws. */
+internal fun toggleDepth(disable: () -> Unit, restore: () -> Unit): DepthToggle {
+    var disabled = false
+    var restored = false
+    try {
+        try {
+            disable()
+            disabled = true
+        } catch (_: Exception) {
+            // The mode may have changed before the exception.
+        }
+    } finally {
+        try {
+            restore()
+            restored = true
+        } catch (_: Exception) {
+            // Caller must end the experiment.
+        }
+    }
+    return when {
+        !restored && !disabled -> DepthToggle.BOTH_FAILED
+        !restored -> DepthToggle.RESTORE_FAILED
+        !disabled -> DepthToggle.DISABLE_FAILED
+        else -> DepthToggle.RESTORED
+    }
+}
+
+/** Camera pose used only for aggregate displacement/rotation; never written or exported. */
+internal data class GapPose(val x: Double, val y: Double, val z: Double, val q: List<Double>) {
+    fun horizontal(other: GapPose) = hypot(x - other.x, z - other.z)
+
+    fun distance(other: GapPose): Double {
+        val horizontal = horizontal(other)
+        return hypot(horizontal, y - other.y)
+    }
+
+    fun rotation(other: GapPose): Double {
+        val norm = sqrt(q.sumOf { it * it } * other.q.sumOf { it * it })
+        val dot = q.zip(other.q).sumOf { (a, b) -> a * b }
+        return if (norm > 0) 2 * acos(abs(dot / norm).coerceIn(0.0, 1.0)) * TO_DEGREES
+        else Double.NaN
+    }
+
+    fun valid() =
+        listOf(x, y, z).all { it.isFinite() } &&
+            q.size == QUATERNION_SIZE &&
+            q.all { it.isFinite() } &&
+            q.sumOf { it * it } > 0
+}
+
+private data class GapSample(
+    val time: Long,
+    val pose: GapPose,
+    val raw: GapDepth,
+    val smooth: GapDepth,
+) {
+    val jointMissing
+        get() = raw == GapDepth.UNAVAILABLE && smooth == GapDepth.UNAVAILABLE
+
+    val jointNoFresh
+        get() = raw != GapDepth.FRESH && smooth != GapDepth.FRESH
+}
+
+/** Local source stamps and shared acquisition throttle, reset for each trial. */
+internal class GapTimestamps {
+    private var lastRaw = 0L
+    private var lastSmooth = 0L
+    var admittedAt: Long? = null
+
+    /** Same shared 350 ms admission interval as the survey; misses retry on the next frame. */
+    fun due(time: Long) = admittedAt?.let { time - it >= ADMISSION_INTERVAL_MS } ?: true
+
+    fun fresh(raw: Boolean, timestamp: Long) = timestamp > if (raw) lastRaw else lastSmooth
+
+    fun admit(raw: Boolean, timestamp: Long) {
+        if (raw) lastRaw = timestamp else lastSmooth = timestamp
+    }
+}
+
+/** One isolated diagnostic, driven only by fresh tracked GL callbacks. No images or survey data. */
+internal class DepthGapRun(val restartEnabled: Boolean) {
+    private val rawCounts = LongArray(GapDepth.entries.size)
+    private val smoothCounts = LongArray(GapDepth.entries.size)
+    private var previous: GapSample? = null
+    private var firstMissing: GapSample? = null
+    private var firstNoFresh: Long? = null
+    private var longestNoFresh = 0L
+    private var longestJointMissing = 0L
+    private var rawWithoutFresh = 0L
+    private var smoothWithoutFresh = 0L
+    private var observed = 0L
+    private var losses = 0
+    private var trackingLost = false
+    private var attempt: GapSample? = null
+    private var outcome = "Not attempted"
+    private var after: GapSample? = null
+    private var restoredDepthAt: Long? = null
+    private var errors = 0
+    val timestamps = GapTimestamps()
+    private var lightSamples = 0L
+    private var lightSum = 0.0
+
+    fun light(intensity: Float) {
+        if (intensity.isFinite() && intensity >= 0) {
+            lightSamples++
+            lightSum += intensity.toDouble()
+        }
+    }
+
+    /** Do not extend continuous tracked spans through a pause or failed camera update. */
+    fun interruption() {
+        if (!trackingLost) losses++
+        trackingLost = true
+        previous = null
+        firstMissing = null
+        firstNoFresh = null
+    }
+
+    fun failure() {
+        errors++
+        interruption()
+    }
+
+    /** Returns true at most once, exclusively for an uninterrupted joint NotYetAvailable gap. */
+    fun observe(time: Long, pose: GapPose, raw: GapDepth, smooth: GapDepth): Boolean {
+        if (!pose.valid()) {
+            interruption()
+            return false
+        }
+        trackingLost = false
+        if (raw == GapDepth.FRESH || smooth == GapDepth.FRESH) timestamps.admittedAt = time
+        val sample = GapSample(time, pose, raw, smooth)
+        record(sample)
+        recordAfterRestart(sample)
+        return shouldRestart(sample)
+    }
+
+    private fun record(sample: GapSample) {
+        rawCounts[sample.raw.ordinal]++
+        smoothCounts[sample.smooth.ordinal]++
+        previous?.let { last ->
+            val interval = sample.time - last.time
+            if (interval in 1..MAX_OBSERVED_INTERVAL_MS) {
+                observed += interval
+                if (last.raw != GapDepth.FRESH) rawWithoutFresh += interval
+                if (last.smooth != GapDepth.FRESH) smoothWithoutFresh += interval
+            } else {
+                firstMissing = null
+                firstNoFresh = null
+            }
+        }
+        previous = sample
+        if (sample.jointNoFresh) {
+            val first = firstNoFresh ?: sample.time.also { firstNoFresh = it }
+            longestNoFresh = maxOf(longestNoFresh, sample.time - first)
+        } else firstNoFresh = null
+    }
+
+    private fun recordAfterRestart(sample: GapSample) {
+        val started = attempt ?: return
+        if (sample.time <= started.time) return
+        if (after == null) after = sample
+        if (
+            restoredDepthAt == null &&
+                sample.raw == GapDepth.FRESH &&
+                sample.smooth == GapDepth.FRESH
+        )
+            restoredDepthAt = sample.time
+    }
+
+    private fun shouldRestart(sample: GapSample): Boolean {
+        if (!sample.jointMissing) {
+            firstMissing = null
+            return false
+        }
+        val first = firstMissing ?: sample.also { firstMissing = it }
+        longestJointMissing = maxOf(longestJointMissing, sample.time - first.time)
+        val qualifies =
+            sample.time - first.time >= RESTART_AFTER_MS &&
+                first.pose.horizontal(sample.pose) >= RESTART_DISPLACEMENT_M
+        val trigger = restartEnabled && attempt == null && qualifies
+        if (trigger) {
+            attempt = sample
+            outcome = "Requested"
+        }
+        return trigger
+    }
+
+    fun restartResult(result: String) {
+        check(attempt != null)
+        outcome = result
+    }
+
+    fun report(header: String): String = buildString {
+        appendLine(header)
+        appendLine(if (restartEnabled) "Experimental restart" else "Control (never restarts)")
+        appendLine(
+            "Tracked sampled time: ${seconds(observed)}; " +
+                "tracking interruptions: $losses; camera errors: $errors"
+        )
+        for ((label, counts) in listOf("Raw" to rawCounts, "Smoothed" to smoothCounts)) {
+            appendLine(
+                "$label: " +
+                    GapDepth.entries.joinToString(" · ") { "${it.name}: ${counts[it.ordinal]}" }
+            )
+        }
+        appendLine(
+            "Observed time without fresh raw: ${seconds(rawWithoutFresh)}; " +
+                "smoothed: ${seconds(smoothWithoutFresh)}"
+        )
+        appendLine(
+            "Longest joint no-fresh span: ${seconds(longestNoFresh)}; " +
+                "joint unavailable: ${seconds(longestJointMissing)}"
+        )
+        appendLine(
+            "ARCore relative light intensity mean: " +
+                if (lightSamples == 0L) "Unavailable"
+                else "%.3f".format(Locale.ROOT, lightSum / lightSamples)
+        )
+        appendLine("Restart: $outcome")
+        val before = attempt
+        if (before != null) {
+            val next = after
+            appendLine(
+                "Both sources fresh after restart: " +
+                    (restoredDepthAt?.let { seconds(it - before.time) } ?: "Not observed")
+            )
+            if (next != null) {
+                appendLine(
+                    "First subsequent tracked pose: ${seconds(next.time - before.time)}, " +
+                        "%.3f m, %.2f degrees"
+                            .format(
+                                Locale.ROOT,
+                                before.pose.distance(next.pose),
+                                before.pose.rotation(next.pose),
+                            )
+                )
+            } else appendLine("No subsequent tracked pose")
+        }
+        append(
+            "Timing covers sampled tracked callbacks only. Pose change includes real movement; " +
+                "anchor continuity not verified. No images or coordinates saved."
+        )
+    }
+
+    private fun seconds(ms: Long) = "%.3f s".format(Locale.ROOT, ms / MS_PER_SECOND)
+}
