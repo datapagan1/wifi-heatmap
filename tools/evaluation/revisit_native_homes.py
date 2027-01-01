@@ -1,14 +1,17 @@
 """No-harm test of revisit correction on native-rate rendered homes (#239).
 
 Each home is rendered at 30 Hz with ideal depth. `lock` hashes the rendered sources, which
-are too large to keep. `predict` renders them again, refuses any difference and runs odometry, recognizer and
-graph on the written pictures alone. `score` takes its published hash and then uses the
-truth. Every limit has to hold for every home, because there is little drift to correct.
+are too large to keep. `predict` renders them again, refuses any difference, and runs
+odometry, recognizer and graph on the written pictures alone. Everything except the native
+pictures stays in the directory of the home. `score` checks that whole chain and only then
+uses the truth. Every limit has to hold for every home, because there is little drift.
 """
 
 import json
+import shutil
 import tempfile
 from contextlib import contextmanager
+from dataclasses import asdict
 
 from tools.evaluation import (
     fixture,
@@ -17,7 +20,7 @@ from tools.evaluation import (
     revisit_score,
     revisit_walls,
 )
-from tools.reconstruction import revisit, revisit_graph, rgbd_export, rgbd_synthetic
+from tools.reconstruction import revisit, revisit_run, rgbd_export, rgbd_odometry, rgbd_synthetic
 
 
 def camera(stress):
@@ -47,24 +50,66 @@ def predict_home(root, inputs, item):
     with rendered(root, item) as (source, source_sha):
         if source_sha != inputs[layout]:
             raise ValueError("Home differs from the locked one")
-        manifest = rgbd_synthetic.export(
+        rgbd_synthetic.export(
             source, source_sha, root / layout, revisit_native_render.sequence(layout)
         )
-    manifest_sha = rgbd_export.digest(root / layout / "manifest.json")
-    frames, times, path, _ = revisit.read_export(root / layout, manifest_sha)
-    found = revisit.recognize(frames, times, path)
-    return [
-        dict(
-            layout=layout,
-            seed=None,
-            source_sha256=source_sha,
-            native_sha256=manifest["native_report_sha256"],
-            manifest_sha256=manifest_sha,
-            baseline=path,
-            recognition=found,
-            graph=revisit_graph.solve_graph(path, times, found["pairs"], revisit_homes.SCALES),
+        shutil.copyfile(f"{source}/source.json", root / layout / "source.json")
+    home, locked = root / layout, dict(layout=layout, seed=None, source_sha256=source_sha)
+
+    def write(name, data):
+        (home / f"{name}.json").write_text(json.dumps(data, separators=(",", ":")) + "\n")
+        locked[f"{name}_sha256"] = rgbd_export.digest(home / f"{name}.json")
+
+    locked["manifest_sha256"] = rgbd_export.digest(home / "manifest.json")
+    frames, times, path, provenance = revisit.read_export(home, locked["manifest_sha256"])
+    write("revisits", revisit.recognize(frames, times, path) | dict(source=provenance))
+    write("settings", asdict(revisit_homes.SCALES))
+    write("graph", revisit_run.run(*chain(home, locked)))
+    return [locked]
+
+
+def chain(home, locked):
+    """Arguments of `revisit_run.run`."""
+    return (
+        home,
+        locked["manifest_sha256"],
+        home / "revisits.json",
+        locked["revisits_sha256"],
+        home / "settings.json",
+        locked["settings_sha256"],
+    )
+
+
+def checked_home(root, item, source_sha, row):
+    """Rebuild and compare every step from the locked source to the graph, without truth."""
+    layout, stress = item
+    home, sequence = root / layout, revisit_native_render.sequence(layout)
+    if row["source_sha256"] != source_sha:
+        raise ValueError("Prediction belongs to another home")
+    _, indexes, hashes = rgbd_synthetic.checked_source(home, source_sha, sequence, pictures=False)
+    if list(indexes["rgb"]) != [
+        t for t, *_ in revisit_native_render.schedule(layout, camera(stress))
+    ]:
+        raise ValueError("Source has another schedule than this home")
+    _, manifest_sha, revisits, revisits_sha, _, settings_sha = chain(home, row)
+    verified = revisit_run.verified_input(home, manifest_sha, revisits, revisits_sha)
+    manifest = json.loads(revisit.checked_bytes(home / "manifest.json", manifest_sha))
+    native = json.loads(revisit.checked_bytes(home / "native.json", verified["native_sha"]))
+    if (
+        (manifest["sequence"], manifest["source_sha256"]) != (sequence, source_sha)
+        or [n["rgb_ns"] for n in native] != list(indexes["rgb"])
+        or any(
+            n[key] != value
+            for n in native + manifest["keyframes"]
+            for key, value in rgbd_export.frame_fields(n, indexes, hashes).items()
         )
-    ]
+    ):
+        raise ValueError("Export differs from its locked source")
+    graph = json.loads(revisit.checked_bytes(home / "graph.json", row["graph_sha256"]))
+    revisit_score.verify_candidate(
+        verified, graph, manifest_sha, revisits_sha, revisit_homes.SCALES, settings_sha
+    )
+    return manifest, verified, graph["result"]
 
 
 def score_home(root, inputs, rows, item):
@@ -73,12 +118,8 @@ def score_home(root, inputs, rows, item):
 
     layout, stress = item
     (row,) = (r for r in rows if r["layout"] == layout)
-    manifest = json.loads(
-        revisit.checked_bytes(root / layout / "manifest.json", row["manifest_sha256"])
-    )
-    keys, path, graph = manifest["keyframes"], row["baseline"], row["graph"]
-    if row["source_sha256"] != inputs[layout] or [k["camera_to_anchor"] for k in keys] != path:
-        raise ValueError("Prediction belongs to another home or path")
+    manifest, verified, graph = checked_home(root, item, inputs[layout], row)
+    keys, path = manifest["keyframes"], verified["poses"]
     fx, fy, cx, cy = manifest["calibration"]["intrinsics_fx_fy_cx_cy"]
     unit, intrinsics = manifest["calibration"]["depth_unit_m"], dict(fx=fx, fy=fy, cx=cx, cy=cy)
 
@@ -91,13 +132,7 @@ def score_home(root, inputs, rows, item):
         for t, *pose in revisit_native_render.schedule(layout, camera(stress))
     }
     score = revisit_score.evaluate(
-        list(truth),
-        keys,
-        path,
-        graph["poses"],
-        row["recognition"]["pairs"],
-        graph["selected"],
-        truth.get,
+        list(truth), keys, path, graph["poses"], verified["pairs"], graph["selected"], truth.get
     )
     definition = fixture.layout_definition(layout)
     walls = revisit_walls.compare(
@@ -156,5 +191,5 @@ if __name__ == "__main__":
         score_home,
         summary,
         seeds=(None,),
-        modules=(revisit_native_render, rgbd_synthetic),
+        modules=(revisit_native_render, revisit_run, rgbd_synthetic, rgbd_export, rgbd_odometry),
     )

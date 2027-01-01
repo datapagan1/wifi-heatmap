@@ -14,7 +14,8 @@ from pathlib import Path
 from tools.reconstruction import revisit, rgbd_chain, rgbd_export, rgbd_odometry
 
 
-def checked_source(directory, source_sha, sequence):
+def checked_source(directory, source_sha, sequence, pictures=True):
+    """Without pictures, only what the manifest says about them is checked."""
     directory = Path(directory)
     source = json.loads(revisit.checked_bytes(directory / "source.json", source_sha))
     calibration, calibration_sha = rgbd_chain.calibration(sequence)
@@ -41,9 +42,10 @@ def checked_source(directory, source_sha, sequence):
             name = f"{kind}/{t // 10**9}.{t % 10**9:09d}.png"
             if row[f"{kind}_file"] != name:
                 raise ValueError("Picture filename differs from native time")
-            payload = revisit.checked_bytes(directory / name, row[f"{kind}_sha256"])
-            if not payload.startswith(b"\x89PNG\r\n\x1a\n"):
-                raise ValueError("Expected PNG source")
+            if pictures:
+                payload = revisit.checked_bytes(directory / name, row[f"{kind}_sha256"])
+                if not payload.startswith(b"\x89PNG\r\n\x1a\n"):
+                    raise ValueError("Expected PNG source")
             indexes[kind][t] = name
             hashes[name] = row[f"{kind}_sha256"]
     return source, indexes, hashes
