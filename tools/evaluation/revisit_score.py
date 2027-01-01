@@ -113,6 +113,68 @@ def evaluate(native_times, keyframes, baseline, candidate, proposals, selection,
     )
 
 
+# Source locks published before prediction in #239 comment 8268935083.
+V3_A_LOCKS = {
+    "freiburg3_long_office_household": (
+        "c7cd8e1afb87c80e5744a356214819b110fa09b4744fa4ba0cc2382f9ba59e9c",
+        "22dbc6ceb4eb1f7869f4419edff8fe421cb070c8222406f1f050ad6c8ec57a9c",
+        "e255d5d9c5bab915132c7ac5ec4e23f9f1efe98f765b0c9b26ac74e40b02533f",
+    ),
+    "freiburg3_nostructure_texture_near_withloop": (
+        "a06ea57c70e8ea1b2c1b6eb2e5e97066d39c8eba3a78d1f0d544418e0206ef3a",
+        "b5dd0ffd7997f1a0c002ff441b14172899f5f8377629215f1a0869312e967e15",
+        "001345f9ed03d5a945cbaaeb688ce4214d66767c094d0cb139d290669ae0f431",
+    ),
+    "freiburg3_nostructure_notexture_near_withloop": (
+        "2f4c9b38a25897297652cc7dc1f0f735e443336883e6fd61ea1a1c8679c84064",
+        "3ca8a845e1c5f891f4428563681288a257b4b7ce43aec4b4795c397557d091e4",
+        "f463c39800a81c96a7f9c08601308d6c5519c4de701f55acdf51a1a93a20221a",
+    ),
+}
+V3_A_SETTINGS_SHA = "e4d53e80eb3df80ea695676b97c65710736400d27c429fdcedff2877d07e11e5"
+
+
+def check_v3_a_provenance(manifest, verified, graph, revision, settings_sha, reference_sha):
+    """Refuse mixed inputs, implementation or environment before opening truth."""
+    import cv2
+    import numpy as np
+    import scipy
+
+    source = verified["recognition_source"]
+    expected = V3_A_LOCKS.get(manifest["sequence"])
+    if (
+        expected is None
+        or (manifest["archive_sha256"], manifest["source_lock_sha256"], reference_sha) != expected
+        or settings_sha != V3_A_SETTINGS_SHA
+        or verified["limits"] != revisit.LIMITS
+        or any(stage["tools_commit"] != revision for stage in (manifest, source, graph))
+        or (cv2.__version__, np.__version__, scipy.__version__) != ("5.1.0", "2.3.5", "1.17.0")
+        or any(
+            stage["opencv_version"] != cv2.__version__ or stage["numpy_version"] != np.__version__
+            for stage in (manifest, source)
+        )
+        or graph["numpy_version"] != np.__version__
+        or graph["scipy_version"] != scipy.__version__
+    ):
+        raise ValueError("V3 A input, settings, tools or library provenance differs from the lock")
+
+    def hashes(modules):
+        return {
+            Path(module.__file__).name: rgbd_export.digest(module.__file__) for module in modules
+        }
+
+    export_hashes = hashes(
+        (rgbd_export.rgbd_chain, rgbd_export.rgbd_odometry, rgbd_export.stereo_vo, rgbd_export)
+    )
+    graph_hashes = hashes((revisit, revisit_graph, rgbd_export.rgbd_chain, revisit_run))
+    if (
+        manifest["implementation_sha256"] != export_hashes
+        or source["implementation_sha256"] != rgbd_export.digest(revisit.__file__)
+        or graph["implementation_sha256"] != graph_hashes
+    ):
+        raise ValueError("V3 A stage implementation digest differs from the clean checkout")
+
+
 def score_locked(args, revision, manifest_sha, native_sha, reference_sha):
     verified = revisit_run.verified_input(
         args.export, manifest_sha, args.proposals, args.proposals_sha256
@@ -128,6 +190,10 @@ def score_locked(args, revision, manifest_sha, native_sha, reference_sha):
     )
     manifest = json.loads(score.pinned_bytes(args.export / "manifest.json", manifest_sha))
     native = json.loads(score.pinned_bytes(args.export / "native.json", native_sha))
+    if "timing_policy" in manifest:
+        check_v3_a_provenance(
+            manifest, verified, graph, revision, args.settings_sha256, reference_sha
+        )
     # Reference only accessed AFTER graph identity, coverage, settings and selection verified.
     times, poses = score.reference_rows(score.pinned_bytes(args.reference, reference_sha))
     native_times = [r["rgb_ns"] for r in native]

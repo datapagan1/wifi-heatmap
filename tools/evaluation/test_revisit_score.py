@@ -106,3 +106,99 @@ class RevisitScoreTest(unittest.TestCase):
         for change in changes:
             with self.assertRaises(ValueError):
                 verify(change)
+
+
+class V3AProvenanceTest(unittest.TestCase):
+    def test_exact_frozen_source_and_stages(self):
+        try:
+            import cv2
+            import numpy as np
+            import scipy
+        except ImportError:
+            self.skipTest("OpenCV/NumPy/SciPy required")
+        import copy
+        from pathlib import Path
+        from unittest.mock import patch
+
+        from tools.evaluation import revisit_score as score
+        from tools.reconstruction import revisit, revisit_graph, revisit_run, rgbd_export
+
+        revision = "a" * 64
+        sequence = "freiburg3_long_office_household"
+        archive_sha, lock_sha, ref_sha = score.V3_A_LOCKS[sequence]
+
+        def hashes(modules):
+            return {
+                Path(module.__file__).name: rgbd_export.digest(module.__file__)
+                for module in modules
+            }
+
+        manifest = dict(
+            sequence=sequence,
+            archive_sha256=archive_sha,
+            source_lock_sha256=lock_sha,
+            tools_commit=revision,
+            opencv_version="5.1.0",
+            numpy_version="2.3.5",
+            implementation_sha256=hashes(
+                (
+                    rgbd_export.rgbd_chain,
+                    rgbd_export.rgbd_odometry,
+                    rgbd_export.stereo_vo,
+                    rgbd_export,
+                )
+            ),
+        )
+        verified = dict(
+            limits=copy.deepcopy(revisit.LIMITS),
+            recognition_source=dict(
+                tools_commit=revision,
+                opencv_version="5.1.0",
+                numpy_version="2.3.5",
+                implementation_sha256=rgbd_export.digest(revisit.__file__),
+            ),
+        )
+        graph = dict(
+            tools_commit=revision,
+            numpy_version="2.3.5",
+            scipy_version="1.17.0",
+            implementation_sha256=hashes(
+                (revisit, revisit_graph, rgbd_export.rgbd_chain, revisit_run)
+            ),
+        )
+        with (
+            patch.object(cv2, "__version__", "5.1.0"),
+            patch.object(np, "__version__", "2.3.5"),
+            patch.object(scipy, "__version__", "1.17.0"),
+        ):
+            score.check_v3_a_provenance(
+                manifest, verified, graph, revision, score.V3_A_SETTINGS_SHA, ref_sha
+            )
+            for i, changes in (
+                (0, {"archive_sha256": "0" * 64}),
+                (0, {"source_lock_sha256": "0" * 64}),
+                (0, {"tools_commit": "b" * 64}),
+                (0, {"implementation_sha256": {}}),
+                (1, {"limits": {}}),
+                (
+                    1,
+                    {
+                        "recognition_source": verified["recognition_source"]
+                        | {"tools_commit": "b" * 64}
+                    },
+                ),
+                (2, {"scipy_version": "2.0"}),
+                (2, {"implementation_sha256": {}}),
+            ):
+                variants = [manifest, verified, graph]
+                variants[i] = variants[i] | changes
+                with self.assertRaises(ValueError):
+                    score.check_v3_a_provenance(
+                        *variants, revision, score.V3_A_SETTINGS_SHA, ref_sha
+                    )
+            with self.assertRaises(ValueError):
+                score.check_v3_a_provenance(manifest, verified, graph, revision, "0" * 64, ref_sha)
+            with self.assertRaises(ValueError):
+                score.check_v3_a_provenance(
+                    manifest, verified, graph, revision, score.V3_A_SETTINGS_SHA, "0" * 64
+                )
