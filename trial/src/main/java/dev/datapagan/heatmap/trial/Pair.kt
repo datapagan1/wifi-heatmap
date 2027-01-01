@@ -28,6 +28,7 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
+import kotlin.math.hypot
 
 internal const val PAIR_SECONDS = 20L
 private const val THREAD_MILLIS = 5000L
@@ -35,6 +36,7 @@ private const val IMAGES = 4
 private const val GYRO_PERIOD_US = 5000
 private const val FOCUS_DIOPTRE = 0.5f
 private const val NANOS_PER_MS = 1e6
+private const val MM_PER_METRE = 1000.0
 
 /** What arrived during one run. Written on the camera thread, read after it has ended. */
 private class Heard(ids: List<String>) :
@@ -147,6 +149,28 @@ private val Camera.realtime
     get() =
         get(Camera.SENSOR_INFO_TIMESTAMP_SOURCE) ==
             CameraMetadata.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME
+
+/** The distance between two lens positions, which Android gives in metres from a reference. */
+internal fun distanceText(a: FloatArray?, b: FloatArray?, from: Int?, other: Int?): String {
+    val unknown =
+        when {
+            a == null || b == null -> "a position is missing"
+            a.size != AXES || b.size != AXES || !(a + b).all { it.isFinite() } ->
+                "a position is not three finite numbers"
+            from == null || other == null -> "a position reference is missing"
+            from != other -> "the position references differ"
+            from == CameraMetadata.LENS_POSE_REFERENCE_UNDEFINED ->
+                "the position reference is undefined"
+            else -> null
+        }
+    val mm =
+        if (unknown != null) unknown
+        else {
+            val sum = a!!.indices.fold(0.0) { sum, i -> hypot(sum, (b!![i] - a[i]).toDouble()) }
+            "%.2f mm".format(sum * MM_PER_METRE)
+        }
+    return "Distance between the lenses: $mm"
+}
 
 private fun reader(choice: Choice, times: MutableList<Long>, handler: Handler): ImageReader {
     val (width, height) = choice.size.width to choice.size.height

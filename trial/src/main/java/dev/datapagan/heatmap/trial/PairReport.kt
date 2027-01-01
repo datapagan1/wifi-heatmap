@@ -1,6 +1,5 @@
 package dev.datapagan.heatmap.trial
 
-import android.hardware.camera2.CameraMetadata
 import android.util.Size
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
@@ -13,13 +12,12 @@ import kotlin.math.hypot
 
 private const val NANOS_PER_MS = 1e6
 private const val NANOS_PER_SECOND = 1e9
-private const val MM_PER_METRE = 1000.0
 private const val LOW = 0.05
 private const val HIGH = 0.95
 private const val HALF = 0.5
 private const val VGA_WIDTH = 640
 private const val VGA_HEIGHT = 480
-private const val AXES = 3
+internal const val AXES = 3
 private const val WAIT_MILLIS = 5000L
 internal const val EXPOSURE = "Exposure ms"
 
@@ -222,26 +220,4 @@ internal fun gyroText(turns: Turns, shared: Boolean): List<String> {
         if (shared) "Gyroscope and camera share a clock (camera time source is realtime)"
         else "Gyroscope and camera are not known to share a clock"
     return listOf(measured) + drift.orEmpty() + clock
-}
-
-/** The distance between two lens positions, which Android gives in metres from a reference. */
-internal fun distanceText(a: FloatArray?, b: FloatArray?, from: Int?, other: Int?): String {
-    val unknown =
-        when {
-            a == null || b == null -> "a position is missing"
-            a.size != AXES || b.size != AXES || !(a + b).all { it.isFinite() } ->
-                "a position is not three finite numbers"
-            from == null || other == null -> "a position reference is missing"
-            from != other -> "the position references differ"
-            from == CameraMetadata.LENS_POSE_REFERENCE_UNDEFINED ->
-                "the position reference is undefined"
-            else -> null
-        }
-    val mm =
-        if (unknown != null) unknown
-        else {
-            val sum = a!!.indices.fold(0.0) { sum, i -> hypot(sum, (b!![i] - a[i]).toDouble()) }
-            "%.2f mm".format(sum * MM_PER_METRE)
-        }
-    return "Distance between the lenses: $mm"
 }
