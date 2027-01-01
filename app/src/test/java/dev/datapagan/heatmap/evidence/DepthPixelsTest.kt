@@ -5,6 +5,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DepthPixelsTest {
@@ -77,5 +78,65 @@ class DepthPixelsTest {
     @Test(expected = IllegalArgumentException::class)
     fun invalidStrideCannotReadOutsidePlane() {
         DepthPixels(ByteBuffer.allocate(8), 3, 3, 4, 2, 2)
+    }
+
+    @Test
+    fun retriesUntilEitherSourceIsAdmittedAndCountsMissingConfidenceOnce() {
+        val raw = DepthSource("Raw")
+        val smooth = DepthSource("Smoothed")
+        var lastAdmission = 0L
+        for (now in 1000L..1800L step 50) {
+            for (source in listOf(raw, smooth)) source.acquisition.observe(now, 0f, 0f)
+            if (!wallDepthDue(now, lastAdmission)) continue
+            raw.attempt()
+            smooth.attempt()
+            if (now == 1000L) {
+                raw.missing()
+                smooth.missing()
+            } else if (now == 1050L) {
+                assertTrue(raw.fresh(100))
+                raw.missingConfidence()
+                raw.missing()
+                smooth.used(100, 100, now)
+                lastAdmission = now
+            } else {
+                if (raw.fresh(100)) {
+                    raw.used(100, 100, now)
+                    lastAdmission = now
+                }
+                assertFalse(smooth.fresh(100))
+            }
+        }
+        // Attempts at 1000, 1050, 1400, 1750 and 1800. Stale pairs retry immediately.
+        for (source in listOf(raw, smooth)) {
+            val report = source.toString()
+            assertTrue(report, report.contains("0s:1/17/5/0/0"))
+        }
+        assertTrue(raw.toString().contains("2 old/reprojected images · 2 unavailable"))
+        assertTrue(raw.toString().contains("missing confidence (subset): 1"))
+        assertTrue(smooth.toString().contains("3 old/reprojected images · 1 unavailable"))
+    }
+
+    @Test
+    fun repeatedRaysAddCoverageOnlyOnce() {
+        val raw = DepthSource("Raw")
+        repeat(3) { raw.evidence.updateFloor(0f) }
+        for (now in listOf(1000L, 1400L)) {
+            raw.acquisition.observe(now, 0f, 0f)
+            raw.attempt()
+            val frame =
+                EvidenceFrame(
+                    EvidencePoint(0f, 1f, 0f),
+                    floatArrayOf(1f, 1f, 0f, 255f),
+                    4,
+                    0,
+                    bins = raw.acquisition.bins(),
+                )
+            listOf(raw).integrate(0f, listOf(raw to frame))
+            raw.used(now, now, now)
+        }
+        val count = raw.evidence.cellCount
+        assertTrue(count > 0)
+        assertTrue(raw.toString(), raw.toString().contains("0m:2/2/2/2/$count"))
     }
 }

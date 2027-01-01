@@ -22,6 +22,10 @@ private const val NS_PER_MS = 1_000_000
 private const val MIN_HORIZONTAL_AXIS = .1
 private const val DEGREES_PER_RADIAN = 180.0 / Math.PI
 
+/** Shared wall cadence starts on admission. Unavailable and stale images do not advance it. */
+internal fun wallDepthDue(now: Long, lastAdmission: Long) =
+    now - lastAdmission >= EVIDENCE_INTERVAL_MS
+
 /** One fresh depth image's sampled world-space endpoints. Never persisted; processing is local. */
 internal class EvidenceFrame(
     val origin: EvidencePoint,
@@ -29,8 +33,9 @@ internal class EvidenceFrame(
     val used: Int,
     val rejected: Int,
     val lowConfidence: Int = 0,
+    val bins: Pair<DepthBin, DepthBin>? = null,
 ) {
-    fun integrate(evidence: DepthEvidence) {
+    fun integrate(evidence: DepthEvidence): Boolean {
         evidence.reject(rejected, lowConfidence)
         for (i in 0 until used step RAY_STRIDE) {
             evidence.add(
@@ -39,7 +44,7 @@ internal class EvidenceFrame(
                 rays[i + RAY_STRIDE - 1].toInt(),
             )
         }
-        evidence.finishFrame()
+        return evidence.finishFrame()
     }
 }
 
@@ -61,6 +66,7 @@ internal class DepthSource(private val name: String) {
 
     fun attempt() {
         attempts++
+        acquisition.attempt()
     }
 
     fun readError() {
@@ -104,7 +110,11 @@ internal fun List<DepthSource>.integrate(
 ) {
     for (source in this) source.evidence.updateFloor(floor)
     for ((source, input) in inputs) try {
-        input.integrate(source.evidence)
+        val before = source.evidence.cellCount
+        val contributed = input.integrate(source.evidence)
+        input.bins?.let {
+            source.acquisition.integrated(it, source.evidence.cellCount - before, contributed)
+        }
     } catch (_: Exception) {
         source.evidence.discardFrame()
     }
@@ -136,7 +146,7 @@ internal class RawDepthInput {
 
     val report
         get() =
-            "$raw\n$smoothed\nDepth worker: $busySkips busy skips · $intervalSkips interval skips"
+            "$raw\n$smoothed\nDepth worker: $busySkips busy skips · $intervalSkips interval skips · ${worker.report}"
 
     fun gap(resetThrottle: Boolean = false) {
         depthAgeMs = null
@@ -170,9 +180,11 @@ internal class RawDepthInput {
                             raw.missingConfidence()
                             throw e
                         }
-                    confidence.use { read(depth, it, camera, pose) }
+                    confidence.use { read(depth, it, camera, pose, raw) }
                 },
-                acquire(smoothed, frame::acquireDepthImage16Bits) { read(it, null, camera, pose) },
+                acquire(smoothed, frame::acquireDepthImage16Bits) {
+                    read(it, null, camera, pose, smoothed)
+                },
             )
         if (inputs.isNotEmpty()) offer(inputs, frame.timestamp, now)
         return true
@@ -221,7 +233,7 @@ internal class RawDepthInput {
 
     private fun canCapture(now: Long): Boolean =
         when {
-            now - lastCapture < EVIDENCE_INTERVAL_MS -> {
+            !wallDepthDue(now, lastCapture) -> {
                 intervalSkips++
                 false
             }
@@ -244,7 +256,13 @@ internal class RawDepthInput {
         worker.release()
     }
 
-    private fun read(raw: Image, confidence: Image?, camera: Camera, pose: Pose): EvidenceFrame {
+    private fun read(
+        raw: Image,
+        confidence: Image?,
+        camera: Camera,
+        pose: Pose,
+        source: DepthSource,
+    ): EvidenceFrame {
         require(
             confidence == null || raw.width == confidence.width && raw.height == confidence.height
         )
@@ -284,7 +302,7 @@ internal class RawDepthInput {
             for (value in world) rays[used++] = value
             rays[used++] = trusted.toFloat()
         }
-        return EvidenceFrame(origin, rays, used, rejected, lowConfidence)
+        return EvidenceFrame(origin, rays, used, rejected, lowConfidence, source.acquisition.bins())
     }
 }
 

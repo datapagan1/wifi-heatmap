@@ -85,6 +85,9 @@ private fun weight(confidence: Float, range: Float) =
  */
 internal class DepthEvidence(private val limit: Int = MAX_CELLS) {
     private val cells = HashMap<Long, FloatArray>()
+    val cellCount: Int
+        get() = cells.size
+
     private val frame = HashMap<Long, FloatArray>()
     private var ground: Float? = null
     private var candidate: Float? = null
@@ -225,7 +228,8 @@ internal class DepthEvidence(private val limit: Int = MAX_CELLS) {
         return traversed
     }
 
-    fun finishFrame() {
+    fun finishFrame(): Boolean {
+        val contributed = frame.isNotEmpty()
         frames++
         sampled += frameSampled
         accepted += frameAccepted
@@ -248,6 +252,7 @@ internal class DepthEvidence(private val limit: Int = MAX_CELLS) {
         if (added.isNotEmpty()) seen = seen + added // A new set, as the map reads the old one.
         clearFrame()
         updateReport()
+        return contributed
     }
 
     fun discardFrame() {
