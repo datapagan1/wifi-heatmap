@@ -52,6 +52,14 @@ internal object Splat {
     }
 }
 
+/** Brush's own score did not describe the saved splat on the S24+. README.md has the numbers. */
+internal fun String.withoutTrust() =
+    replace(Regex("(?m)^Unseen pictures:.*")) {
+        it.value
+            .replace("Unseen pictures:", "Score made on this phone, not reliable:")
+            .replace(Regex("[-+]?\\b(NaN|inf)\\b"), "invalid")
+    }
+
 /** Writes the bundled home as a COLMAP folder: pictures, cameras and start points in metres. */
 internal fun AssetManager.writeDataset(folder: File) {
     val images = File(folder, "images").apply { mkdirs() }

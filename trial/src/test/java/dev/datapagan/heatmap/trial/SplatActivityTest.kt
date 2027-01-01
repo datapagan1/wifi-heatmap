@@ -108,6 +108,20 @@ class SplatActivityTest {
     }
 
     @Test
+    fun scoreOfThePhoneIsNoQualityNumber() {
+        fun score(name: String, value: String) =
+            "Panic: NaN, -inf\n$name PSNR $value dB, SSIM 0.138"
+        for (value in listOf("NaN", "-NaN", "inf", "-inf", "+inf")) assertEquals(
+            score("Score made on this phone, not reliable:", "invalid"),
+            score("Unseen pictures:", value).withoutTrust(),
+        )
+        assertEquals(
+            score("Score made on this phone, not reliable:", "25.6"),
+            score("Unseen pictures:", "25.6").withoutTrust(),
+        )
+    }
+
+    @Test
     fun longRunNeedsTheShortOneWithThisLibrary() {
         val short = File(earlierRun().parentFile, "splat-short.txt")
         assertTrue(open().button("Train 100").isEnabled)

@@ -183,7 +183,7 @@ class SplatActivity : Activity() {
                 }
                 measure(steps, ::record)
             } finally {
-                if (log.exists()) keep(log.readText().trim())
+                if (log.exists()) keep(log.readText().trim().withoutTrust())
                 keep(meter.stop())
             }
             promote(steps)
@@ -209,7 +209,9 @@ class SplatActivity : Activity() {
         }
         val code =
             try {
-                timed("Training", ::keep) { Splat.train(steps, MAX_SPLATS) }
+                timed("Training with set-up, score and export", ::keep) {
+                    Splat.train(steps, MAX_SPLATS)
+                }
             } finally {
                 clock.interrupt()
                 clock.join()

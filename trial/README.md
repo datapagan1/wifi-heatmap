@@ -125,6 +125,45 @@ graphics card.
 The start points already carry most of the picture. These short runs measure
 cost, not how good a splat can get.
 
+On an S24+ (SM-S926B, Android 17, Xclipse 940), with the same library:
+
+| Steps | Time of the whole training call | Highest sampled PSS | Splats |
+| ---: | ---: | ---: | ---: |
+| 100 | 36.1 s | 2305 MB | 29,295 |
+| 500 | 16.5 s | 685 MB | 33,915 |
+
+The time includes graphics set-up, loading, the score and the export, so it is
+no time per step. The 100-step run came first; a cold start may explain its
+time and memory, but that was not measured.
+
+**The score Brush makes on this phone does not describe the saved file.** It
+said PSNR NaN and SSIM 0.138, then 25.6 dB and 0.139. The app marks it as not
+reliable; the cause is not known. Drawn on a computer by one separate program,
+`python -m tools.evaluation.splat_views FILE.ply`, the phone's files are
+comparable to the computer's in this small test:
+
+| Saved file | 01.png | 08.png | 15.png | 22.png | Mean |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Phone, 100 steps (`354b21ba`) | 17.3 | 20.8 | 21.3 | 28.1 | 21.9 dB, SSIM 0.819 |
+| Computer, 100 steps (`1ba18219`) | 17.3 | 20.6 | 21.5 | 27.8 | 21.8 dB, SSIM 0.819 |
+| Phone, 500 steps (`276ab3e3`) | 17.6 | 20.7 | 23.5 | 26.9 | 22.2 dB, SSIM 0.833 |
+| Computer, 500 steps (`f7f85f50`) | 17.5 | 20.5 | 21.7 | 24.9 | 21.2 dB, SSIM 0.821 |
+
+All values in the files are finite. The program is not Brush's renderer, so
+compare these rows only with each other. Four pictures do not show that training
+on the phone is numerically the same: it uses a loss related to the score. They
+say nothing about longer runs or about geometry.
+
+<details>
+<summary>SHA-256 of the four files</summary>
+
+- Phone, 100 steps: `354b21ba6460a9816bc1c823ff72e643efc2dc3d03500e54f8e8c4fc8ef1f22e`
+- Computer, 100 steps: `1ba182195ae8d6894bd56058a67d0175b7c14968c186315abef47e081a9cbcde`
+- Phone, 500 steps: `276ab3e33c8bd718fe9daddae8cc19fb4e271d856bea269be357562eb0b2ffd8`
+- Computer, 500 steps: `f7f85f507a24a84736e97cdd7f1f183e814d55366074e56401897a61c80ab973`
+
+</details>
+
 ### Build the library
 
 It is not in the repository or the app: 164 MB, from Brush `9ce208b` (Apache 2.0)
