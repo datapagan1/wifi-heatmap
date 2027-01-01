@@ -274,6 +274,23 @@ private data class UploadCounters(
     val rateMicros: Long,
 )
 
+private const val MICROS_PER_MILLISECOND = 1000L
+
+// optLong accepts strings/fractions and silently returns zero for missing data.
+private fun JSONObject.integer(key: String) =
+    when (val value = opt(key)) {
+        is Int -> value.toLong()
+        is Long -> value
+        else -> null
+    }
+
+// Linux TCP_INFO's LastDataRecv includes control frames. Check before multiplying to
+// avoid overflow and a zero/negative denominator; invalid optional data leaves time unchanged.
+private fun trimTcpIdle(micros: Long, idleMs: Long?): Long =
+    if (idleMs != null && micros > 0 && idleMs in 0..(micros - 1) / MICROS_PER_MILLISECOND)
+        micros - idleMs * MICROS_PER_MILLISECOND
+    else micros
+
 // NDT7 uses int64 cumulative counters. TCPInfo counts transport bytes including WebSocket/TLS
 // overhead, whereas AppInfo counts only application payload. Never combine their series.
 private fun uploadCounters(text: String, selected: UploadSource?): UploadCounters? {
@@ -285,24 +302,12 @@ private fun uploadCounters(text: String, selected: UploadSource?): UploadCounter
     val incomplete =
         source == UploadSource.TCP && (!info.has("ElapsedTime") || !info.has(source.byteField))
 
-    // optLong accepts strings/fractions and silently returns zero for missing data.
-    fun integer(key: String) =
-        when (val value = info.opt(key)) {
-            is Int -> value.toLong()
-            is Long -> value
-            else -> null
-        }
     return if (incomplete) null
     else {
-        val micros = checkNotNull(integer("ElapsedTime"))
-        val bytes = checkNotNull(integer(source.byteField))
-        // Linux TCP_INFO's LastDataRecv is milliseconds since last received data, including
-        // control frames. Subtract the sampled idle tail when available, never from AppInfo.
-        // Check before multiplying to avoid overflow and a zero/negative denominator.
-        val idleMs = if (source == UploadSource.TCP) integer("LastDataRecv") else null
+        val micros = checkNotNull(info.integer("ElapsedTime"))
+        val bytes = checkNotNull(info.integer(source.byteField))
         val rateMicros =
-            if (idleMs != null && micros > 0 && idleMs in 0..(micros - 1) / 1000)
-                micros - idleMs * 1000
+            if (source == UploadSource.TCP) trimTcpIdle(micros, info.integer("LastDataRecv"))
             else micros
         UploadCounters(source, micros, bytes, rateMicros)
     }
@@ -364,14 +369,16 @@ internal suspend fun transfer(
                 override fun onMessage(webSocket: WebSocket, text: String) {
                     if (!upload) return
                     runCatching {
-                        uploadCounters(text, uploadSource)?.let { (source, us, bytes, rateMicros) ->
+                        uploadCounters(text, uploadSource)?.let { counters ->
+                            val (source, us, bytes) = counters
                             check(us >= uploadMicros && bytes >= uploadBytes)
                             check(source != UploadSource.APP || bytes <= cap)
                             check(us != 0L || bytes == 0L)
                             uploadSource = source
                             uploadMicros = us
                             uploadBytes = bytes
-                            if (rateMicros > 0 && bytes > 0) rate = bytes * 8f / rateMicros
+                            if (counters.rateMicros > 0 && bytes > 0)
+                                rate = bytes * 8f / counters.rateMicros
                             if (bytes >= cap) finish()
                         }
                     }
