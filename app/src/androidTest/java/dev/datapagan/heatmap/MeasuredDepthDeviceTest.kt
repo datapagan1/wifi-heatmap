@@ -59,4 +59,38 @@ class MeasuredDepthDeviceTest {
             }
         }
     }
+
+    @Test
+    fun refusesAnAreaThatIsTooLargeAndStillWorksAfterwards() {
+        val far =
+            frames(2).mapIndexed { i, frame ->
+                if (i == 0) frame
+                else
+                    DepthFrame(
+                        frame.width,
+                        frame.height,
+                        frame.millimetres,
+                        null,
+                        frame.intrinsics,
+                        frame.anchorToCamera.copyOf().also { pose ->
+                            pose[3] = -900f
+                            pose[11] = 900f
+                        },
+                    )
+            }
+        assertThrows(IllegalStateException::class.java) {
+            measuredDepth(EngineInput({ far }, 0f, route)) {}
+        }
+        assertEquals(1, measuredDepth(EngineInput({ frames() }, 0f, route)) {}.walls.size)
+    }
+
+    @Test
+    fun canStopBetweenTheFinalStages() {
+        var atTheEnd = 0
+        assertThrows(CancellationException::class.java) {
+            measuredDepth(EngineInput({ frames() }, 0f, route)) {
+                if (it == 2 * PICTURES && ++atTheEnd == 2) throw CancellationException()
+            }
+        }
+    }
 }

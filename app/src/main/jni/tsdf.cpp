@@ -3,8 +3,9 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
-#include <map>
 #include <memory>
+#include <new>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -20,6 +21,7 @@ struct Free {
 using Cells = std::unique_ptr<float[], Free>;
 constexpr float kCell = .05f, kBand = .25f;  // what extractEvidence expects
 constexpr size_t kBands = 8;
+constexpr float kFarthest = 1100;  // metres; the app stops at 999 m, and every index stays an int
 constexpr float kPassLow = .3f, kPassHigh = 2.35f;  // above a doorstep, below the ceiling
 
 struct Tsdf {
@@ -95,17 +97,24 @@ struct Tsdf {
 
     // The surface seen from above, and the columns that depth looked through.
     std::vector<float> evidence(float least, float floor) const {
-        std::map<std::pair<int, int>, std::array<float, kBands + 1>> seen;
+        constexpr size_t kValues = kBands + 1;
         auto cell = [](float v) { return int(std::floor(v / kCell)); };
+        // One more on each side, for rounding.
+        const int x0 = cell(lo[0]) - 1, z0 = cell(lo[2]) - 1;
+        const int columns = cell(at(0, n[0])) + 2 - x0, rows = cell(at(2, n[2])) + 2 - z0;
+        std::vector<float> seen(size_t(columns) * size_t(rows) * kValues, 0);
+        auto values = [&](float x, float z) {
+            return &seen[(size_t(cell(x) - x0) * size_t(rows) + size_t(cell(z) - z0)) * kValues];
+        };
         surface(least, [&](const std::array<float, 3>& p, float weight) {
             const float band = std::floor((p[1] - floor) / kBand);
             if (band < 0 || band >= float(kBands)) return;
-            auto& hit = seen[{cell(p[0]), cell(p[2])}][size_t(band)];
+            float& hit = values(p[0], p[2])[size_t(band)];
             hit = std::max(hit, weight);
         });
         for (int ix = 0; ix < n[0]; ++ix)
             for (int iz = 0; iz < n[2]; ++iz) {
-                float pass = 0;
+                float& pass = values(at(0, ix), at(2, iz))[kBands];
                 for (int iy = 0; iy < n[1]; ++iy) {
                     const float above = at(1, iy) - floor;
                     const size_t i = index(ix, iy, iz);
@@ -113,25 +122,27 @@ struct Tsdf {
                         sums[i] >= .999f * weights[i])
                         pass = std::max(pass, weights[i]);
                 }
-                if (pass > 0) seen[{cell(at(0, ix)), cell(at(2, iz))}][kBands] = pass;
             }
         std::vector<float> out;
-        out.reserve(seen.size() * (kBands + 3));
-        for (const auto& [at, values] : seen) {
-            out.insert(out.end(), {float(at.first), float(at.second)});
-            out.insert(out.end(), values.begin(), values.end());
+        for (size_t i = 0; i < seen.size(); i += kValues) {
+            const float* v = &seen[i];
+            if (std::all_of(v, v + kValues, [](float w) { return w == 0; })) continue;
+            const int column = int(i / kValues), x = x0 + column / rows, z = z0 + column % rows;
+            out.insert(out.end(), {float(x), float(z)});
+            out.insert(out.end(), v, v + kValues);
         }
         return out;
     }
 };
 }  // namespace
 
-// Null if the cells are more than `budget` or there is no memory for them.
+// Null if the cells are more than `budget`, too far away, or there is no memory for them.
 Tsdf* tsdfCreate(const float* lo, const float* hi, float voxel, float truncation, double budget) {
     std::array<int, 3> n;
     double cells = 1;
     for (size_t i = 0; i < 3; ++i) {
         const double size = std::ceil(double(hi[i] - lo[i]) / double(voxel) - 1e-4);
+        if (!(std::abs(lo[i]) <= kFarthest && std::abs(hi[i]) <= kFarthest)) return nullptr;
         if (!(size >= 1 && size <= budget)) return nullptr;
         n[i] = int(size);
         cells *= size;
@@ -144,9 +155,11 @@ Tsdf* tsdfCreate(const float* lo, const float* hi, float voxel, float truncation
                     std::move(weights)};
 }
 
-std::vector<float> tsdfSurface(const Tsdf& grid, float least) {
+// Throws length_error for more than `most` points: part of a surface would look complete.
+std::vector<float> tsdfSurface(const Tsdf& grid, float least, size_t most) {
     std::vector<float> points;
     grid.surface(least, [&](const std::array<float, 3>& p, float) {
+        if (points.size() == 3 * most) throw std::length_error("The surface has too many points");
         points.insert(points.end(), p.begin(), p.end());
     });
     return points;
@@ -163,45 +176,64 @@ jfloatArray floats(JNIEnv* env, const std::vector<float>& values) {
     if (result) env->SetFloatArrayRegion(result, 0, jsize(values.size()), values.data());
     return result;
 }
+// A C++ exception that reached Java would end the app.
+template <class Work>
+auto guarded(JNIEnv* env, Work work) -> decltype(work()) {
+    try {
+        return work();
+    } catch (const std::bad_alloc&) {
+        env->ThrowNew(env->FindClass("java/lang/OutOfMemoryError"), "Not enough memory");
+    } catch (const std::exception& e) {
+        env->ThrowNew(env->FindClass("java/lang/IllegalStateException"), e.what());
+    }
+    return decltype(work())();
+}
 }  // namespace
 
-// Kotlin has checked every size and number.
+// Kotlin has checked every size and number. A wrong length would still end in a Java exception.
 extern "C" {
 JNIEXPORT jlong JNICALL Java_dev_datapagan_heatmap_reconstruction_Tsdf_create(
     JNIEnv* env, jobject, jfloatArray bounds, jfloat voxel, jfloat truncation, jint budget) {
-    std::array<float, 6> b;
-    env->GetFloatArrayRegion(bounds, 0, 6, b.data());
-    return reinterpret_cast<jlong>(
-        tsdfCreate(b.data(), b.data() + 3, voxel, truncation, double(budget)));
+    return guarded(env, [&]() -> jlong {
+        std::array<float, 6> b;
+        env->GetFloatArrayRegion(bounds, 0, 6, b.data());
+        if (env->ExceptionCheck()) return 0;
+        return reinterpret_cast<jlong>(
+            tsdfCreate(b.data(), b.data() + 3, voxel, truncation, double(budget)));
+    });
 }
 
 JNIEXPORT void JNICALL Java_dev_datapagan_heatmap_reconstruction_Tsdf_integrate(
     JNIEnv* env, jobject, jlong handle, jshortArray mm, jbyteArray confidence, jint width,
     jfloatArray intrinsics, jfloatArray pose, jfloat reach) {
-    const jsize count = env->GetArrayLength(mm);
-    std::vector<uint16_t> depth(size_t(count), 0);
-    std::vector<uint8_t> sure(confidence ? size_t(count) : 0);
-    std::array<float, 4> k;
-    std::array<float, 12> m;
-    env->GetShortArrayRegion(mm, 0, count, reinterpret_cast<jshort*>(depth.data()));
-    if (confidence)
-        env->GetByteArrayRegion(confidence, 0, count, reinterpret_cast<jbyte*>(sure.data()));
-    env->GetFloatArrayRegion(intrinsics, 0, 4, k.data());
-    env->GetFloatArrayRegion(pose, 0, 12, m.data());
-    grid(handle).integrate(depth.data(), confidence ? sure.data() : nullptr, width, count / width,
-                           k.data(), m.data(), reach);
+    guarded(env, [&] {
+        const jsize count = env->GetArrayLength(mm);
+        std::vector<uint16_t> depth(size_t(count), 0);
+        std::vector<uint8_t> sure(confidence ? size_t(count) : 0);
+        std::array<float, 4> k;
+        std::array<float, 12> m;
+        env->GetShortArrayRegion(mm, 0, count, reinterpret_cast<jshort*>(depth.data()));
+        if (confidence)
+            env->GetByteArrayRegion(confidence, 0, count, reinterpret_cast<jbyte*>(sure.data()));
+        if (env->ExceptionCheck()) return;
+        env->GetFloatArrayRegion(intrinsics, 0, 4, k.data());
+        if (env->ExceptionCheck()) return;
+        env->GetFloatArrayRegion(pose, 0, 12, m.data());
+        if (env->ExceptionCheck()) return;
+        grid(handle).integrate(depth.data(), confidence ? sure.data() : nullptr, width,
+                               count / width, k.data(), m.data(), reach);
+    });
 }
 
-JNIEXPORT jfloatArray JNICALL Java_dev_datapagan_heatmap_reconstruction_Tsdf_surface(JNIEnv* env,
-                                                                                     jobject,
-                                                                                     jlong handle,
-                                                                                     jfloat least) {
-    return floats(env, tsdfSurface(grid(handle), least));
+JNIEXPORT jfloatArray JNICALL Java_dev_datapagan_heatmap_reconstruction_Tsdf_surface(
+    JNIEnv* env, jobject, jlong handle, jfloat least, jint most) {
+    return guarded(env,
+                   [&] { return floats(env, tsdfSurface(grid(handle), least, size_t(most))); });
 }
 
 JNIEXPORT jfloatArray JNICALL Java_dev_datapagan_heatmap_reconstruction_Tsdf_evidence(
     JNIEnv* env, jobject, jlong handle, jfloat least, jfloat floor) {
-    return floats(env, grid(handle).evidence(least, floor));
+    return guarded(env, [&] { return floats(env, grid(handle).evidence(least, floor)); });
 }
 
 JNIEXPORT void JNICALL Java_dev_datapagan_heatmap_reconstruction_Tsdf_release(JNIEnv*, jobject,
@@ -219,12 +251,17 @@ void tsdf_integrate(Tsdf* grid, const uint16_t* mm, const uint8_t* confidence, i
                     int height, const float* k, const float* m, float reach) {
     grid->integrate(mm, confidence, width, height, k, m, reach);
 }
-// Both return how many numbers there are and write at most `room` of them.
+// Returns how many numbers it wrote, or -1 if there is no room for all of them.
 int tsdf_surface(const Tsdf* grid, float least, float* out, int room) {
-    const auto points = tsdfSurface(*grid, least);
-    std::copy_n(points.begin(), std::min(size_t(room), points.size()), out);
-    return int(points.size());
+    try {
+        const auto points = tsdfSurface(*grid, least, size_t(room) / 3);
+        std::copy(points.begin(), points.end(), out);
+        return int(points.size());
+    } catch (const std::length_error&) {
+        return -1;
+    }
 }
+// Returns how many numbers there are and writes at most `room` of them.
 int tsdf_walls(const Tsdf* grid, float least, float floor, const float* route, int size, float* out,
                int room) {
     const auto walls =

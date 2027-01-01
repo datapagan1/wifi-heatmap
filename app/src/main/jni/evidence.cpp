@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <new>
 #include <utility>
 #include <vector>
 
@@ -233,13 +234,18 @@ std::vector<float> extractEvidence(const std::vector<float>& data,
 #include <jni.h>
 extern "C" JNIEXPORT jfloatArray JNICALL Java_dev_datapagan_heatmap_DepthWalls_fitEvidence(
     JNIEnv* env, jobject, jfloatArray cells, jfloatArray path) {
-    std::vector<float> data(size_t(env->GetArrayLength(cells))),
-        route(size_t(env -> GetArrayLength(path)));
-    env->GetFloatArrayRegion(cells, 0, jsize(data.size()), data.data());
-    env->GetFloatArrayRegion(path, 0, jsize(route.size()), route.data());
-    const auto walls = extractEvidence(data, route);
-    jfloatArray result = env->NewFloatArray(jsize(walls.size()));
-    if (result) env->SetFloatArrayRegion(result, 0, jsize(walls.size()), walls.data());
-    return result;
+    try {
+        std::vector<float> data(size_t(env->GetArrayLength(cells))),
+            route(size_t(env -> GetArrayLength(path)));
+        env->GetFloatArrayRegion(cells, 0, jsize(data.size()), data.data());
+        env->GetFloatArrayRegion(path, 0, jsize(route.size()), route.data());
+        const auto walls = extractEvidence(data, route);
+        jfloatArray result = env->NewFloatArray(jsize(walls.size()));
+        if (result) env->SetFloatArrayRegion(result, 0, jsize(walls.size()), walls.data());
+        return result;
+    } catch (const std::bad_alloc&) {
+        env->ThrowNew(env->FindClass("java/lang/OutOfMemoryError"), "Not enough memory");
+        return nullptr;
+    }
 }
 #endif

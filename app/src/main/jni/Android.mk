@@ -13,4 +13,5 @@ LOCAL_MODULE := walls
 LOCAL_SRC_FILES := evidence.cpp tsdf.cpp argon2key.cpp
 LOCAL_STATIC_LIBRARIES := argon2
 LOCAL_CPPFLAGS := -std=c++17 -Wall -Wextra
+LOCAL_CPP_FEATURES := exceptions
 include $(BUILD_SHARED_LIBRARY)

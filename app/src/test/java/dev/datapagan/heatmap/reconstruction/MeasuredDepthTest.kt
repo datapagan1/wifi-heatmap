@@ -41,7 +41,9 @@ class MeasuredDepthTest {
             listOf(
                 input(),
                 input(frame(), floorY = Float.NaN),
+                input(frame(), floorY = 1e9f),
                 input(frame(), route = floatArrayOf(0f, 1f)),
+                input(frame(), route = floatArrayOf(0f, 1e9f, 0f)),
                 input(frame(), route = floatArrayOf(0f, 1f, Float.NaN)),
                 input(frame(width = 3)),
                 input(frame(confidence = ByteArray(3))),
@@ -49,6 +51,7 @@ class MeasuredDepthTest {
                 input(frame(pose = mirrored)),
                 input(frame(pose = stretched)),
                 input(frame(pose = AHEAD.copyOf(11))),
+                input(frame(pose = AHEAD.copyOf().also { it[3] = 1.2e8f })),
             )) assertThrows(IllegalArgumentException::class.java) { measuredDepth(bad) {} }
     }
 

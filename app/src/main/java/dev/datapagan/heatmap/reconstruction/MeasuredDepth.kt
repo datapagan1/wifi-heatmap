@@ -12,6 +12,8 @@ private const val REACH_M = 8f // At 5 m, simulated homes lose a quarter of thei
 private const val BELOW_FLOOR_M = .1f
 private const val ABOVE_FLOOR_M = 2.4f
 private const val MAX_CELLS = 48_000_000 // 8 bytes each: 384 MB, or about 2,400 m² with the reach.
+private const val MAX_POINTS = 2_000_000 // 24 MB, and the same again while it is copied.
+private const val MAX_COORDINATE = 999f // As in the live walk.
 private const val ROWS = 3
 private const val COLUMNS = 4
 private const val POSE = ROWS * COLUMNS
@@ -48,7 +50,7 @@ internal class EngineResult(
     val settings: Map<String, String>,
 )
 
-internal object Tsdf {
+private object Tsdf {
     init {
         System.loadLibrary("walls")
     }
@@ -66,7 +68,7 @@ internal object Tsdf {
         reach: Float,
     )
 
-    external fun surface(handle: Long, least: Float): FloatArray
+    external fun surface(handle: Long, least: Float, most: Int): FloatArray
 
     external fun evidence(handle: Long, least: Float, floor: Float): FloatArray
 
@@ -103,6 +105,7 @@ private fun DepthFrame.check() {
     ) {
         "Camera pose is not a rotation"
     }
+    require((0 until ROWS).all { abs(camera(it)) < MAX_COORDINATE }) { "Camera too far away" }
 }
 
 /** Where the camera stands along [axis]. */
@@ -115,8 +118,10 @@ private fun DepthFrame.camera(axis: Int) =
 
 /** The box that depth may fill: lowest x, y, z, then highest. Also how many pictures there are. */
 internal fun depthBounds(input: EngineInput, step: (Int) -> Unit): Pair<FloatArray, Int> {
-    require(input.floorY.isFinite()) { "No floor height" }
-    require(input.route.size % ROWS == 0 && input.route.all { it.isFinite() }) { "Route" }
+    require(abs(input.floorY) < MAX_COORDINATE) { "No usable floor height" }
+    require(input.route.size % ROWS == 0 && input.route.all { abs(it) < MAX_COORDINATE }) {
+        "Route"
+    }
     val lo = FloatArray(ROWS) { Float.POSITIVE_INFINITY }
     val hi = FloatArray(ROWS) { Float.NEGATIVE_INFINITY }
     var count = 0
@@ -138,12 +143,15 @@ internal fun depthBounds(input: EngineInput, step: (Int) -> Unit): Pair<FloatArr
 
 /**
  * Walls and the surface from measured depth alone. Nothing is closed, joined or moved, and no door
- * is guessed.
+ * is guessed. Depth more than 8 m from its camera or outside the height of a room is left out.
  *
- * @param step gets the number of pictures read so far, twice the number of pictures in the end. To
- *   cancel, throw from it.
+ * @param step gets the number of pictures read so far, twice the number of pictures in the end, and
+ *   that last number again between the final stages. To cancel, throw from it. Fitting the walls
+ *   cannot be stopped halfway; for the largest area it took 4 s on a computer.
  * @throws IllegalArgumentException for input that cannot be used
- * @throws IllegalStateException if the area needs too much memory or the second reading differs
+ * @throws IllegalStateException if the area or the surface is too large or the second reading
+ *   differs
+ * @throws OutOfMemoryError if the phone has less memory left than the limits allow
  */
 internal fun measuredDepth(input: EngineInput, step: (Int) -> Unit): EngineResult {
     val (bounds, count) = depthBounds(input, step)
@@ -174,9 +182,13 @@ internal fun measuredDepth(input: EngineInput, step: (Int) -> Unit): EngineResul
             step(count + ++read)
         }
         check(read == count) { "The recording changed while it was read" }
+        val evidence = Tsdf.evidence(grid, MIN_WEIGHT, input.floorY)
+        step(2 * count)
+        val surface = Tsdf.surface(grid, MIN_WEIGHT, MAX_POINTS)
+        step(2 * count)
         return EngineResult(
-            DepthWalls.extract(Tsdf.evidence(grid, MIN_WEIGHT, input.floorY), input.route),
-            Tsdf.surface(grid, MIN_WEIGHT),
+            DepthWalls.extract(evidence, input.route),
+            surface,
             mapOf(
                 "voxel_m" to "$VOXEL_M",
                 "truncation_m" to "$TRUNCATION_M",

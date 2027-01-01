@@ -39,6 +39,7 @@ class NativeTsdfTest(unittest.TestCase):
         library = Path(cls.directory.name) / "tsdf.so"
         subprocess.run(
             ["g++", "-O2", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-shared", "-fPIC"]
+            + ["-fsanitize=undefined,float-cast-overflow", "-fsanitize-undefined-trap-on-error"]
             + [JNI / "tsdf.cpp", JNI / "evidence.cpp", "-o", library],
             check=True,
         )
@@ -128,11 +129,22 @@ class NativeTsdfTest(unittest.TestCase):
         self.assertAlmostEqual(bz, -2, delta=0.15)
         self.assertGreater(abs(ax - bx), 3)
 
+    def test_refuses_a_surface_with_too_many_points(self):
+        grid = self.grid((-1, 0, -3), (1, 2, 0), 0.1, 0.3)
+        self.integrate(grid, [2000] * (WIDTH * HEIGHT), None, camera(0, 1.2, 0, 0))
+        size = len(self.numbers(lambda out, n: self.native.tsdf_surface(grid, 0.7, out, n)))
+        self.assertGreater(size, 300)
+        out = floats([0] * size)
+        self.assertEqual(self.native.tsdf_surface(grid, 0.7, out, size - 3), -1)
+        self.assertEqual(self.native.tsdf_surface(grid, 0.7, out, size), size)
+
     def test_refuses_an_area_over_budget(self):
         self.assertIsNone(self.grid((0, 0, 0), (1, 1, 1), 0.1, 0.25, budget=999))
         self.assertIsNotNone(self.grid((0, 0, 0), (1, 1, 1), 0.1, 0.25, budget=1000))
         self.assertIsNone(self.grid((0, 0, 0), (1e30, 1, 1), 0.1, 0.25))
         self.assertIsNone(self.grid((0, 0, 0), (0, 1, 1), 0.1, 0.25))
+        # Cells this far away do not fit in an int.
+        self.assertIsNone(self.grid((1.2e8, 0, 0), (1.2e8 + 16, 1, 1), 0.1, 0.25))
 
 
 if __name__ == "__main__":
