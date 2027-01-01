@@ -19,11 +19,11 @@ with different homes are not a controlled comparison.
 
 | Question | Answer so far | Evidence |
 | --- | --- | --- |
-| Is sparse measured depth enough? | No. Exact camera path: median found 33%, median correct 100%; worst home 24% and 91% | [Six unseen homes](reconstruction-benchmark.md) |
+| Is sparse measured depth enough? | No. Exact camera path: median found 33%, median correct 100%; worst values 24% found, 91% correct | [Six unseen homes](reconstruction-benchmark.md) |
 | Does a learned depth network help? | It looks promising. Exact camera path: mean found 62%, mean correct 77% | [Six other unseen homes](reconstruction-learned-depth.md) |
 | What if the path drifts? | Much worse. Drift to 0.5 m and 6°: mean found 30%, mean correct 36% | [The same six homes](reconstruction-learned-depth.md) |
 | Can the path be corrected afterwards? | Sometimes. It failed its locked test, so it is not accepted | [Revisits](reconstruction-revisits.md#held-out-test-v3-failed) |
-| Can a phone run the network? | Yes, on one Galaxy S24+ with simulated pictures: 16 in 19 to 25 s with 2.3 GB, 25 in 57 s with 3.2 GB | [Trial app](https://github.com/datapagan1/wifi-heatmap/blob/main/trial/README.md) |
+| Can a phone run the network? | Yes, on one Galaxy S24+ (block128 network, processor only, 4 threads, simulated pictures): 16 in 19 to 25 s, highest process RSS 2.3 GB; 25 in 57 s, 3.2 GB | [Trial app](https://github.com/datapagan1/wifi-heatmap/blob/main/trial/README.md) |
 | Can a phone train a Gaussian splat? | Yes, on the same phone with simulated pictures. The score shown on the phone is unreliable and the geometry is not checked ([#213](https://github.com/datapagan1/wifi-heatmap/issues/213)) | [Trial app](https://github.com/datapagan1/wifi-heatmap/blob/main/trial/README.md) |
 
 **Not known yet:** how far a real phone drifts in a home
