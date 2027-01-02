@@ -40,4 +40,5 @@ dependencies {
 tasks.withType<Test>().configureEach {
     maxHeapSize = "2g"
     networks?.let { systemProperty("trialNetworks", it) }
+    environment("ORT_DISABLE_TELEMETRY", "1")
 }
