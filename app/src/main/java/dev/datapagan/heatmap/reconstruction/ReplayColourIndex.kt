@@ -87,9 +87,9 @@ internal fun readColourReplay(
         source,
         clips,
         selection.views,
-        route.values.toFloatArray(),
+        route.toFloatArray(),
         basis,
-        replayFloorObservations(poses),
+        replayFloorObservations(poses, checkpoint),
         selection.exclusions(),
         COLOUR_SAMPLING,
     )

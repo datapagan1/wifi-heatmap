@@ -30,6 +30,7 @@ private const val HALF_TURN_DEGREES = 180.0
 private const val LATE_GROUND_WINDOW_NS = 30_000_000_000L
 private const val ROUTE_GAP_NS = 250_000_000L
 private const val ROUTE_STEP_M = .5
+private const val ROUTE_COMPONENTS = 3
 private const val MAX_EXACT_FLOAT_INTEGER = 16_777_216 // Preserve distinct route IDs in FloatArray.
 private val TransformFields = listOf("x", "y", "z", "qx", "qy", "qz", "qw")
 
@@ -58,7 +59,25 @@ internal class ReplayRoute {
     private var frame = 0L
     private var elapsed = 0L
     private var stretch = -1
-    val values = ArrayList<Float>()
+    private var values = FloatArray(0)
+    private var size = 0
+
+    /** Exact-sized copy; callers never share mutable storage with the builder. */
+    fun toFloatArray(): FloatArray = values.copyOf(size)
+
+    private fun append(stretch: Float, x: Float, z: Float) {
+        val needed = Math.addExact(size, ROUTE_COMPONENTS)
+        if (needed > values.size) {
+            val capacity =
+                maxOf(needed.toLong(), values.size.toLong() * 2)
+                    .coerceAtMost(Int.MAX_VALUE.toLong())
+                    .toInt()
+            values = values.copyOf(capacity)
+        }
+        values[size++] = stretch
+        values[size++] = x
+        values[size++] = z
+    }
 
     fun gap() {
         last = null
@@ -81,9 +100,7 @@ internal class ReplayRoute {
                 ) <= ROUTE_STEP_M
         if (!continuous) stretch++
         require(stretch <= MAX_EXACT_FLOAT_INTEGER) { "Too many distinguishable route stretches" }
-        values.add(stretch.toFloat())
-        values.add(position[0].toFloat())
-        values.add(position[2].toFloat())
+        append(stretch.toFloat(), position[0].toFloat(), position[2].toFloat())
         last = position
         frame = timestamp
         elapsed = now
@@ -167,25 +184,42 @@ internal data class FloorObservations(
     val lateMaxY: Double,
 )
 
-internal fun replayFloorObservations(poses: Map<Long, LinkedPose>): FloorObservations? {
-    val observations =
-        poses.values.mapNotNull { pose ->
-            val ground = pose.groundY
-            if (pose.tracked && pose.anchor != null && ground != null)
-                pose.elapsedNs to pose.anchor.floorOffset(ground)
-            else null
+/** Two bounded passes avoid retaining a boxed pair per ground observation. */
+internal fun replayFloorObservations(
+    poses: Map<Long, LinkedPose>,
+    checkpoint: () -> Unit = {},
+): FloorObservations? {
+    var lastY = Double.NaN
+    var lastTime = 0L
+    var minY = Double.POSITIVE_INFINITY
+    var maxY = Double.NEGATIVE_INFINITY
+    for (pose in poses.values) {
+        checkpoint()
+        val ground = pose.groundY
+        if (!pose.tracked || pose.anchor == null || ground == null) continue
+        val y = pose.anchor.floorOffset(ground)
+        lastY = y
+        lastTime = pose.elapsedNs
+        minY = minOf(minY, y)
+        maxY = maxOf(maxY, y)
+    }
+    if (lastY.isNaN()) return null
+    val finalY = lastY
+    // Keep the original inclusive late window, measured from the last eligible ground observation,
+    // not the last pose (which might lack ground or tracking).
+    var lateMin = finalY
+    var lateMax = finalY
+    for (pose in poses.values) {
+        checkpoint()
+        val ground = pose.groundY
+        if (pose.elapsedNs < lastTime - LATE_GROUND_WINDOW_NS) continue
+        if (pose.tracked && pose.anchor != null && ground != null) {
+            val y = pose.anchor.floorOffset(ground)
+            lateMin = minOf(lateMin, y)
+            lateMax = maxOf(lateMax, y)
         }
-    val last = observations.lastOrNull() ?: return null
-    // Descriptive last 30 seconds; ground observations remain cached estimates.
-    val late = observations.filter { it.first >= last.first - LATE_GROUND_WINDOW_NS }
-    return FloorObservations(
-        last.second,
-        observations.minOf { it.second },
-        observations.maxOf { it.second },
-        last.first,
-        late.minOf { it.second },
-        late.maxOf { it.second },
-    )
+    }
+    return FloorObservations(finalY, minY, maxY, lastTime, lateMin, lateMax)
 }
 
 internal data class ReplayExclusions(
@@ -334,7 +368,7 @@ internal fun readMeasuredReplayIndex(
     val builder = ReplayIndexBuilder(root, source, kind, budget, sampling)
     builder.readPoses(checkpoint)
     builder.readDepth(checkpoint)
-    return builder.finish()
+    return builder.finish(checkpoint)
 }
 
 private fun verifyReplaySource(source: CandidateSource, root: File, checkpoint: () -> Unit) {
@@ -448,18 +482,18 @@ private class ReplayIndexBuilder(
         }
     }
 
-    fun finish(): MeasuredReplayIndex {
+    fun finish(checkpoint: () -> Unit): MeasuredReplayIndex {
         require(depth.isNotEmpty()) { "No fresh registered depth in the selected source" }
         return MeasuredReplayIndex(
             source,
             root,
             depth.toList(),
-            route.values.toFloatArray(),
+            route.toFloatArray(),
             budget,
             ReplayMetadata(
                 ReplayExclusions(noPose, noAnchor, nonfresh, thinned, invalidRoute),
                 basis,
-                replayFloorObservations(poses),
+                replayFloorObservations(poses, checkpoint),
                 sampling,
             ),
         )
