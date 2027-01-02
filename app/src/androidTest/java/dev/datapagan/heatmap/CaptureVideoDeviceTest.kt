@@ -98,13 +98,52 @@ class CaptureVideoDeviceTest {
             )
             assertTrue(encoded.units.first().third)
             encoded.units.forEach { assertTrue(hasAnnexBStart(it.first)) }
-            val rows = decode(encoder, checkNotNull(encoded.config), encoded.units)
+            val rows =
+                decode(encoder, checkNotNull(encoded.config), encoded.units) { image, format, pixels
+                    ->
+                    checkColour(image, format, pixels)
+                    ends(image)
+                }
             assertEquals("Decoded frames", FRAMES, rows.size)
             report("${encoder.codec} ${encoder.width}x${encoder.height}, ${rows.size} decoded")
             rows.forEach { (first, last) ->
                 assertTrue("The first coded row is not the top: $first, $last", first > BRIGHT)
                 assertTrue("The last coded row is not the bottom: $first, $last", last < DARK)
             }
+        }
+    }
+
+    @Test
+    fun measuresGeneratedColourPatchesWithoutAssumingEncoderMatrix() {
+        if (!videoAvailable()) {
+            report("Colour patches: UNAVAILABLE, no surface encoder")
+            return
+        }
+        val encoded = Encoded()
+        lateinit var encoder: VideoEncoder
+        withContext {
+            encoder = openEncoder(WIDTH, HEIGHT, encoded)
+            try {
+                repeat(FRAMES) { frame ->
+                    encoder.draw((frame + 1) * FRAME_NS) {
+                        drawVideoColourPatches(encoder.width, encoder.height)
+                    }
+                }
+            } finally {
+                encoder.close()
+            }
+        }
+        synchronized(encoded) {
+            assertFalse(encoded.broken)
+            assertTrue(encoder.codec.complete(checkNotNull(encoded.config)))
+            assertEquals((1..FRAMES).map { it * FRAME_NS / 1_000 }, encoded.units.map { it.second })
+            assertTrue(encoded.units.first().third)
+            val reports =
+                decode(encoder, checkNotNull(encoded.config), encoded.units) { image, format, _ ->
+                    inspectVideoColourPatches(image, format)
+                }
+            assertEquals(FRAMES, reports.size)
+            reports.forEach { report(it) }
         }
     }
 
@@ -146,12 +185,13 @@ class CaptureVideoDeviceTest {
         }
     }
 
-    /** The mean luma near the first and the last row of each decoded frame. */
-    private fun decode(
+    /** Borrow each decoded image synchronously, retaining only the test's numeric results. */
+    private fun <T> decode(
         encoder: VideoEncoder,
         config: ByteArray,
         units: List<Triple<ByteArray, Long, Boolean>>,
-    ): List<Pair<Int, Int>> {
+        inspect: (Image, MediaFormat, Long) -> T,
+    ): List<T> {
         val mime =
             if (encoder.codec == CaptureVideoCodec.H265) MediaFormat.MIMETYPE_VIDEO_HEVC
             else MediaFormat.MIMETYPE_VIDEO_AVC
@@ -185,7 +225,7 @@ class CaptureVideoDeviceTest {
                     throw InterruptedException("Cancel with a borrowed image")
                 }
             }
-            val rows = mutableListOf<Pair<Int, Int>>()
+            val rows = mutableListOf<T>()
             val times = mutableListOf<Long>()
             val actual =
                 decodeReplayVideo(
@@ -196,8 +236,7 @@ class CaptureVideoDeviceTest {
                     maxBytes,
                     decoderName = name,
                 ) { unit, image, format ->
-                    rows.add(ends(image))
-                    checkColour(image, format, pixels)
+                    rows.add(inspect(image, format, pixels))
                     times.add(unit.ptsUs)
                 }
             assertTrue(actual.isNotBlank())
