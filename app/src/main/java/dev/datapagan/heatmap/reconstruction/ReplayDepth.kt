@@ -55,6 +55,19 @@ internal class ReplayDepth(
         require(anchorToCamera.size == MATRIX_VALUES && anchorToCamera.all { it.isFinite() }) {
             "Invalid replay transform"
         }
+        val samples = readPixels(payload, maxWorkingBytes)
+        return DepthFrame(
+            width,
+            height,
+            samples.millimetres,
+            samples.confidence,
+            lens.copyOf(),
+            anchorToCamera.copyOf(),
+        )
+    }
+
+    /** Read actual sensor samples without creating or requiring any spatial transform. */
+    fun readPixels(payload: File, maxWorkingBytes: Long): ReplayDepthSamples {
         require(Files.isRegularFile(payload.toPath(), LinkOption.NOFOLLOW_LINKS)) {
             "Invalid depth payload"
         }
@@ -70,7 +83,9 @@ internal class ReplayDepth(
             ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(depth)
             val confidence =
                 if (raw) ByteArray(confidenceBytes.toInt()).also(file::readFully) else null
-            DepthFrame(width, height, depth, confidence, lens.copyOf(), anchorToCamera.copyOf())
+            ReplayDepthSamples(depth, confidence)
         }
     }
 }
+
+internal data class ReplayDepthSamples(val millimetres: ShortArray, val confidence: ByteArray?)
