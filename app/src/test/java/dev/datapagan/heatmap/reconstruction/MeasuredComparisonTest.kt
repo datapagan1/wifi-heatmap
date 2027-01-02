@@ -1,9 +1,7 @@
 package dev.datapagan.heatmap.reconstruction
 
 import dev.datapagan.heatmap.capture.CaptureDepthKind
-import dev.datapagan.heatmap.capture.DEPTH_HEADER
 import dev.datapagan.heatmap.capture.candidateFixture
-import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -24,24 +22,6 @@ class MeasuredComparisonTest {
         }
         assertThrows(IllegalStateException::class.java) {
             comparisonReplayBudget(available.copy(javaHeadroomBytes = 0))
-        }
-    }
-
-    @Test
-    fun segmentDiscoveryListsOnlyLinkedSmoothedRowsAndIsCancellable() {
-        val root = folder.newFolder()
-        File(root, "depth.csv")
-            .writeText(
-                DEPTH_HEADER +
-                    "0,110,50,49,0,2,RAW,2,2,1,1,1,1,0,8,4\n" +
-                    "1,120,51,50,,3,SMOOTHED,2,2,1,1,1,1,12,8,0\n" +
-                    "2,130,52,51,2,4,SMOOTHED,2,2,1,1,1,1,20,8,0\n" +
-                    "3,140,53,52,3,7,SMOOTHED,2,2,1,1,1,1,28,8,0\n"
-            )
-        assertEquals(listOf(4L, 7L), measuredSegments(root, 2) {})
-        assertThrows(IllegalArgumentException::class.java) { measuredSegments(root, 1) {} }
-        assertThrows(kotlinx.coroutines.CancellationException::class.java) {
-            measuredSegments(root, 2) { throw kotlinx.coroutines.CancellationException() }
         }
     }
 

@@ -22,6 +22,7 @@ import dev.datapagan.heatmap.capture.CaptureTracking
 import dev.datapagan.heatmap.capture.CaptureTransform
 import dev.datapagan.heatmap.capture.CaptureWriter
 import dev.datapagan.heatmap.capture.comparisonDirectory
+import dev.datapagan.heatmap.capture.fileDigest
 import dev.datapagan.heatmap.capture.inUse
 import dev.datapagan.heatmap.capture.readCandidatePlan
 import dev.datapagan.heatmap.capture.recordingsDirectory
@@ -67,9 +68,11 @@ class MeasuredComparisonDeviceTest {
             ui.runOnIdle { assertTrue(vm.inUse(capture)) }
             ui.onNodeWithText("Segment 0").performClick()
             ui.waitUntil(15000) {
-                ui.onAllNodesWithText("New comparison").fetchSemanticsNodes().isNotEmpty()
+                ui.onAllNodesWithText("New measured depth comparison")
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
             }
-            ui.onNodeWithText("New comparison").performClick()
+            ui.onNodeWithText("New measured depth comparison").performClick()
             ui.waitUntil(15000) {
                 ui.onAllNodesWithText("Confirm floor · more walls (fixed 0.7)")
                     .fetchSemanticsNodes()
@@ -80,6 +83,55 @@ class MeasuredComparisonDeviceTest {
             ui.waitUntil(15000) { vm.comparisonRun.value == null }
             assertNull(vm.comparisonRun.value)
             assertEquals(original, capture.listFiles()!!.associate { it.name to it.length() })
+        } finally {
+            comparisonDirectory(vm.app.noBackupFilesDir, capture).deleteRecursively()
+            capture.deleteRecursively()
+        }
+    }
+
+    @Test(timeout = 90_000)
+    fun rawOnlyRecordingProducesCopyableNumericReportWithoutCandidate() {
+        val vm = ViewModelProvider(ui.activity)[Maps::class.java]
+        val capture =
+            File(
+                recordingsDirectory(vm.app).apply { mkdirs() },
+                "raw-comparison-${UUID.randomUUID()}",
+            )
+        makeCapture(capture, CaptureDepthKind.RAW)
+        val original = capture.listFiles()!!.associate { it.name to fileDigest(it) {} }
+        try {
+            ui.waitUntil(15000) { vm.floors.value != null }
+            ui.onNodeWithContentDescription("Settings").performClick()
+            ui.onNodeWithText("Recordings").performScrollTo().performClick()
+            ui.waitUntil(15000) {
+                ui.onAllNodesWithTag("recording-compare-${capture.name}")
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+            ui.onNodeWithTag("recording-compare-${capture.name}").performScrollTo().performClick()
+            ui.waitUntil(15000) {
+                ui.onAllNodesWithText("Segment 0").fetchSemanticsNodes().isNotEmpty()
+            }
+            ui.onNodeWithText("Segment 0").performClick()
+            ui.waitUntil(15000) {
+                ui.onAllNodesWithText("Raw depth confidence report")
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+            assertTrue(
+                ui.onAllNodesWithText("New measured depth comparison")
+                    .fetchSemanticsNodes()
+                    .isEmpty()
+            )
+            ui.onNodeWithText("Raw depth confidence report").performClick()
+            ui.waitUntil(15000) {
+                ui.onAllNodesWithText("Distinct raw images: 9", substring = true)
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+            ui.waitUntil(15000) { vm.comparisonRun.value == null }
+            assertEquals(original, capture.listFiles()!!.associate { it.name to fileDigest(it) {} })
+            assertTrue(!comparisonDirectory(vm.app.noBackupFilesDir, capture).exists())
         } finally {
             comparisonDirectory(vm.app.noBackupFilesDir, capture).deleteRecursively()
             capture.deleteRecursively()
@@ -133,7 +185,7 @@ class MeasuredComparisonDeviceTest {
         }
     }
 
-    private fun makeCapture(root: File) {
+    private fun makeCapture(root: File, kind: CaptureDepthKind = CaptureDepthKind.SMOOTHED) {
         val width = 40
         val height = 30
         val depth =
@@ -177,12 +229,13 @@ class MeasuredComparisonDeviceTest {
                             time,
                             time,
                             pose,
-                            CaptureDepthKind.SMOOTHED,
+                            kind,
                             width,
                             height,
                             CaptureIntrinsics(30f, 30f, 19.5f, 14.5f),
                             depth,
-                            null,
+                            if (kind == CaptureDepthKind.RAW) ByteArray(width * height) { -1 }
+                            else null,
                         )
                     )
                 }
