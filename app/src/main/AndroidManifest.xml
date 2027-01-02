@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.CAMERA"/>
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE"/>
@@ -13,6 +13,11 @@
     <!-- Large heap: the largest backup is encrypted in memory, and the platform cipher keeps a copy. -->
     <application android:largeHeap="true" android:name=".HeatApp" android:label="WiFi Heatmap" android:allowBackup="false" android:dataExtractionRules="@xml/exclusions"
         android:icon="@drawable/icon" android:theme="@android:style/Theme.Material.NoActionBar">
+        <!-- ONNX Runtime starts this with the app, to send usage data to Microsoft. Without it, it cannot. -->
+        <provider
+            android:name="ai.onnxruntime.TelemetryInitializer"
+            android:authorities="${applicationId}.onnxruntime_telemetry_initializer"
+            tools:node="remove"/>
         <meta-data android:name="com.google.ar.core" android:value="optional"/>
         <activity android:name=".MainActivity" android:exported="true" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout" android:enableOnBackInvokedCallback="true">
             <intent-filter>

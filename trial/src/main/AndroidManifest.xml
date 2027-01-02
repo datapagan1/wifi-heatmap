@@ -15,6 +15,11 @@
         android:label="Depth trial"
         android:largeHeap="true"
         android:theme="@android:style/Theme.DeviceDefault.DayNight">
+        <!-- ONNX Runtime starts this with the app, to send usage data to Microsoft. Without it, it cannot. -->
+        <provider
+            android:name="ai.onnxruntime.TelemetryInitializer"
+            android:authorities="${applicationId}.onnxruntime_telemetry_initializer"
+            tools:node="remove" />
         <meta-data
             android:name="com.google.ar.core"
             android:value="optional" />

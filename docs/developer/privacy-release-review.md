@@ -54,7 +54,7 @@ Refresh the inventory from the final commit using `./gradlew :app:runtimeCoordin
 
 ### ONNX Runtime (Jan 2)
 
-ONNX Runtime 1.32.0 (MIT, 144th coordinate) is added for learned depth, which no screen offers yet. Its native library is packaged for `arm64-v8a` only. In two release builds of the same commit the APK grew from 33.7 to 70.3 MB, and from 11.8 to 25.6 MB when compressed. All four processor types would have made it 184.7 MB. The packaged permissions did not change. The license and third-party notices are the ones the trial app already carries.
+ONNX Runtime 1.32.0 (MIT, 144th coordinate) is added for learned depth, which no screen offers yet. Its native library is packaged for `arm64-v8a` only. In two release builds of the same commit the APK grew from 33.7 to 70.3 MB, and from 11.8 to 25.6 MB when compressed. All four processor types would have made it 184.7 MB. The packaged permissions did not change. The published AAR has Microsoft's telemetry switched on: a content provider starts it with the app. Both apps remove that provider, and [the native code](https://github.com/microsoft/onnxruntime/blob/v1.32.0/onnxruntime/core/platform/telemetry_1ds.cc) then creates no uploader and no device identifier. `ci/permissions` fails for any packaged manifest that mentions telemetry. Check this again with every update of the runtime. The license and third-party notices are the ones the trial app already carries.
 
 ## Internal candidate evidence refresh (Dec 31)
 
