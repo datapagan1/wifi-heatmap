@@ -303,11 +303,11 @@ private fun RecordingEntry(
                     TextButton(
                         compare,
                         Modifier.testTag("recording-compare-${run.directory.name}").semantics {
-                            contentDescription = "Compare measured depth for recording of $title"
+                            contentDescription = "Compare recording of $title"
                         },
                         enabled = busy == null && export == null,
                     ) {
-                        Text("Compare measured depth")
+                        Text("Compare recording")
                     }
                 TextButton(
                     delete,

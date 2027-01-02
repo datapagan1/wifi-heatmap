@@ -2,6 +2,7 @@ package dev.datapagan.heatmap.reconstruction
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
@@ -44,11 +45,16 @@ private const val MEASURED_ENGINE_VERSION = "measured-comparison-1"
 private sealed interface ComparisonStage {
     data object Working : ComparisonStage
 
-    data class Segments(val values: List<Long>, val select: CompletableDeferred<Long>) :
-        ComparisonStage
+    data class Segments(
+        val values: List<ComparisonSegment>,
+        val select: CompletableDeferred<ComparisonSegment>,
+    ) : ComparisonStage
 
-    data class Options(val prior: List<File>, val select: CompletableDeferred<File?>) :
-        ComparisonStage
+    data class Options(
+        val methods: Set<ComparisonMethod>,
+        val prior: List<File>,
+        val select: CompletableDeferred<ComparisonAction>,
+    ) : ComparisonStage
 
     data class Confirm(
         val metadata: FloorObservations?,
@@ -58,9 +64,19 @@ private sealed interface ComparisonStage {
 
     data class Result(val value: CandidatePlanRead.FingerprintChecked) : ComparisonStage
 
+    data class RawReport(val value: RawConfidenceReport) : ComparisonStage
+
     data class Failure(val message: String) : ComparisonStage
 
     data object Cancelled : ComparisonStage
+}
+
+private sealed interface ComparisonAction {
+    data object Measured : ComparisonAction
+
+    data object RawDiagnostic : ComparisonAction
+
+    data class Previous(val file: File) : ComparisonAction
 }
 
 private fun Maps.canCompare(run: File) =
@@ -73,11 +89,12 @@ private fun Maps.canCompare(run: File) =
         candidateSavingRun.value == null &&
         !archiving.value
 
-private fun Maps.resultParent(run: File, segment: Long): File {
+private fun Maps.resultParent(run: File, segment: Long, create: Boolean = true): File {
     val base = comparisonDirectory(app.noBackupFilesDir, run)
     val parent = File(base, segment.toString())
     require(parent.canonicalFile == File(base.canonicalFile, segment.toString()))
-    require(parent.isDirectory || parent.mkdirs()) { "Could not create comparison directory" }
+    if (create)
+        require(parent.isDirectory || parent.mkdirs()) { "Could not create comparison directory" }
     return parent
 }
 
@@ -91,13 +108,15 @@ private suspend fun compareRecording(
     val segments =
         withContext(Dispatchers.IO) {
             val budget = comparisonReplayBudget(measuredMemoryAvailable(vm.app))
-            measuredSegments(run, budget.maxIndexRecords) { ensureActive() }
+            comparisonSegments(run, budget.maxIndexRecords) { ensureActive() }
+                .filter { it.methods.any { method -> method != ComparisonMethod.LEARNED_DEPTH } }
         }
-    check(segments.isNotEmpty()) { "No linked smoothed depth in this recording" }
-    val selection = CompletableDeferred<Long>()
+    check(segments.isNotEmpty()) { "No measured or raw diagnostic input in this recording" }
+    val selection = CompletableDeferred<ComparisonSegment>()
     show(ComparisonStage.Segments(segments, selection))
-    val segment = selection.await()
-    val parent = withContext(Dispatchers.IO) { vm.resultParent(run, segment) }
+    val selectedSegment = selection.await()
+    val segment = selectedSegment.id
+    val parent = withContext(Dispatchers.IO) { vm.resultParent(run, segment, create = false) }
     val prior =
         withContext(Dispatchers.IO) {
             parent
@@ -106,13 +125,26 @@ private suspend fun compareRecording(
                 .filter { it.isDirectory && it.name.startsWith("candidate-") }
                 .sortedByDescending { it.lastModified() }
         }
-    val action = CompletableDeferred<File?>()
-    show(ComparisonStage.Options(prior, action))
-    val previous = action.await()
+    val action = CompletableDeferred<ComparisonAction>()
+    show(ComparisonStage.Options(selectedSegment.methods, prior, action))
+    val choice = action.await()
     show(ComparisonStage.Working)
+    if (choice == ComparisonAction.RawDiagnostic) {
+        progress.value = "Hashing the recording and checking raw depth/confidence…"
+        val report =
+            withContext(Dispatchers.IO) {
+                val budget = comparisonReplayBudget(measuredMemoryAvailable(vm.app))
+                rawConfidenceReport(run, segment, budget.maxFrameWorkingBytes) { ensureActive() }
+            }
+        show(ComparisonStage.RawReport(report))
+        return
+    }
     val output =
-        previous
-            ?: kotlin.run {
+        when (choice) {
+            is ComparisonAction.Previous -> choice.file
+            ComparisonAction.RawDiagnostic -> error("Diagnostic does not publish an output")
+            ComparisonAction.Measured -> {
+                withContext(Dispatchers.IO) { vm.resultParent(run, segment) }
                 progress.value = "Hashing and validating the recording…"
                 val index =
                     withContext(Dispatchers.IO) {
@@ -155,6 +187,7 @@ private suspend fun compareRecording(
                     }
                 }
             }
+        }
     progress.value = "Verifying the comparison package…"
     val verified =
         withContext(Dispatchers.IO) {
@@ -219,7 +252,7 @@ internal fun MeasuredComparisonPage(vm: Maps, run: File, back: () -> Unit) {
     }
     BackHandler(onBack = back)
     PageColumn {
-        Header("Measured depth comparison", back)
+        Header("Recording comparison", back)
         Text("Experimental local reconstruction. Original recording and floors remain unchanged.")
         when (val value = stage) {
             ComparisonStage.Working -> {
@@ -229,24 +262,34 @@ internal fun MeasuredComparisonPage(vm: Maps, run: File, back: () -> Unit) {
             }
             is ComparisonStage.Segments -> {
                 Text(
-                    "Choose a recorded segment with linked smoothed depth. Each segment is separate."
+                    "Choose a recorded segment. Reconstruction and diagnostics are separate choices."
                 )
                 value.values.forEach { segment ->
                     FilledTonalButton({ value.select.complete(segment) }) {
-                        Text("Segment $segment")
+                        Text("Segment ${segment.id}")
                     }
                 }
             }
             is ComparisonStage.Options -> {
-                FilledTonalButton({ value.select.complete(null) }) { Text("New comparison") }
+                if (ComparisonMethod.MEASURED_DEPTH in value.methods) {
+                    FilledTonalButton({ value.select.complete(ComparisonAction.Measured) }) {
+                        Text("New measured depth comparison")
+                    }
+                }
+                if (ComparisonMethod.RAW_CONFIDENCE_DIAGNOSTIC in value.methods) {
+                    FilledTonalButton({ value.select.complete(ComparisonAction.RawDiagnostic) }) {
+                        Text("Raw depth confidence report")
+                    }
+                }
                 value.prior.forEachIndexed { index, candidate ->
-                    TextButton({ value.select.complete(candidate) }) {
+                    TextButton({ value.select.complete(ComparisonAction.Previous(candidate)) }) {
                         Text("Previous comparison ${index + 1}")
                     }
                 }
             }
             is ComparisonStage.Confirm -> FloorConfirmation(value)
             is ComparisonStage.Result -> CandidatePlanContent(value.value)
+            is ComparisonStage.RawReport -> SelectionContainer { Text(value.value.text()) }
             is ComparisonStage.Failure -> Text(value.message + ". Your recording was not changed.")
             ComparisonStage.Cancelled -> Text("Cancelled. Your recording was not changed.")
         }
