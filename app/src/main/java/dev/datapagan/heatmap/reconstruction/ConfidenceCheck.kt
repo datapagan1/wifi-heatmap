@@ -4,9 +4,10 @@ package dev.datapagan.heatmap.reconstruction
 internal data class ConfidenceCount(val pairs: Int, val empty: Long, val confident: Long)
 
 /**
- * ARCore promises that a pixel without valid raw depth has depth 0 and confidence 0. So [same]
+ * ARCore promises that a pixel without valid raw depth has depth 0 and confidence 0. So [matched]
  * should have almost no confident pixels, and [previous], the same depth against the confidence of
- * the raw image before it, clearly more.
+ * the raw image before it, clearly more. Only these two may be compared: they cover the same
+ * pixels. [same] also has the images without a fitting one before them.
  *
  * This is necessary, not proof that the two images belong together. With few empty pixels, or with
  * similar shares in both, it says nothing. Confidence 0 where there is depth is allowed.
@@ -15,16 +16,32 @@ internal class ConfidenceCheck {
     var same = ConfidenceCount(0, 0, 0)
         private set
 
+    var matched = ConfidenceCount(0, 0, 0)
+        private set
+
     var previous = ConfidenceCount(0, 0, 0)
         private set
 
     private var lastWidth = 0
     private var last = ByteArray(0)
 
-    /** Takes the distinct raw images of one segment in order. Keeps only the last confidence. */
-    fun add(width: Int, millimetres: ShortArray, confidence: ByteArray) {
-        same += millimetres against confidence
+    /**
+     * Takes every distinct raw image of one segment in order, none left out to save work. Keeps
+     * [confidence] until the next one, so it must not change.
+     */
+    fun add(width: Int, height: Int, millimetres: ShortArray, confidence: ByteArray) {
+        require(
+            width > 0 &&
+                height > 0 &&
+                millimetres.size.toLong() == width.toLong() * height &&
+                confidence.size == millimetres.size
+        ) {
+            "Raw depth size"
+        }
+        val count = millimetres against confidence
+        same += count
         if (width == lastWidth && confidence.size == last.size) {
+            matched += count
             previous += millimetres against last
         }
         lastWidth = width
@@ -32,7 +49,6 @@ internal class ConfidenceCheck {
     }
 
     private infix fun ShortArray.against(confidence: ByteArray): ConfidenceCount {
-        require(size == confidence.size) { "Confidence size" }
         val zero = 0.toShort()
         return ConfidenceCount(
             1,

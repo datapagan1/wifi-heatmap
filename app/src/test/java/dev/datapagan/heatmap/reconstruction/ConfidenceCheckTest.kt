@@ -15,7 +15,7 @@ class ConfidenceCheckTest {
 
     private fun check(vararg frames: Triple<Int, ShortArray, ByteArray>) =
         ConfidenceCheck()
-            .apply { for ((width, depth, confidence) in frames) add(width, depth, confidence) }
+            .apply { for ((width, depth, confidence) in frames) add(width, 2, depth, confidence) }
             .let { it.same to it.previous }
 
     @Test
@@ -46,7 +46,29 @@ class ConfidenceCheckTest {
     fun onlyImagesOfOneSizeAreCompared() {
         assertEquals(ConfidenceCount(0, 0, 0), check(frame(2), frame(2, width = 4)).second)
         assertThrows(IllegalArgumentException::class.java) {
-            check(Triple(1, ShortArray(1), ByteArray(0)))
+            check(Triple(1, ShortArray(2), ByteArray(0)))
         }
+        assertThrows(IllegalArgumentException::class.java) {
+            check(Triple(1, ShortArray(1), ByteArray(1)))
+        }
+    }
+
+    @Test
+    fun comparedCountsCoverTheSamePixels() {
+        val zero = ConfidenceCount(0, 0, 0)
+        val check = ConfidenceCheck()
+        // One image with many good holes, then one with a few that are all wrong.
+        val edge = ByteArray(1000) { if (it >= 990) -1 else 0 }
+        check.add(100, 10, ShortArray(1000) { if (it >= 990) 1 else 0 }, edge)
+        assertEquals(zero, check.matched)
+        check.add(100, 10, ShortArray(1000) { if (it >= 990) 0 else 1 }, edge.copyOf())
+        assertEquals(ConfidenceCount(2, 1000, 10), check.same)
+        assertEquals(ConfidenceCount(1, 10, 10), check.matched)
+        assertEquals(check.matched, check.previous)
+        // Another shape with as many pixels is not compared.
+        check.add(10, 100, ShortArray(1000), ByteArray(1000))
+        assertEquals(ConfidenceCount(3, 2000, 10), check.same)
+        assertEquals(1, check.matched.pairs)
+        assertEquals(1, check.previous.pairs)
     }
 }
