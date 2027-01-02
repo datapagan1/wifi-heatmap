@@ -52,6 +52,27 @@ struct Route {
     std::vector<Step> steps;
     size_t planned = 0;  // steps, including those that furniture blocks
 };
+// Count the route indices actually fed to scan(), not the full planned route. A repeated index
+// is not a new location; an interrupted stretch or a new pass has no measured connecting distance.
+struct SampledRoute {
+    size_t unique = 0, repeated = 0, stretches = 0;
+    double withinStretchMetres = 0;
+};
+SampledRoute sampledRoute(const Route& route, size_t images) {
+    SampledRoute out;
+    if (images == 0) return out;
+    assert(!route.steps.empty());
+    out.unique = std::min(images, route.steps.size());
+    out.repeated = images - out.unique;
+    for (size_t k = 0; k < images; ++k) {
+        const size_t i = k % route.steps.size();
+        if (i == 0 || route.steps[i - 1].stretch != route.steps[i].stretch)
+            ++out.stretches;
+        else
+            out.withinStretchMetres += len(route.steps[i - 1].at, route.steps[i].at);
+    }
+    return out;
+}
 enum class Walk : std::uint8_t { kMiddle, kCorners, kAround };
 
 struct Home {
@@ -471,12 +492,13 @@ void routes(unsigned from, unsigned count) {
     const char* names[] = {"middle", "corners", "around"};
     std::puts(
         "seed,depth,route,view,images,route_steps,blocked_steps,stretches,cells,seen,found,false,"
-        "crossing,doors_shut,doors");
+        "crossing,doors_shut,doors,unique_steps_sampled,repeated_samples,sampled_stretches,"
+        "within_stretch_metres,all_admitted_steps_sampled,all_planned_steps_sampled");
     for (const auto& o : setups)
         for (const auto walk : {Walk::kMiddle, Walk::kCorners, Walk::kAround})
             for (const bool face : {false, true}) {
                 Score sum{};
-                float finished = 0;
+                float admitted = 0, planned = 0;
                 size_t doors = 0;
                 for (unsigned seed = from; seed < from + count; ++seed) {
                     Home home(seed);
@@ -488,26 +510,50 @@ void routes(unsigned from, unsigned count) {
                     home.turn(t);
                     home.scan(o, route.steps, images);
                     const auto s = score(home, o.drift > 0 ? .3f : .2f);
-                    std::printf("%u,%s,%s,%s,%zu,%zu,%zu,%d,%zu,%.4f,%.4f,%.4f,%d,%d,%zu\n", seed,
-                                o.name, names[int(walk)], face ? "wall" : "sweep", images,
-                                route.steps.size(), route.planned - route.steps.size(),
-                                route.steps.back().stretch + 1, home.cells().size() / 11, s.seen,
-                                s.found, s.wrong, s.crossed, s.shut, home.doors.size());
+                    const auto sampled = sampledRoute(route, images);
+                    const bool allAdmitted = sampled.unique == route.steps.size(),
+                               allPlanned = allAdmitted && route.steps.size() == route.planned;
+                    std::printf(
+                        "%u,%s,%s,%s,%zu,%zu,%zu,%d,%zu,%.4f,%.4f,%.4f,%d,%d,%zu,"
+                        "%zu,%zu,%zu,%.3f,%d,%d\n",
+                        seed, o.name, names[int(walk)], face ? "wall" : "sweep", images,
+                        route.steps.size(), route.planned - route.steps.size(),
+                        route.steps.back().stretch + 1, home.cells().size() / 11, s.seen, s.found,
+                        s.wrong, s.crossed, s.shut, home.doors.size(), sampled.unique,
+                        sampled.repeated, sampled.stretches, sampled.withinStretchMetres,
+                        int(allAdmitted), int(allPlanned));
                     sum.seen += s.seen;
                     sum.found += s.found;
                     sum.wrong += s.wrong;
                     sum.crossed += s.crossed;
                     sum.shut += s.shut;
                     doors += home.doors.size();
-                    finished += images >= route.steps.size() ? 1 : 0;
+                    admitted += allAdmitted ? 1 : 0;
+                    planned += allPlanned ? 1 : 0;
                 }
                 const float n = float(count) / 100;
                 std::printf(
                     "# %-13s %-7s %-5s seen %.1f%% found %.1f%% false %.1f%% crossing %d "
-                    "doors shut %d of %zu finished in %.0f%% of homes\n",
+                    "doors shut %d of %zu all admitted steps sampled in %.0f%%, all planned in "
+                    "%.0f%%\n",
                     o.name, names[int(walk)], face ? "wall" : "sweep", sum.seen / n, sum.found / n,
-                    sum.wrong / n, sum.crossed, sum.shut, doors, finished / n);
+                    sum.wrong / n, sum.crossed, sum.shut, doors, admitted / n, planned / n);
             }
+}
+
+void sampledRouteCounts() {
+    Route route{{{{0, 0}, 0, 0, 0}, {{1, 0}, 0, 0, 0}, {{10, 0}, 0, 0, 1}, {{10, 2}, 0, 0, 1}}, 5};
+    const auto empty = sampledRoute(route, 0);
+    assert(empty.unique == 0 && empty.repeated == 0 && empty.stretches == 0);
+    const auto truncated = sampledRoute(route, 2);
+    assert(truncated.unique == 2 && truncated.repeated == 0 && truncated.stretches == 1 &&
+           truncated.withinStretchMetres == 1);
+    const auto full = sampledRoute(route, 4);
+    assert(full.unique == 4 && full.repeated == 0 && full.stretches == 2 &&
+           full.withinStretchMetres == 3);
+    const auto repeated = sampledRoute(route, 6);
+    assert(repeated.unique == 4 && repeated.repeated == 2 && repeated.stretches == 3 &&
+           repeated.withinStretchMetres == 4);
 }
 
 // Steps are only missing where furniture is, and a new stretch starts there.
@@ -535,6 +581,7 @@ int main(int argc, char** argv) {
                    count = argc > 2 ? unsigned(std::atoi(argv[2])) : 4;
     shapes();
     walkedPath();
+    sampledRouteCounts();
     routeStretches();
     assert(extractEvidence(wall(true), {}).empty());
     assert(extractEvidence({}, {}).empty() &&
