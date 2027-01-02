@@ -155,12 +155,31 @@ internal class LearnedRun(
 )
 
 /**
+ * Publishes [handle] via [running] for the duration of [block] and always clears it with `null` in
+ * `finally` before [handle] is closed, including when [running] or [block] throws.
+ */
+internal fun <R : AutoCloseable, T> withRunningHandle(
+    handle: R,
+    running: (R?) -> Unit,
+    block: (R) -> T,
+): T =
+    handle.use { stop ->
+        try {
+            running(stop)
+            block(stop)
+        } finally {
+            running(null)
+        }
+    }
+
+/**
  * Depth from the recorded pictures, then the same surface and walls as from measured depth. Writes
  * only a new comparison. The caller reserves the recording.
  *
  * @param running gets the handle whose `setTerminate` ends a running network from another thread.
- *   It is closed when the network is done and then throws. Everything else ends when [step] or
- *   [checkpoint] throws.
+ *   It is always cleared with `null` in `finally` before the handle is closed, including on
+ *   exceptions, so callers can serialize `setTerminate` against clearing under a lock without
+ *   holding the lock during inference. Everything else ends when [step] or [checkpoint] throws.
  */
 @Suppress("LongParameterList") // As in runMeasuredComparison.
 internal fun runLearnedComparison(
@@ -168,7 +187,7 @@ internal fun runLearnedComparison(
     run: LearnedRun,
     outputParent: File,
     available: () -> MeasuredMemoryAvailable,
-    running: (OrtSession.RunOptions) -> Unit,
+    running: (OrtSession.RunOptions?) -> Unit,
     checkpoint: () -> Unit,
     step: (LearnedStage, Int) -> Unit,
 ): File {
@@ -185,8 +204,7 @@ internal fun runLearnedComparison(
             checkpoint,
         )
     val start = TimeSource.Monotonic.markNow()
-    return OrtSession.RunOptions().use { stop ->
-        running(stop)
+    return withRunningHandle(OrtSession.RunOptions(), running) { stop ->
         learnedFrames(
             input,
             { networkFiles(run.networks, it, checkpoint) },

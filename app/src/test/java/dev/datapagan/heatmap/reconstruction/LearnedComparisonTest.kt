@@ -2,6 +2,9 @@ package dev.datapagan.heatmap.reconstruction
 
 import dev.datapagan.heatmap.capture.CandidateModel
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
@@ -10,7 +13,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-private const val GB = 1024L * 1024 * 1024
+private const val MIB = 1024L * 1024
+private const val GB = 1024L * MIB
 
 class LearnedComparisonTest {
     @get:Rule val folder = TemporaryFolder()
@@ -119,12 +123,15 @@ class LearnedComparisonTest {
 
     @Test
     fun groupSizeFollowsTheMemoryThereIs() {
-        fun size(bytes: Long, low: Boolean = false) =
-            learnedGroupSize(MeasuredMemoryAvailable(bytes, 0, low))
-        assertEquals(25, size(4 * GB))
-        assertEquals(16, size(3 * GB))
-        assertThrows(IllegalStateException::class.java) { size(2 * GB) }
-        assertThrows(IllegalStateException::class.java) { size(4 * GB, low = true) }
+        fun size(system: Long, java: Long = GB, low: Boolean = false) =
+            learnedGroupSize(MeasuredMemoryAvailable(system, java, low))
+        assertEquals(25, size(4 * GB, GB))
+        // 25 fits system memory, but only 16 fits Java headroom.
+        assertEquals(16, size(4 * GB, 80 * MIB))
+        assertThrows(IllegalStateException::class.java) { size(4 * GB, 32 * MIB) }
+        assertEquals(16, size(3 * GB, GB))
+        assertThrows(IllegalStateException::class.java) { size(2 * GB, GB) }
+        assertThrows(IllegalStateException::class.java) { size(4 * GB, GB, low = true) }
     }
 
     @Test
@@ -135,6 +142,9 @@ class LearnedComparisonTest {
         // Enough for 16 pictures, but this run compares 25.
         assertThrows(IllegalStateException::class.java) { go(3 * GB, GB) }
         assertThrows(IllegalStateException::class.java) { go(4 * GB, GB / 16) }
+        assertThrows(IllegalArgumentException::class.java) {
+            requireGroupMemory(0, MeasuredMemoryAvailable(4 * GB, GB, false))
+        }
     }
 
     @Test
@@ -157,5 +167,118 @@ class LearnedComparisonTest {
             ) {}
         }
         assertTrue(folder.root.listFiles()!!.isEmpty())
+    }
+
+    @Test
+    fun sizingArithmeticCannotWrapNegative() {
+        val plenty = MeasuredMemoryAvailable(4 * GB, GB, false)
+        assertThrows(ArithmeticException::class.java) { sizingBytes(Int.MAX_VALUE, 364 * 252) }
+        assertThrows(ArithmeticException::class.java) {
+            requireSizingMemory(Long.MAX_VALUE, plenty)
+        }
+        assertThrows(IllegalArgumentException::class.java) { sizingBytes(-1, 364 * 252) }
+        assertThrows(IllegalArgumentException::class.java) { sizingBytes(1, -1) }
+        assertThrows(IllegalArgumentException::class.java) { requireSizingMemory(-1, plenty) }
+    }
+
+    @Test
+    fun runningHandleIsClearedBeforeCloseOnReturnAndFailure() {
+        class RecordingHandle(val events: MutableList<String>) : AutoCloseable {
+            override fun close() {
+                events += "close"
+            }
+        }
+
+        val okEvents = mutableListOf<String>()
+        val result =
+            withRunningHandle(
+                RecordingHandle(okEvents),
+                { okEvents += if (it != null) "publish" else "clear" },
+            ) {
+                okEvents += "work"
+                42
+            }
+        assertEquals(42, result)
+        assertEquals(listOf("publish", "work", "clear", "close"), okEvents)
+
+        val blockFailureEvents = mutableListOf<String>()
+        assertThrows(IllegalStateException::class.java) {
+            withRunningHandle(
+                RecordingHandle(blockFailureEvents),
+                { blockFailureEvents += if (it != null) "publish" else "clear" },
+            ) {
+                throw IllegalStateException("boom")
+            }
+        }
+        assertEquals(listOf("publish", "clear", "close"), blockFailureEvents)
+
+        val publishFailureEvents = mutableListOf<String>()
+        assertThrows(IllegalStateException::class.java) {
+            withRunningHandle(
+                RecordingHandle(publishFailureEvents),
+                {
+                    if (it != null) {
+                        publishFailureEvents += "publish"
+                        throw IllegalStateException("publish boom")
+                    }
+                    publishFailureEvents += "clear"
+                },
+            ) {
+                error("Not reached")
+            }
+        }
+        assertEquals(listOf("publish", "clear", "close"), publishFailureEvents)
+    }
+
+    @Test
+    fun concurrentCancelNeverTouchesClosedHandle() {
+        class FakeHandle : AutoCloseable {
+            private val closed = AtomicBoolean(false)
+
+            fun terminate() {
+                if (closed.get()) throw AssertionError("use after close")
+            }
+
+            override fun close() {
+                closed.set(true)
+            }
+        }
+
+        class Holder {
+            private var handle: FakeHandle? = null
+
+            @Synchronized
+            fun set(value: FakeHandle?) {
+                handle = value
+            }
+
+            @Synchronized
+            fun cancel() {
+                handle?.terminate()
+            }
+        }
+
+        val failure = AtomicReference<Throwable?>(null)
+        repeat(250) {
+            val holder = Holder()
+            val published = CountDownLatch(1)
+            val canceller = Thread {
+                published.await()
+                repeat(50) { holder.cancel() }
+            }
+            canceller.setUncaughtExceptionHandler { _, error -> failure.compareAndSet(null, error) }
+            canceller.start()
+            withRunningHandle(
+                FakeHandle(),
+                { value ->
+                    holder.set(value)
+                    if (value != null) published.countDown()
+                },
+            ) {
+                Thread.yield()
+            }
+            canceller.join()
+            assertEquals(null, failure.get())
+        }
     }
 }

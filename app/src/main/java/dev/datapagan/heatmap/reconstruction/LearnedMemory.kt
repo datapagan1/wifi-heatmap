@@ -16,34 +16,57 @@ private const val PICTURES = 4L
 
 /** How many pictures the network may compare at once with the memory there is now. */
 internal fun learnedGroupSize(available: MeasuredMemoryAvailable): Int {
-    check(!available.systemLowMemory && available.systemHeadroomBytes >= SMALL_GROUP_BYTES) {
+    val smallJava = Math.multiplyExact(SMALL_GROUP.toLong(), GROUP_PICTURE_BYTES)
+    val largeJava = Math.multiplyExact(LARGE_GROUP.toLong(), GROUP_PICTURE_BYTES)
+    check(
+        !available.systemLowMemory &&
+            available.systemHeadroomBytes >= SMALL_GROUP_BYTES &&
+            available.javaHeadroomBytes >= smallJava
+    ) {
         "Not enough available memory for the network"
     }
-    return if (available.systemHeadroomBytes >= LARGE_GROUP_BYTES) LARGE_GROUP else SMALL_GROUP
+    return if (
+        available.systemHeadroomBytes >= LARGE_GROUP_BYTES &&
+            available.javaHeadroomBytes >= largeJava
+    ) {
+        LARGE_GROUP
+    } else {
+        SMALL_GROUP
+    }
 }
 
 /** The group size is fixed for a whole run, so it stops if the memory for it is gone. */
-internal fun requireGroupMemory(most: Int, available: MeasuredMemoryAvailable) =
-    check(
-        learnedGroupSize(available) >= most &&
-            available.javaHeadroomBytes >= most * GROUP_PICTURE_BYTES
-    ) {
+internal fun requireGroupMemory(most: Int, available: MeasuredMemoryAvailable) {
+    require(most > 0) { "Group size must be positive" }
+    val javaNeeded = Math.multiplyExact(most.toLong(), GROUP_PICTURE_BYTES)
+    check(learnedGroupSize(available) >= most && available.javaHeadroomBytes >= javaNeeded) {
         "Not enough available memory to go on"
     }
+}
 
-internal fun requireSizingMemory(bytes: Long, available: MeasuredMemoryAvailable) =
+internal fun requireSizingMemory(bytes: Long, available: MeasuredMemoryAvailable) {
+    require(bytes >= 0) { "Negative sizing memory" }
+    val needed = Math.addExact(bytes, SIZING_HEADROOM_BYTES)
     check(
         !available.systemLowMemory &&
-            minOf(available.javaHeadroomBytes, available.systemHeadroomBytes) >=
-                bytes + SIZING_HEADROOM_BYTES
+            minOf(available.javaHeadroomBytes, available.systemHeadroomBytes) >= needed
     ) {
         "Not enough memory to join so many pictures"
     }
+}
 
 /** What [sizedDepth] may take for this many groups: two systems of equations and two pictures. */
 internal fun sizingBytes(groups: Int, pixels: Int): Long {
-    val system = Math.multiplyExact(groups.toLong(), groups + 1L) * Double.SIZE_BYTES
-    return Math.addExact(SYSTEMS * system, PICTURES * pixels * Double.SIZE_BYTES)
+    require(groups >= 0 && pixels >= 0) { "Negative sizing count" }
+    val cells = Math.multiplyExact(groups.toLong(), groups.toLong() + 1L)
+    val system = Math.multiplyExact(cells, Double.SIZE_BYTES.toLong())
+    val systems = Math.multiplyExact(SYSTEMS.toLong(), system)
+    val pictures =
+        Math.multiplyExact(
+            Math.multiplyExact(PICTURES, pixels.toLong()),
+            Double.SIZE_BYTES.toLong(),
+        )
+    return Math.addExact(systems, pictures)
 }
 
 internal fun memoryFor(bounds: FloatArray, route: FloatArray) =
