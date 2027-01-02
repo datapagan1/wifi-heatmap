@@ -140,6 +140,37 @@ releases have their own signing identity and a separate migration.
 [Android apksigner documentation](https://developer.android.com/tools/apksigner).
 This workflow is not authorization to sign or publish a production release.
 
+## No-walk reconstruction comparison (internal debug build)
+
+This tests the local reconstruction/report screens on a **finished recording already on the
+phone**. It is not a request for a new walk and does not establish physical mapping accuracy.
+
+1. Use a verified `internal-test-apk` for the intended commit. Check the digest, signing certificate,
+   package and nondecreasing version code; back up existing data and install **over** the existing
+   internal-test app. If Android refuses the upgrade, stop rather than uninstalling.
+2. Open **Settings → Recordings → Compare recording** on a completed recording, then select a
+   segment. No finished recording? Report that and stop; do not capture another just for this check.
+3. If offered, choose **New measured depth comparison**. Note the cached floor height and late
+   variation, or the refusal message. Confirm only a plausible floor; refusal is valid evidence.
+   Run **more walls (fixed 0.7)**, then open the same segment again and run **fewer walls (median)**.
+   Each comparison is a separate, local candidate; neither modifies the recording or any floor.
+4. If offered, open **Raw depth confidence report** on the same recorded segment. Copy only its
+   numeric text. Compare *matched same-image* and *previous-image* confidence using their identical
+   empty-pixel denominator. The all-image count includes unmatched frames; it is not the control.
+   Few empty pixels or similar shares are inconclusive; this diagnostic does not enable raw geometry.
+
+| Report in words or numbers only | What it helps establish |
+| --- | --- |
+| Build commit, device model/Android version, approximate elapsed time, success/cancel/refusal | Reproducibility and usability |
+| Cached floor estimate/late variation | Whether the current floor gate permits a comparison |
+| Which measured mode looks closer; missing or invented walls in broad terms | Coverage versus false wall trade-off, not metric ground truth |
+| Raw diagnostic counts (if available) | Necessary but insufficient evidence of depth/confidence consistency |
+
+Keep private floor layouts, locations, coordinates, SSIDs, screenshots and recording files on the
+device. Do not upload a recording for this protocol. A successful comparison is still exploratory:
+the [physical walk accuracy procedure](../walk-validation.md) and
+[beta readiness gates](beta-readiness.md) remain required.
+
 ## Releases
 
 For the candidate decision, use the [beta readiness evidence matrix](beta-readiness.md).
