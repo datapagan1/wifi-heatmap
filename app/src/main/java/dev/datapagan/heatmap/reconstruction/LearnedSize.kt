@@ -35,11 +35,15 @@ internal class DepthGroup(
 /** How many network metres one real metre is, and how badly the two paths fit, in real metres. */
 internal class PathFit(val ratio: Double, val leftOverM: Double)
 
-/** @property depths in millimetres for each picture as in [DepthFrame], null without a size. */
+/**
+ * @property depths in millimetres for each picture as in [DepthFrame], null without a size.
+ * @property groups the pictures of each group.
+ */
 internal class SizedDepth(
     val depths: List<ShortArray?>,
     val fits: List<PathFit?>,
     val logSizes: List<Double?>,
+    val groups: List<IntRange>,
 )
 
 private class Link(val a: Int, val b: Int, val logRatio: Double)
@@ -230,5 +234,5 @@ internal fun sizedDepth(groups: List<DepthGroup>, cameras: List<DoubleArray>): S
                 if (mm >= 1 && mm <= MAX_MILLIMETRES) mm.roundToInt().toShort() else 0
             }
         }
-    return SizedDepth(depths, fits, sizes)
+    return SizedDepth(depths, fits, sizes, groups.map { it.pictures })
 }

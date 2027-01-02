@@ -59,6 +59,9 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 }
+// The network files are not in the repository. See LearnedNetworkTest.
+val networks = providers.gradleProperty("trialNetworks").orNull
+
 dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.material)
@@ -75,6 +78,7 @@ dependencies {
     implementation(libs.arcore)
     implementation(libs.onnxruntime)
     implementation(libs.okhttp)
+    if (networks != null) testImplementation(libs.onnxruntime.host)
     testImplementation(libs.junit)
     testImplementation(libs.mockwebserver)
     testImplementation(platform(libs.compose.bom))
@@ -90,6 +94,7 @@ dependencies {
 // Screenshot updates are explicit. Verification must never replace a reviewed image.
 val recordScreens = providers.gradleProperty("recordScreens").orNull == "true"
 tasks.withType<Test>().configureEach {
+    networks?.let { systemProperty("trialNetworks", it) }
     systemProperty("roborazzi.test.record", recordScreens)
     systemProperty("roborazzi.test.verify", !recordScreens)
     systemProperty("roborazzi.test.compare", !recordScreens)
