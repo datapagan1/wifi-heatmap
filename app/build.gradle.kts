@@ -48,6 +48,8 @@ android {
         release { ndk.abiFilters += supportedAbis }
     }
     buildFeatures { compose = true }
+    // Learned depth needs more memory than 32-bit phones can give; x86 is only our emulators.
+    packaging.jniLibs.excludes += listOf("armeabi-v7a", "x86", "x86_64").map { "lib/$it/libonnxruntime*.so" }
     // ci/rehearse builds the instrumentation APK for the release variant.
     testBuildType = providers.gradleProperty("testBuildType").getOrElse("debug")
     sourceSets.getByName("main").assets.srcDir(rootProject.file("compliance"))
@@ -71,6 +73,7 @@ dependencies {
     implementation(libs.hilt.runtime)
     ksp(libs.hilt.compiler)
     implementation(libs.arcore)
+    implementation(libs.onnxruntime)
     implementation(libs.okhttp)
     testImplementation(libs.junit)
     testImplementation(libs.mockwebserver)

@@ -52,6 +52,10 @@ The Settings → Open-source notices page packages the reviewed CSV and license/
 Refresh the inventory from the final commit using `./gradlew :app:runtimeCoordinates` and `python3 ci/sbom.py`; inspect each current POM and the final signed APK/AAB. Include any assets or embedded components not represented in Maven coordinates. Tooling, CI, portal build dependencies, and documentation data have separate licenses and are not represented by the app runtime inventory. Reassess upon dependency changes (including the ongoing toolchain upgrades). No publication is authorized by this review.
 
 
+### ONNX Runtime (Jan 2)
+
+ONNX Runtime 1.32.0 (MIT, 144th coordinate) is added for learned depth, which no screen offers yet. Its native library is packaged for `arm64-v8a` only. In two release builds of the same commit the APK grew from 33.7 to 70.3 MB, and from 11.8 to 25.6 MB when compressed. All four processor types would have made it 184.7 MB. The packaged permissions did not change. The license and third-party notices are the ones the trial app already carries.
+
 ## Internal candidate evidence refresh (Dec 31)
 
 Technical evidence from [main fadccf1](https://github.com/datapagan1/wifi-heatmap/tree/fadccf1afaa754ec756b01c31445cdb46956343cf9e60434dface71c65b96b55).
