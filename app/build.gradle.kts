@@ -23,6 +23,9 @@ val appVersionCode = run {
     code
 }
 
+// The network files are not in the repository. With them, src/test/networks is tested as well.
+val networks = providers.gradleProperty("trialNetworks").orNull
+
 android {
     namespace = "dev.datapagan.heatmap"
     compileSdk { version = release(37) { minorApiLevel = 1 } }
@@ -53,15 +56,13 @@ android {
     // ci/rehearse builds the instrumentation APK for the release variant.
     testBuildType = providers.gradleProperty("testBuildType").getOrElse("debug")
     sourceSets.getByName("main").assets.srcDir(rootProject.file("compliance"))
+    if (networks != null) sourceSets.getByName("test").kotlin.directories += "src/test/networks/java"
     testOptions { unitTests.isIncludeAndroidResources = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
 }
-// The network files are not in the repository. See LearnedNetworkTest.
-val networks = providers.gradleProperty("trialNetworks").orNull
-
 dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.material)

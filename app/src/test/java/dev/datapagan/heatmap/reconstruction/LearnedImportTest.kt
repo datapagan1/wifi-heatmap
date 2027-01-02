@@ -5,7 +5,6 @@ import java.io.InputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -43,23 +42,5 @@ class LearnedImportTest {
         val error =
             assertThrows(IllegalStateException::class.java) { networkFiles(folder.root, true) {} }
         assertTrue(error.message!!.contains("damaged"))
-    }
-
-    /** With `-PtrialNetworks=FOLDER`, which has the four files under any name. */
-    @Test
-    fun realFilesAreRecognisedByTheirContent() {
-        val files = System.getProperty("trialNetworks")?.let { File(it).listFiles() }
-        assumeTrue("The network files are not in the repository", files != null)
-        val sizes = NetworkPart.entries.map { it.bytes }
-        for (file in files!!.filter { it.length() in sizes }) {
-            file.inputStream().use { importNetwork(it, folder.root) {} }
-        }
-        assertEquals(NetworkPart.entries.toSet(), importedNetworks(folder.root))
-        assertEquals(NetworkPart.entries.size, folder.root.listFiles()!!.size)
-        for (upright in listOf(true, false)) {
-            val found = networkFiles(folder.root, upright) {}
-            assertEquals(2, found.models.map { it.name }.distinct().size)
-            assertTrue(found.files.first.length() > found.files.second.length())
-        }
     }
 }
