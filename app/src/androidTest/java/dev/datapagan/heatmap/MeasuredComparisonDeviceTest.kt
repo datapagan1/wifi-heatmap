@@ -21,6 +21,8 @@ import dev.datapagan.heatmap.capture.CaptureMode
 import dev.datapagan.heatmap.capture.CapturePose
 import dev.datapagan.heatmap.capture.CaptureTracking
 import dev.datapagan.heatmap.capture.CaptureTransform
+import dev.datapagan.heatmap.capture.CaptureVideo
+import dev.datapagan.heatmap.capture.CaptureVideoCodec
 import dev.datapagan.heatmap.capture.CaptureWriter
 import dev.datapagan.heatmap.capture.comparisonDirectory
 import dev.datapagan.heatmap.capture.fileDigest
@@ -52,8 +54,8 @@ class MeasuredComparisonDeviceTest {
         val vm = ViewModelProvider(ui.activity)[Maps::class.java]
         val capture =
             File(recordingsDirectory(vm.app).apply { mkdirs() }, "comparison-${UUID.randomUUID()}")
-        makeCapture(capture)
-        val original = capture.listFiles()!!.associate { it.name to it.length() }
+        makeCapture(capture, withVideo = true)
+        val original = capture.listFiles()!!.associate { it.name to fileDigest(it) {} }
         try {
             ui.waitUntil(15000) { vm.floors.value != null }
             ui.onNodeWithContentDescription("Settings").performClick()
@@ -74,7 +76,15 @@ class MeasuredComparisonDeviceTest {
                     .fetchSemanticsNodes()
                     .isNotEmpty()
             }
-            ui.onNodeWithText("New measured depth comparison").performClick()
+            ui.onNodeWithText("New learned depth comparison").performScrollTo().assertExists()
+            if (!learnedDepthSupported()) {
+                ui.onNodeWithText("New learned depth comparison").assertIsNotEnabled()
+                ui.onNodeWithText("Learned depth requires a 64-bit ARM phone.")
+                    .performScrollTo()
+                    .assertExists()
+            }
+            ui.runOnIdle { assertTrue(vm.inUse(capture)) }
+            ui.onNodeWithText("New measured depth comparison").performScrollTo().performClick()
             ui.waitUntil(15000) {
                 ui.onAllNodesWithText("Confirm floor · more walls (fixed 0.7)")
                     .fetchSemanticsNodes()
@@ -84,7 +94,7 @@ class MeasuredComparisonDeviceTest {
             ui.onNodeWithContentDescription("Back").performClick()
             ui.waitUntil(15000) { vm.comparisonRun.value == null }
             assertNull(vm.comparisonRun.value)
-            assertEquals(original, capture.listFiles()!!.associate { it.name to it.length() })
+            assertEquals(original, capture.listFiles()!!.associate { it.name to fileDigest(it) {} })
         } finally {
             comparisonDirectory(vm.app.noBackupFilesDir, capture).deleteRecursively()
             capture.deleteRecursively()
@@ -208,7 +218,11 @@ class MeasuredComparisonDeviceTest {
         }
     }
 
-    private fun makeCapture(root: File, kind: CaptureDepthKind = CaptureDepthKind.SMOOTHED) {
+    private fun makeCapture(
+        root: File,
+        kind: CaptureDepthKind = CaptureDepthKind.SMOOTHED,
+        withVideo: Boolean = false,
+    ) {
         val width = 40
         val height = 30
         val depth =
@@ -231,6 +245,7 @@ class MeasuredComparisonDeviceTest {
                 ),
             )
             .use { writer ->
+                val clip = if (withVideo) writer.video(discoveryClip(width, height)) else null
                 repeat(9) { i ->
                     val time = 100_000_000L * (i + 1)
                     val camera = anchor.copy(x = -1.4f + .35f * i, y = 1.2f)
@@ -246,6 +261,7 @@ class MeasuredComparisonDeviceTest {
                                 groundY = 0f,
                             )
                         )
+                    clip?.let { writer.video(discoveryFrame(time, it, pose, i == 0)) }
                     writer.depth(
                         CaptureDepth(
                             time,
@@ -265,4 +281,29 @@ class MeasuredComparisonDeviceTest {
                 writer.finish(1_000_000_000, CaptureDrops(0, 0, 0))
             }
     }
+
+    // Discovery validates the writer index, not the decoder. No actual video is decoded.
+    private fun discoveryClip(width: Int, height: Int) =
+        CaptureVideo.Clip(
+            100_000_000L,
+            0,
+            CaptureVideoCodec.H264,
+            width,
+            height,
+            0,
+            byteArrayOf(0, 0, 0, 1, 103),
+        )
+
+    private fun discoveryFrame(time: Long, clip: Long, pose: Long, key: Boolean) =
+        CaptureVideo.AccessUnit(
+            time,
+            0,
+            clip,
+            time,
+            pose,
+            time / 1000,
+            key,
+            CaptureIntrinsics(30f, 30f, 19.5f, 14.5f),
+            byteArrayOf(0, 0, 1, 101),
+        )
 }
