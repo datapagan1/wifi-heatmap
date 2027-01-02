@@ -54,7 +54,7 @@ Refresh the inventory from the final commit using `./gradlew :app:runtimeCoordin
 
 ### ONNX Runtime (Jan 2)
 
-ONNX Runtime 1.32.0 (MIT, 144th coordinate) is added for learned depth, which no screen offers yet. Its native library is packaged for `arm64-v8a` only. In two release builds of the same commit the APK grew from 33.7 to 70.3 MB, and from 11.8 to 25.6 MB when compressed. All four processor types would have made it 184.7 MB. The packaged permissions did not change. The published AAR has Microsoft's telemetry switched on: a content provider starts it with the app. Both apps remove that provider, and [the native code](https://github.com/microsoft/onnxruntime/blob/v1.32.0/onnxruntime/core/platform/telemetry_1ds.cc) then creates no uploader and no device identifier. `ci/permissions` fails for any packaged manifest that mentions telemetry. Check this again with every update of the runtime. The license and third-party notices are the ones the trial app already carries.
+ONNX Runtime 1.32.0 (MIT, 144th coordinate) is added for learned depth, which no screen offers yet. Its native library is packaged for `arm64-v8a` only. In two release builds of the same commit the APK grew from 33.7 to 70.3 MB, and from 11.8 to 25.6 MB when compressed. All four processor types would have made it 184.7 MB. The packaged permissions did not change. The published AAR has Microsoft's telemetry switched on: a content provider starts it with the app. Both apps remove that provider. In the pinned [native source](https://github.com/microsoft/onnxruntime/blob/v1.32.0/onnxruntime/core/platform/telemetry_1ds.cc), initialization exits before creating the uploader or device identifier if the Java HTTP client is absent. This is version-specific source evidence, not measured network behavior. `ci/permissions` now checks the actual APK and every AAB module manifest for telemetry entries and the permission allowlist. Check these again with every runtime update. The license and third-party notices are the ones the trial app already carries.
 
 ## Internal candidate evidence refresh (Dec 31)
 
@@ -88,3 +88,18 @@ provider disclosures, privacy policy and license obligations. The raw
 recording ZIP remains intentionally unencrypted on explicit export. Never
 use a personal home recording in this audit, circumvent an upgrade
 signature refusal by clearing storage, or publish based on the rehearsal.
+
+
+## Post-runtime internal package audit (Jan 2)
+
+[Main 4f672b1](https://github.com/datapagan1/wifi-heatmap/tree/4f672b18bc26aa70154796a2d721bd31bf661597bad6730bc8abe0d3e6c3bff3), [Android CI](https://github.com/datapagan1/wifi-heatmap/actions/runs/53227583228) and [Security CI](https://github.com/datapagan1/wifi-heatmap/actions/runs/53227583364) passed, including 579 Android tests. This is the first audited owner-signed build after the optional runtime and the direct bundle privacy gate landed; it does not yet expose the learned reconstruction runner.
+
+| Actual artifact | Verification |
+| --- | --- |
+| [Internal-test APK archive](https://github.com/datapagan1/wifi-heatmap/actions/runs/53227583228/artifacts/18436497755) | ZIP SHA-256 `bf89eb4259734c81e8d9316fdbe6f9471570becd76d6f7375bb7ac5d93ce022b` matches Actions; internal checksums and commit match. APK signature independently verifies (v3, same owner certificate as prior internal test). All 199 non-signature entries are byte-identical to the ordinary [debug APK](https://github.com/datapagan1/wifi-heatmap/actions/runs/53227583228/artifacts/18436208951). |
+| [Unsigned release APK/AAB archive](https://github.com/datapagan1/wifi-heatmap/actions/runs/53227583228/artifacts/18435539441) | ZIP SHA-256 `c7ffd641346dbf7b13ae5e29fbdfd580f72bff447a5d349482be063d71d96389` matches Actions; internal checksums and both archive CRCs pass. APK not debuggable; bundle manifest has only a base module and the same nine requested permissions. |
+| [Standalone trial archive](https://github.com/datapagan1/wifi-heatmap/actions/runs/53227583228/artifacts/18436208957) | ZIP SHA-256 `2cc801ee55e32bfb0a029d69e16fa8ecd1cb3f869bc6b0074dc4e8ab28a048e3` matches Actions. Camera is its only requested permission; it has no Internet permission. Both ONNX Runtime notice assets match the app's packaged notices. |
+
+Re-ran the exact permission gate on all five packages using checksum-pinned AAPT2 and Bundletool. No telemetry manifest entry; app permissions unchanged. The APKs retain backup and device-transfer exclusions. The app APKs and AAB both package only the two ARM64 ONNX Runtime native libraries while retaining `libwalls.so` for all four ABIs. All 11 notice files and the 144-coordinate inventory match the audited source byte-for-byte; no bundled model, recording, database, backup or key was identified by archive member name or extension. All nested archives passed CRC and unique-entry checks.
+
+Static package and signature evidence does not establish runtime traffic, model correctness, actual phone upgrade or legal/distribution clearance. Re-check the final signed physical-device candidate, including opt-in reconstruction and its cancellation path, before release; never use private home captures for this audit.
