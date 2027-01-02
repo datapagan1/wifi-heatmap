@@ -95,6 +95,43 @@ class CandidatePreviewUiTest {
     }
 
     @Test
+    fun verifiedComparisonPreviewShowsDeclaredMethodAndFrames() {
+        val (source, root) = candidateFixture(folder)
+        val checked = readCandidatePlan(source, root, 0) as CandidatePlanRead.FingerprintChecked
+        val comparison =
+            checked.copy(
+                manifest =
+                    checked.manifest.copy(
+                        result =
+                            checked.manifest.result.copy(
+                                engine = "android-measured-tsdf",
+                                settings =
+                                    JsonObject(
+                                        mapOf(
+                                            "experimental_unvalidated_geometry" to
+                                                JsonPrimitive(true),
+                                            "selected_frames" to JsonPrimitive(9),
+                                            "engine_settings" to
+                                                JsonObject(
+                                                    mapOf(
+                                                        "min_weight_rule" to JsonPrimitive("fixed"),
+                                                        "min_weight" to JsonPrimitive("0.7"),
+                                                    )
+                                                ),
+                                        )
+                                    ),
+                            )
+                    )
+            )
+        ui.setContent { MaterialTheme { PageColumn { CandidatePlanContent(comparison) } } }
+        ui.onNodeWithText("Reported wall weighting: Fixed weight (0.70)")
+            .performScrollTo()
+            .assertIsDisplayed()
+        ui.onNodeWithText("Selected depth images: 9").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("Estimated plan, not confirmed").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
     fun recoveredSourceCannotStartSave() {
         val (source, root) = candidateFixture(folder)
         val checked = readCandidatePlan(source, root, 0) as CandidatePlanRead.FingerprintChecked
