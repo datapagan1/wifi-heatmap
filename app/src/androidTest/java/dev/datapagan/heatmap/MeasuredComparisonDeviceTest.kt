@@ -1,5 +1,6 @@
 package dev.datapagan.heatmap
 
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -29,6 +30,7 @@ import dev.datapagan.heatmap.capture.recordingsDirectory
 import dev.datapagan.heatmap.reconstruction.MeasuredMemoryAvailable
 import dev.datapagan.heatmap.reconstruction.MeasuredWeightRule
 import dev.datapagan.heatmap.reconstruction.ReplayBudget
+import dev.datapagan.heatmap.reconstruction.learnedDepthSupported
 import dev.datapagan.heatmap.reconstruction.prepareMeasuredComparison
 import dev.datapagan.heatmap.reconstruction.runMeasuredComparison
 import java.io.File
@@ -87,6 +89,27 @@ class MeasuredComparisonDeviceTest {
             comparisonDirectory(vm.app.noBackupFilesDir, capture).deleteRecursively()
             capture.deleteRecursively()
         }
+    }
+
+    @Test(timeout = 90_000)
+    fun modelManagerDoesNotLoadRuntimeOnUnsupportedDevice() {
+        val vm = ViewModelProvider(ui.activity)[Maps::class.java]
+        ui.waitUntil(15000) { vm.floors.value != null }
+        ui.onNodeWithContentDescription("Settings").performClick()
+        ui.onNodeWithText("Recordings").performScrollTo().performClick()
+        ui.onNodeWithText("Learned depth models").performScrollTo().performClick()
+        ui.onNodeWithText("Landscape · first part:", substring = true).assertExists()
+        ui.onNodeWithText("Portrait · second part:", substring = true)
+            .performScrollTo()
+            .assertExists()
+        if (!learnedDepthSupported()) {
+            ui.onNodeWithText("Learned depth requires a 64-bit ARM phone.", substring = true)
+                .performScrollTo()
+                .assertExists()
+            ui.onNodeWithText("Import model files").performScrollTo().assertIsNotEnabled()
+        }
+        ui.onNodeWithContentDescription("Back").performClick()
+        ui.onNodeWithText("Recordings").assertExists()
     }
 
     @Test(timeout = 90_000)

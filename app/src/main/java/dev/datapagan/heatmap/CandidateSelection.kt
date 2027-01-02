@@ -19,6 +19,7 @@ import dev.datapagan.heatmap.capture.CoveragePreviewPage
 import dev.datapagan.heatmap.capture.RecordingsList
 import dev.datapagan.heatmap.capture.inUse
 import dev.datapagan.heatmap.capture.recordingsDirectory
+import dev.datapagan.heatmap.reconstruction.LearnedModelsPage
 import dev.datapagan.heatmap.reconstruction.MeasuredComparisonPage
 import java.io.File
 import kotlinx.coroutines.launch
@@ -71,11 +72,14 @@ internal fun RecordingsPage(vm: Maps, back: () -> Unit) {
     val candidate = rememberCandidateSelection(vm, root)
     val request = candidate.request
     var comparison by remember { mutableStateOf<File?>(null) }
+    var models by rememberSaveable { mutableStateOf(false) }
     val debug = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
     if (!debug) RecordingsList(vm, back, null)
+    else if (models) LearnedModelsPage { models = false }
     else if (comparison != null)
         MeasuredComparisonPage(vm, requireNotNull(comparison)) { comparison = null }
-    else if (request == null) RecordingsList(vm, back, candidate.choose) { comparison = it }
+    else if (request == null)
+        RecordingsList(vm, back, candidate.choose, models = { models = true }) { comparison = it }
     else if (vm.inUse(request.run, includeCandidateSave = false) || !request.run.isDirectory) {
         BackHandler(onBack = candidate.close)
         PageColumn {

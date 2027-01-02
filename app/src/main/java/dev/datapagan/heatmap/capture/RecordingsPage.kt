@@ -163,6 +163,7 @@ internal fun RecordingsList(
     vm: Maps,
     back: () -> Unit,
     preview: ((File, CandidateKind) -> Unit)?,
+    models: (() -> Unit)? = null,
     compare: ((File) -> Unit)? = null,
 ) {
     val root = remember(vm) { recordingsDirectory(vm.app) }
@@ -184,8 +185,22 @@ internal fun RecordingsList(
     LaunchedEffect(active, deletions) {
         runs = withContext(Dispatchers.IO) { listRecordings(root) }
     }
+    val canCompare =
+        comparing == null &&
+            active.isEmpty() &&
+            removing.isEmpty() &&
+            saving == null &&
+            export == null
     PageColumn {
         Header("Recordings", back)
+        models?.let {
+            TextButton(
+                it,
+                enabled = canCompare,
+            ) {
+                Text("Learned depth models")
+            }
+        }
         if (runs == null) Text("Loading…")
         else if (runs?.isEmpty() == true)
             Text("No recordings. Start one with Record data during a walk.")
@@ -198,15 +213,7 @@ internal fun RecordingsList(
                 cancel = { vm.recordingExportJob?.cancel() },
                 save = { warning = id },
                 preview = preview?.let { choose -> { kind -> choose(run.directory, kind) } },
-                compare =
-                    compare
-                        ?.takeIf {
-                            comparing == null &&
-                                active.isEmpty() &&
-                                removing.isEmpty() &&
-                                saving == null
-                        }
-                        ?.let { { it(run.directory) } },
+                compare = compare?.takeIf { canCompare }?.let { { it(run.directory) } },
                 delete = { deleting = id },
             )
         }
