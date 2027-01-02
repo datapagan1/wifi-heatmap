@@ -47,39 +47,46 @@ class LearnedComparisonTest {
     @Test
     fun picturesAreSortedGroupedAndGetRealDepth() {
         val seen = mutableListOf<List<Int>>()
+        val needed = mutableListOf<Long>()
         val steps = mutableListOf<Pair<LearnedStage, Int>>()
         // Out of order, as video can be stored. The second clip is held sideways.
         val frames = List(20) { frame(it, it * .3f) } + List(3) { frame(20 + it, it * .6f, 1, 0) }
-        val result =
-            learnedFrames(
-                input(frames.reversed()),
-                ::files,
-                16,
-                folder.root,
-                { stage, n -> steps += stage to n },
-            ) { used, pictures ->
+        learnedFrames(
+            input(frames.reversed()),
+            ::files,
+            16,
+            folder.root,
+            { needed += it },
+            { stage, n -> steps += stage to n },
+            { used, pictures ->
                 val upright = pictures[0].height > pictures[0].width
                 assertEquals("upright $upright", used.models.single().name)
                 seen += pictures.map { it.rgb[0].toInt() }
                 network(pictures)
+            },
+        ) { result ->
+            assertEquals(listOf((0..15).toList(), (4..19).toList(), (20..22).toList()), seen)
+            assertEquals(23, result.frames.size)
+            assertTrue(result.frames.all { f -> f.millimetres.all { it.toInt() == 3000 } })
+            assertEquals(252 to 364, result.frames[0].width to result.frames[0].height)
+            assertEquals(364 to 252, result.frames[22].width to result.frames[22].height)
+            for ((i, frame) in result.frames.withIndex()) {
+                val x = if (i < 20) i * .3 else (i - 20) * .6
+                assertArrayEquals(doubleArrayOf(x, 0.0, 0.0), frame.anchorToCamera.centre(), 1e-5)
             }
-        assertEquals(listOf((0..15).toList(), (4..19).toList(), (20..22).toList()), seen)
-        assertEquals(23, result.frames.size)
-        assertTrue(result.frames.all { f -> f.millimetres.all { it.toInt() == 3000 } })
-        assertEquals(252 to 364, result.frames[0].width to result.frames[0].height)
-        assertEquals(364 to 252, result.frames[22].width to result.frames[22].height)
-        for ((i, frame) in result.frames.withIndex()) {
-            val x = if (i < 20) i * .3 else (i - 20) * .6
-            assertArrayEquals(doubleArrayOf(x, 0.0, 0.0), frame.anchorToCamera.centre(), 1e-5)
+            assertEquals(
+                setOf("upright true", "upright false"),
+                result.models.map { it.name }.toSet(),
+            )
+            assertEquals(
+                listOf(23, 0, 1),
+                listOf(result.selected, result.assumedMatrix, result.assumedRange),
+            )
+            assertEquals("0-15 4-19 20-22", result.settings["groups"])
+            assertEquals(LearnedStage.PICTURES to 23, steps[22])
+            assertEquals(LearnedStage.NETWORK to 3, steps.last())
+            assertEquals(List(2) { sizingBytes(3, 364 * 252) }, needed)
         }
-        assertEquals(setOf("upright true", "upright false"), result.models.map { it.name }.toSet())
-        assertEquals(
-            listOf(23, 0, 1),
-            listOf(result.selected, result.assumedMatrix, result.assumedRange),
-        )
-        assertEquals("0-15 4-19 20-22", result.settings["groups"])
-        assertEquals(LearnedStage.PICTURES to 23, steps[22])
-        assertEquals(LearnedStage.NETWORK to 3, steps.last())
         assertTrue(folder.root.listFiles()!!.isEmpty())
     }
 
@@ -87,9 +94,19 @@ class LearnedComparisonTest {
     fun missingNetworkOrMovementEndsTheRunAndLeavesNothing() {
         var asked = 0
         val run = { frames: List<ColourFrame>, networks: (Boolean) -> NetworkFiles ->
-            learnedFrames(input(frames), networks, 16, folder.root, { _, _ -> }) { _, pictures ->
-                asked++
-                network(pictures)
+            learnedFrames(
+                input(frames),
+                networks,
+                16,
+                folder.root,
+                {},
+                { _, _ -> },
+                { _, pictures ->
+                    asked++
+                    network(pictures)
+                },
+            ) {
+                error("Not reached")
             }
         }
         assertThrows(IllegalStateException::class.java) {
@@ -108,5 +125,37 @@ class LearnedComparisonTest {
         assertEquals(16, size(3 * GB))
         assertThrows(IllegalStateException::class.java) { size(2 * GB) }
         assertThrows(IllegalStateException::class.java) { size(4 * GB, low = true) }
+    }
+
+    @Test
+    fun aRunStopsWhenTheMemoryForItsGroupsIsGone() {
+        fun go(system: Long, java: Long) =
+            requireGroupMemory(25, MeasuredMemoryAvailable(system, java, false))
+        go(4 * GB, GB)
+        // Enough for 16 pictures, but this run compares 25.
+        assertThrows(IllegalStateException::class.java) { go(3 * GB, GB) }
+        assertThrows(IllegalStateException::class.java) { go(4 * GB, GB / 16) }
+    }
+
+    @Test
+    fun tooLittleMemoryToJoinTheGroupsIsRefusedBeforeTheNetwork() {
+        // Thousands of pictures fit, but not endlessly many in a small heap.
+        val small = MeasuredMemoryAvailable(4 * GB, GB / 16, false)
+        requireSizingMemory(sizingBytes(300, 364 * 252), small)
+        assertThrows(IllegalStateException::class.java) {
+            requireSizingMemory(sizingBytes(3000, 364 * 252), small)
+        }
+        assertThrows(IllegalStateException::class.java) {
+            learnedFrames(
+                input(List(3) { frame(it, it * .3f) }),
+                ::files,
+                16,
+                folder.root,
+                { requireSizingMemory(it, small.copy(javaHeadroomBytes = 0)) },
+                { _, _ -> },
+                { _, _ -> throw AssertionError("The network ran") },
+            ) {}
+        }
+        assertTrue(folder.root.listFiles()!!.isEmpty())
     }
 }

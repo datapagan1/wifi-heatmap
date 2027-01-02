@@ -174,25 +174,28 @@ internal fun networkDepth(
 }
 
 /**
- * Real depth for each of the [pictures], null without a size, from overlapping groups of at most
- * [most]. No group reaches across two of the [stretches], the unbroken recording each picture
- * belongs to. Same rules as `learned_depth` in `tools/reconstruction/learned_recording.py`.
+ * Groups of at most [most] that never reach across two of the [stretches] of unbroken recording.
+ */
+internal fun learnedGroups(stretches: List<Any>, most: Int, overlap: Int): List<IntRange> {
+    require(stretches.isNotEmpty()) { "No pictures" }
+    val starts = stretches.indices.filter { it == 0 || stretches[it] != stretches[it - 1] }
+    return (starts + stretches.size).zipWithNext().flatMap { (start, end) ->
+        depthGroups(end - start, most, overlap, start)
+    }
+}
+
+/**
+ * Real depth for each of the [pictures], null without a size, from the [groups]. Same rules as
+ * `learned_depth` in `tools/reconstruction/learned_recording.py`.
  */
 internal fun learnedDepth(
     pictures: List<ColourPicture>,
-    stretches: List<Any>,
-    most: Int,
-    overlap: Int,
+    groups: List<IntRange>,
+    checkpoint: () -> Unit = {},
     network: (List<ColourPicture>) -> NetworkDepth,
 ): SizedDepth {
-    require(pictures.isNotEmpty() && stretches.size == pictures.size) { "Pictures in stretches" }
-    val starts = pictures.indices.filter { it == 0 || stretches[it] != stretches[it - 1] }
-    val ranges =
-        (starts + pictures.size).zipWithNext().flatMap { (start, end) ->
-            depthGroups(end - start, most, overlap, start)
-        }
     val cameras = pictures.map { it.anchorToCamera.centre() }
-    val groups = ranges.map { range ->
+    val found = groups.map { range ->
         val part = pictures.slice(range)
         if (part.size > 1) network(part).let { DepthGroup(range, it.depths, it.cameras) }
         else { // The network compares pictures.
@@ -200,5 +203,5 @@ internal fun learnedDepth(
             DepthGroup(range, listOf(none), cameras.slice(range))
         }
     }
-    return sizedDepth(groups, cameras)
+    return sizedDepth(found, cameras, checkpoint)
 }

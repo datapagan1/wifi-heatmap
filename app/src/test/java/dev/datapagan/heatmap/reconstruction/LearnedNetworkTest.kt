@@ -37,7 +37,7 @@ class LearnedNetworkTest {
         // Stretches of 5, 1 and 3 pictures, 1 m apart.
         val stretches = listOf(0, 0, 0, 0, 0, 1, 2, 2, 2)
         val result =
-            learnedDepth(List(9) { at(it.toFloat()) }, stretches, most = 4, overlap = 2) { part ->
+            learnedDepth(List(9) { at(it.toFloat()) }, learnedGroups(stretches, 4, 2)) { part ->
                 seen += part.size
                 val size = seen.size + 1.0 // Every run has another unknown size.
                 NetworkDepth(

@@ -95,6 +95,7 @@ dependencies {
 val recordScreens = providers.gradleProperty("recordScreens").orNull == "true"
 tasks.withType<Test>().configureEach {
     networks?.let { systemProperty("trialNetworks", it) }
+    environment("ORT_DISABLE_TELEMETRY", "1")
     systemProperty("roborazzi.test.record", recordScreens)
     systemProperty("roborazzi.test.verify", !recordScreens)
     systemProperty("roborazzi.test.compare", !recordScreens)
