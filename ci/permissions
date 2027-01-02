@@ -1,11 +1,37 @@
 #!/usr/bin/env bash
 set -euo pipefail
-apk=${1:-app/build/outputs/apk/debug/app-debug.apk}
-manifest=$("$ANDROID_HOME/build-tools/36.0.0/aapt2" dump xmltree --file AndroidManifest.xml "$apk")
-if grep -i telemetry <<<"$manifest"; then
-  echo "A library adds telemetry to $apk" >&2
-  exit 1
+artifact=${1:-app/build/outputs/apk/debug/app-debug.apk}
+expected=${2:-ci/permissions.txt}
+
+reject_telemetry() {
+  if grep -i telemetry <<<"$1" >&2; then
+    echo "A library adds telemetry to $artifact" >&2
+    exit 1
+  fi
+}
+
+if [[ $artifact == *.aab ]]; then
+  # The AAB manifest is protobuf, not APK binary XML. Check every module independently.
+  modules=$(unzip -Z -1 "$artifact" | sed -nE 's#^([^/]+)/manifest/AndroidManifest.xml$#\1#p')
+  grep -Fxq base <<<"$modules"
+  while IFS= read -r module; do
+    manifest=$(ci/tool bundletool dump manifest --bundle="$artifact" --module="$module")
+    reject_telemetry "$manifest"
+    python3 -c '
+import sys
+import xml.etree.ElementTree as ET
+root = ET.parse(sys.stdin).getroot()
+if root.tag != "manifest":
+    raise ValueError("Invalid bundle manifest")
+for element in root:
+    if element.tag == "uses-permission" or element.tag.startswith("uses-permission-sdk-"):
+        print(element.attrib["{http://schemas.android.com/apk/res/android}name"])
+' <<<"$manifest"
+  done <<<"$modules" | LC_ALL=C sort -u | diff -u "$expected" -
+else
+  manifest=$("$ANDROID_HOME/build-tools/36.0.0/aapt2" dump xmltree --file AndroidManifest.xml "$artifact")
+  reject_telemetry "$manifest"
+  "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump permissions "$artifact" |
+    sed -nE "s/^uses-permission[^:]*: name='([^']+)'.*/\1/p" |
+    LC_ALL=C sort -u | diff -u "$expected" -
 fi
-"$ANDROID_HOME/build-tools/36.0.0/aapt2" dump permissions "$apk" |
-  sed -nE "s/^uses-permission[^:]*: name='([^']+)'.*/\1/p" |
-  LC_ALL=C sort -u | diff -u "${2:-ci/permissions.txt}" -

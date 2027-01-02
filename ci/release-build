@@ -10,6 +10,7 @@ code=$((major * 10000 + minor * 100 + patch))
 apk=app/build/outputs/apk/release/app-release-unsigned.apk
 aab=app/build/outputs/bundle/release/app-release.aab
 ci/permissions "$apk"
+ci/permissions "$aab"
 badging=$("$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$apk")
 grep -F "package: name='dev.datapagan.heatmap' versionCode='$code' versionName='$version'" <<<"$badging"
 # Build Tools renamed sdkVersion to minSdkVersion; validate either spelling, not a missing value.
@@ -29,6 +30,12 @@ done
 for abi in arm64-v8a armeabi-v7a x86 x86_64; do
     grep -Fx "lib/$abi/libwalls.so" <<<"$apk_entries"
     grep -Fx "base/lib/$abi/libwalls.so" <<<"$aab_entries"
+done
+# The optional learned runtime has only ARM64 native files; manual/AR ABI support stays above.
+for entries in "$apk_entries" "$aab_entries"; do
+    grep -E '(^|/)lib/[^/]+/libonnxruntime[^/]*\.so$' <<<"$entries" |
+      sed 's#^base/##' | LC_ALL=C sort -u | diff -u <(printf '%s\n' \
+        lib/arm64-v8a/libonnxruntime.so lib/arm64-v8a/libonnxruntime4j_jni.so) -
 done
 
 mkdir -p unsigned
