@@ -114,6 +114,7 @@ internal fun CandidatePlanContent(value: CandidatePlanRead.FingerprintChecked) {
         if (artifact.evidence == "learned_assisted") "Learned-assisted geometry"
         else "Measured-source geometry; reconstructed, not confirmed walls."
     )
+    comparisonPreviewDetails(manifest.result, artifact).forEach { Text(it) }
     Text(
         "Pose basis: " +
             manifest.result.poseBasis +
