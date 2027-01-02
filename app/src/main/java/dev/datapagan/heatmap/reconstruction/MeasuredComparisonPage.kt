@@ -41,6 +41,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
 
 private const val MEASURED_ENGINE_VERSION = "measured-comparison-1"
+private const val LEARNED_ENGINE_VERSION = "learned-comparison-1"
+private const val NETWORK_THREADS = 4
 
 private sealed interface ComparisonStage {
     data object Working : ComparisonStage
@@ -52,6 +54,7 @@ private sealed interface ComparisonStage {
 
     data class Options(
         val methods: Set<ComparisonMethod>,
+        val learnedUnavailable: String?,
         val prior: List<File>,
         val select: CompletableDeferred<ComparisonAction>,
     ) : ComparisonStage
@@ -60,6 +63,12 @@ private sealed interface ComparisonStage {
         val metadata: FloorObservations?,
         val count: Int,
         val rule: CompletableDeferred<MeasuredWeightRule>,
+    ) : ComparisonStage
+
+    data class ConfirmLearned(
+        val metadata: FloorObservations?,
+        val count: Int,
+        val confirm: CompletableDeferred<Unit>,
     ) : ComparisonStage
 
     data class Result(val value: CandidatePlanRead.FingerprintChecked) : ComparisonStage
@@ -73,6 +82,8 @@ private sealed interface ComparisonStage {
 
 private sealed interface ComparisonAction {
     data object Measured : ComparisonAction
+
+    data object Learned : ComparisonAction
 
     data object RawDiagnostic : ComparisonAction
 
@@ -103,15 +114,15 @@ private suspend fun compareRecording(
     vm: Maps,
     run: File,
     progress: MutableStateFlow<String>,
+    cancellation: LearnedCancellation,
     show: (ComparisonStage) -> Unit,
 ) {
     val segments =
         withContext(Dispatchers.IO) {
             val budget = comparisonReplayBudget(measuredMemoryAvailable(vm.app))
             comparisonSegments(run, budget.maxIndexRecords) { ensureActive() }
-                .filter { it.methods.any { method -> method != ComparisonMethod.LEARNED_DEPTH } }
         }
-    check(segments.isNotEmpty()) { "No measured or raw diagnostic input in this recording" }
+    check(segments.isNotEmpty()) { "No recorded comparison input in this recording" }
     val selection = CompletableDeferred<ComparisonSegment>()
     show(ComparisonStage.Segments(segments, selection))
     val selectedSegment = selection.await()
@@ -126,7 +137,11 @@ private suspend fun compareRecording(
                 .sortedByDescending { it.lastModified() }
         }
     val action = CompletableDeferred<ComparisonAction>()
-    show(ComparisonStage.Options(selectedSegment.methods, prior, action))
+    val learnedUnavailable =
+        if (ComparisonMethod.LEARNED_DEPTH in selectedSegment.methods)
+            withContext(Dispatchers.IO) { learnedUnavailable(vm) }
+        else null
+    show(ComparisonStage.Options(selectedSegment.methods, learnedUnavailable, prior, action))
     val choice = action.await()
     show(ComparisonStage.Working)
     if (choice == ComparisonAction.RawDiagnostic) {
@@ -143,6 +158,9 @@ private suspend fun compareRecording(
         when (choice) {
             is ComparisonAction.Previous -> choice.file
             ComparisonAction.RawDiagnostic -> error("Diagnostic does not publish an output")
+            ComparisonAction.Learned -> {
+                compareLearned(vm, run, segment, progress, cancellation, show)
+            }
             ComparisonAction.Measured -> {
                 withContext(Dispatchers.IO) { vm.resultParent(run, segment) }
                 progress.value = "Hashing and validating the recording…"
@@ -199,6 +217,85 @@ private suspend fun compareRecording(
     show(ComparisonStage.Result(verified))
 }
 
+private fun learnedUnavailable(vm: Maps): String? {
+    if (!learnedDepthSupported()) return "Learned depth requires a 64-bit ARM phone."
+    val installed = importedNetworks(learnedModelsDirectory(vm.app))
+    val pair = NetworkPart.entries.groupBy { it.upright }.values.any(installed::containsAll)
+    return if (pair) null else "Import a model pair in Recordings → Learned depth models first."
+}
+
+@Suppress(
+    "LongParameterList",
+    "LongMethod",
+) // One reserved recording and its explicit learned choices.
+private suspend fun compareLearned(
+    vm: Maps,
+    run: File,
+    segment: Long,
+    progress: MutableStateFlow<String>,
+    cancellation: LearnedCancellation,
+    show: (ComparisonStage) -> Unit,
+): File {
+    progress.value = "Hashing and validating recorded video…"
+    val (index, limits) =
+        withContext(Dispatchers.IO) {
+            check(learnedUnavailable(vm) == null) {
+                "Learned depth models or supported runtime are unavailable"
+            }
+            val budget = comparisonReplayBudget(measuredMemoryAvailable(vm.app))
+            val limits = learnedPictureLimits(budget)
+            val index =
+                prepareColourReplay(run, segment, budget.maxIndexRecords, limits.unitBytes) {
+                    ensureActive()
+                }
+            val required = requiredNetworkParts(index)
+            val missing = required - importedNetworks(learnedModelsDirectory(vm.app))
+            check(missing.isEmpty()) {
+                "Import the missing model parts in Recordings → Learned depth models: " +
+                    missing.joinToString { it.label() }
+            }
+            index to limits
+        }
+    val confirm = CompletableDeferred<Unit>()
+    show(ComparisonStage.ConfirmLearned(index.floorObservations, index.selected.size, confirm))
+    confirm.await()
+    val floor = checkNotNull(confirmedFloor(index.floorObservations)) { "No stable cached floor" }
+    show(ComparisonStage.Working)
+    progress.value = "Checking model files and memory…"
+    return withContext(Dispatchers.IO) {
+        val work = File(vm.app.cacheDir, "learned-reconstruction")
+        require(work.isDirectory || work.mkdirs()) { "Could not create temporary storage" }
+        val parent = vm.resultParent(run, segment)
+        val choice =
+            LearnedRun(
+                floor,
+                limits,
+                learnedModelsDirectory(vm.app),
+                work,
+                minOf(NETWORK_THREADS, Runtime.getRuntime().availableProcessors()),
+                LEARNED_ENGINE_VERSION,
+            )
+        runLearnedComparison(
+            index,
+            choice,
+            parent,
+            { measuredMemoryAvailable(vm.app) },
+            cancellation::running,
+            { ensureActive() },
+        ) { stage, count ->
+            ensureActive()
+            progress.value =
+                when (stage) {
+                    LearnedStage.PICTURES -> "Reading selected camera images · $count processed"
+                    LearnedStage.NETWORK ->
+                        "Estimating depth · $count groups processed or joining sizes"
+                    LearnedStage.SURFACE ->
+                        "Reconstructing · $count depth images processed; then checking output…"
+                }
+        }
+    }
+}
+
 /** Foreground only; cancellation waits for the current native call before releasing the source. */
 @Suppress("FunctionNaming", "LongMethod", "TooGenericExceptionCaught", "CyclomaticComplexMethod")
 @Composable
@@ -209,6 +306,15 @@ internal fun MeasuredComparisonPage(vm: Maps, run: File, back: () -> Unit) {
     val progress = remember(run) { MutableStateFlow("Checking recorded segments…") }
     val message by progress.collectAsStateWithLifecycle()
     var worker by remember(run) { mutableStateOf<Job?>(null) }
+    val cancellation = remember(run) { LearnedCancellation() }
+    val cancel: () -> Unit = {
+        worker?.cancel()
+        cancellation.cancel()
+    }
+    val leave: () -> Unit = {
+        cancel()
+        back()
+    }
     val working = stage == ComparisonStage.Working
     DisposableEffect(view, working) {
         val previous = view.keepScreenOn
@@ -217,10 +323,13 @@ internal fun MeasuredComparisonPage(vm: Maps, run: File, back: () -> Unit) {
     }
     DisposableEffect(lifecycle, run) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_PAUSE) worker?.cancel()
+            if (event == Lifecycle.Event.ON_PAUSE) cancel()
         }
         lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer) }
+        onDispose {
+            lifecycle.removeObserver(observer)
+            cancel()
+        }
     }
     LaunchedEffect(run) {
         if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || !vm.canCompare(run)) {
@@ -230,7 +339,7 @@ internal fun MeasuredComparisonPage(vm: Maps, run: File, back: () -> Unit) {
         worker = coroutineContext[Job]
         vm.comparisonRun.value = run.name
         try {
-            compareRecording(vm, run, progress) { stage = it }
+            compareRecording(vm, run, progress, cancellation) { stage = it }
         } catch (_: CancellationException) {
             stage = ComparisonStage.Cancelled
         } catch (failure: IllegalStateException) {
@@ -250,15 +359,15 @@ internal fun MeasuredComparisonPage(vm: Maps, run: File, back: () -> Unit) {
             worker = null
         }
     }
-    BackHandler(onBack = back)
+    BackHandler(onBack = leave)
     PageColumn {
-        Header("Recording comparison", back)
+        Header("Recording comparison", leave)
         Text("Experimental local reconstruction. Original recording and floors remain unchanged.")
         when (val value = stage) {
             ComparisonStage.Working -> {
                 Text(message)
                 LinearProgressIndicator(Modifier.fillMaxWidth())
-                TextButton({ worker?.cancel() }) { Text("Cancel") }
+                TextButton(cancel) { Text("Cancel") }
             }
             is ComparisonStage.Segments -> {
                 Text(
@@ -276,6 +385,15 @@ internal fun MeasuredComparisonPage(vm: Maps, run: File, back: () -> Unit) {
                         Text("New measured depth comparison")
                     }
                 }
+                if (ComparisonMethod.LEARNED_DEPTH in value.methods) {
+                    FilledTonalButton(
+                        { value.select.complete(ComparisonAction.Learned) },
+                        enabled = value.learnedUnavailable == null,
+                    ) {
+                        Text("New learned depth comparison")
+                    }
+                    value.learnedUnavailable?.let { Text(it) }
+                }
                 if (ComparisonMethod.RAW_CONFIDENCE_DIAGNOSTIC in value.methods) {
                     FilledTonalButton({ value.select.complete(ComparisonAction.RawDiagnostic) }) {
                         Text("Raw depth confidence report")
@@ -288,6 +406,7 @@ internal fun MeasuredComparisonPage(vm: Maps, run: File, back: () -> Unit) {
                 }
             }
             is ComparisonStage.Confirm -> FloorConfirmation(value)
+            is ComparisonStage.ConfirmLearned -> LearnedFloorConfirmation(value)
             is ComparisonStage.Result -> CandidatePlanContent(value.value)
             is ComparisonStage.RawReport -> SelectionContainer { Text(value.value.text()) }
             is ComparisonStage.Failure -> Text(value.message + ". Your recording was not changed.")
@@ -301,17 +420,7 @@ internal fun MeasuredComparisonPage(vm: Maps, run: File, back: () -> Unit) {
 private fun FloorConfirmation(stage: ComparisonStage.Confirm) {
     val floor = confirmedFloor(stage.metadata)
     Text("${stage.count} selected smoothed depth images · 0.30 m / 20° sampling")
-    stage.metadata?.let {
-        Text(
-            String.format(
-                Locale.ROOT,
-                "Cached floor %.2f m; last 30 s variation %.2f m; overall range %.2f m.",
-                it.lastY,
-                it.lateMaxY - it.lateMinY,
-                it.maxY - it.minY,
-            )
-        )
-    }
+    FloorObservationText(stage.metadata)
     if (floor == null)
         Text("No stable cached floor (maximum late variation 0.10 m). Comparison refused.")
     else {
@@ -324,6 +433,40 @@ private fun FloorConfirmation(stage: ComparisonStage.Confirm) {
         }
         FilledTonalButton({ stage.rule.complete(MeasuredWeightRule.MEDIAN) }) {
             Text("Confirm floor · fewer walls (median)")
+        }
+    }
+}
+
+@Suppress("FunctionNaming")
+@Composable
+private fun FloorObservationText(metadata: FloorObservations?) {
+    metadata?.let {
+        Text(
+            String.format(
+                Locale.ROOT,
+                "Cached floor %.2f m; last 30 s variation %.2f m; overall range %.2f m.",
+                it.lastY,
+                it.lateMaxY - it.lateMinY,
+                it.maxY - it.minY,
+            )
+        )
+    }
+}
+
+@Suppress("FunctionNaming")
+@Composable
+private fun LearnedFloorConfirmation(stage: ComparisonStage.ConfirmLearned) {
+    Text("${stage.count} selected camera images · 0.20 m / 15° sampling")
+    FloorObservationText(stage.metadata)
+    if (confirmedFloor(stage.metadata) == null)
+        Text("No stable cached floor (maximum late variation 0.10 m). Comparison refused.")
+    else {
+        Text(
+            "Confirm this cached floor is plausible. Learned depth is experimental, not measured geometry. " +
+                "The run uses a fixed wall weight, checks memory, and may take a long time."
+        )
+        FilledTonalButton({ stage.confirm.complete(Unit) }) {
+            Text("Confirm floor · run learned comparison")
         }
     }
 }

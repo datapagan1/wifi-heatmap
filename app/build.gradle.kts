@@ -23,6 +23,9 @@ val appVersionCode = run {
     code
 }
 
+// The network files are not in the repository. With them, src/test/networks is tested as well.
+val networks = providers.gradleProperty("trialNetworks").orNull
+
 android {
     namespace = "dev.datapagan.heatmap"
     compileSdk { version = release(37) { minorApiLevel = 1 } }
@@ -53,6 +56,7 @@ android {
     // ci/rehearse builds the instrumentation APK for the release variant.
     testBuildType = providers.gradleProperty("testBuildType").getOrElse("debug")
     sourceSets.getByName("main").assets.srcDir(rootProject.file("compliance"))
+    if (networks != null) sourceSets.getByName("test").kotlin.directories += "src/test/networks/java"
     testOptions { unitTests.isIncludeAndroidResources = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -75,6 +79,7 @@ dependencies {
     implementation(libs.arcore)
     implementation(libs.onnxruntime)
     implementation(libs.okhttp)
+    if (networks != null) testImplementation(libs.onnxruntime.host)
     testImplementation(libs.junit)
     testImplementation(libs.mockwebserver)
     testImplementation(platform(libs.compose.bom))
@@ -90,6 +95,8 @@ dependencies {
 // Screenshot updates are explicit. Verification must never replace a reviewed image.
 val recordScreens = providers.gradleProperty("recordScreens").orNull == "true"
 tasks.withType<Test>().configureEach {
+    networks?.let { systemProperty("trialNetworks", it) }
+    environment("ORT_DISABLE_TELEMETRY", "1")
     systemProperty("roborazzi.test.record", recordScreens)
     systemProperty("roborazzi.test.verify", !recordScreens)
     systemProperty("roborazzi.test.compare", !recordScreens)
