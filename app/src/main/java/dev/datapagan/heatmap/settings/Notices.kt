@@ -2,6 +2,12 @@ package dev.datapagan.heatmap.settings
 
 import android.content.res.AssetManager
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -11,8 +17,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.unit.dp
 import dev.datapagan.heatmap.Header
 import dev.datapagan.heatmap.PageColumn
 
@@ -28,6 +36,7 @@ internal fun AssetManager.noticeInventory(): String {
                 when {
                     "apache.org/licenses/LICENSE-2.0" in license -> "Apache-2.0"
                     "BSD-3-Clause" in license -> "BSD-3-Clause"
+                    "opensource.org/licenses/MIT" in license -> "MIT"
                     "ARCore Additional Terms" in license -> "ARCore terms"
                     else -> "See inventory"
                 }
@@ -47,6 +56,8 @@ private val noticeFiles =
         "OkHttp Public Suffix List notice" to "okhttp-psl-NOTICE",
         "LLVM license and exceptions" to "LLVM-LICENSE.txt",
         "Argon2 license (CC0 1.0 or Apache 2.0)" to "Argon2-LICENSE.txt",
+        "ONNX Runtime license (MIT)" to "ONNX-Runtime-LICENSE.txt",
+        "ONNX Runtime third-party notices" to "ONNX-Runtime-ThirdPartyNotices.txt",
     )
 
 @Suppress("FunctionNaming")
@@ -82,22 +93,27 @@ internal fun NoticesPage(back: () -> Unit) {
             Text(
                 "The Public Suffix List is covered by MPL 2.0. The native library uses the " +
                     "Android NDK C++ runtime, licensed with LLVM exceptions, and the Argon2 " +
-                    "reference code."
+                    "reference code. ONNX Runtime is included for 64-bit ARM phones only."
             )
             Text("Resolved library inventory", style = MaterialTheme.typography.titleLarge)
             Text("Includes metadata-only coordinates; not every entry is a separate binary.")
             Text(remember(assets) { assets.noticeInventory() })
         }
     } else {
-        PageColumn {
-            Header(title, { selected = null })
-            val text =
-                remember(assets, title) {
-                    assets.open("notices/${noticeFiles.getValue(title)}").bufferedReader().use {
-                        it.readText()
-                    }
+        val paragraphs =
+            remember(assets, title) {
+                assets.open("notices/${noticeFiles.getValue(title)}").bufferedReader().use {
+                    it.readText().split("\n\n")
                 }
-            Text(text)
+            }
+        // One of them has 6,000 lines, more than fits in a single text on screen.
+        LazyColumn(
+            Modifier.widthIn(max = 760.dp).fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            item { Header(title, { selected = null }) }
+            items(paragraphs) { Text(it) }
         }
     }
 }

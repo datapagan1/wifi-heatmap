@@ -18,6 +18,7 @@ def check_inventory(runtime: Path, inventory: Path):
             for token in (
                 "apache.org/licenses/LICENSE-2.0",
                 "BSD-3-Clause",
+                "opensource.org/licenses/MIT",
                 "ARCore Additional Terms",
             )
         ):

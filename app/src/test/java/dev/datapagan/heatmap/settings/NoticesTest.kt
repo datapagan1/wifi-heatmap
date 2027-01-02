@@ -1,12 +1,14 @@
 package dev.datapagan.heatmap.settings
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import dev.datapagan.heatmap.MainActivity
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -44,12 +46,19 @@ class NoticesTest {
         assertTrue(inventory.contains("com.google.ar:core:"))
         assertTrue(inventory.contains("BSD-3-Clause"))
         assertTrue(inventory.contains("Apache-2.0"))
+        assertTrue(inventory.contains("onnxruntime-android:1.32.0 · MIT"))
         ui.onNodeWithText("Mozilla Public License 2.0").performScrollTo().performClick()
         ui.onNodeWithText("Mozilla Public License 2.0").assertIsDisplayed()
         ui.onNodeWithText("Mozilla Public License Version 2.0", substring = true)
             .assertIsDisplayed()
         ui.onNodeWithContentDescription("Back").performClick()
         ui.onNodeWithText("Open-source notices").assertIsDisplayed()
+        // The longest text there is.
+        ui.onNodeWithText("ONNX Runtime third-party notices").performScrollTo().performClick()
+        ui.onNodeWithText("THIRD PARTY SOFTWARE NOTICES", substring = true).assertIsDisplayed()
+        ui.onNode(hasScrollToIndexAction()).performScrollToIndex(1000)
+        ui.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
+        ui.onNodeWithContentDescription("Back").performClick()
         ui.onNodeWithContentDescription("Back").performClick()
         ui.onNodeWithText("Settings").assertIsDisplayed()
     }
